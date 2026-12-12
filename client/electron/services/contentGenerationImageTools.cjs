@@ -1,0 +1,526 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { load } = require('cheerio');
+const { applyRangeEdits } = require('../utils/textEdit.cjs');
+const { extractAiSource } = require('../utils/aiSourceExtraction.cjs');
+const { AI_IMAGE_STYLES } = require('./aiImageStyles.cjs');
+const { TASK_DIR, LIST_DIR, TASK_FILE_WRITING, taskFilePath, readTaskFile, writeListFile, compactResults } = require('./contentGenerationTaskFiles.cjs');
+const { createAiBatchGuard, isBatchCancelled } = require('../utils/aiBatchGuard.cjs');
+const { compressGeneratedImage } = require('../utils/imageCompression.cjs');
+const { ORIGINAL_GENERATION, allowedImageGenerations, imageKindList } = require('./contentImageKinds.cjs');
+const { INFOGRAPHIC_ICON_KEYS } = require('../resources/coding-render/infographicIcons.cjs');
+
+const AI_IMAGE_STYLE_OPTIONS = Object.entries(AI_IMAGE_STYLES).map(([key, { label, usage }]) => `${key}=${label}（${usage}）`).join('；');
+const SVG_MODE_EXTENSIONS = { infographic: '.infographic', diagram: '.svg', anatomy: '.iso.js' };
+const INFOGRAPHIC_ICON_LIST = INFOGRAPHIC_ICON_KEYS.join('、');
+
+// Agent 的源码路径和正文图片引用均限定为当前工作区内的相对路径。
+function resolveImageWorkspaceFile(workspaceDir, file) {
+  if (!file || file.includes('\\') || path.isAbsolute(file) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(file) || file.split('/').includes('..')) {
+    throw new Error('图片或源码路径必须是当前工作区内使用正斜杠的相对路径');
+  }
+  return path.join(workspaceDir, file);
+}
+
+// 完成正文时检查真实图片引用，未生成的占位不得作为最终结果提交。
+function validateContentImageReferences(workspaceDir, html) {
+  const $ = require('cheerio').load(html, null, false);
+  $('img').each((_index, element) => {
+    const reference = $(element).attr('data-yb-asset-ref');
+    if (!reference) throw new Error(`图片尚未生成或未填写 data-yb-asset-ref：${$(element).attr('alt') || '未命名图片'}`);
+    const file = resolveImageWorkspaceFile(workspaceDir, reference);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`正文引用的图片文件不存在：${reference}`);
+  });
+}
+
+// 读取最新正文并保留原文位置；不重新序列化 HTML，避免改变正文和图组布局。
+// 原图（original 标记、原图/ 引用或本节原图对应关系，兼容旧正文的 aiImage 标记）只复用；
+// 生成方式只约束待生成的图片，已有有效图片即使所用方式已关闭（如生图模型不可用后关闭 AI 生图）也照常读取和复用。
+function readSectionImages(workspaceDir, section, generations) {
+  const file = resolveImageWorkspaceFile(workspaceDir, section.file);
+  const html = fs.readFileSync(file, 'utf8');
+  const $ = load(html, { sourceCodeLocationInfo: true }, false);
+  const ids = new Set();
+  const images = $('figure').toArray().map(figure => {
+    const node = $(figure);
+    const id = node.attr('id');
+    if (!id?.trim() || ids.has(id)) throw new Error(`小节 ${section.id} 的 figure id 为空或重复：${id || '空'}`);
+    ids.add(id);
+    const image = node.find('img');
+    const prompt = node.find('template[data-yb-role="prompt"]');
+    const generation = node.attr('data-yb-generation');
+    const frameSize = node.attr('data-yb-size');
+    if (node.find('figure').length || image.length !== 1 || prompt.length !== 1 || !prompt.text().trim()) {
+      throw new Error(`图片 ${id} 必须有一个 img 和一个非空提示词，不能嵌套 figure`);
+    }
+    if (!['square', 'wide', 'tall', 'panorama'].includes(frameSize)) throw new Error(`图片 ${id} 的画框比例无效`);
+    const reference = image.attr('data-yb-asset-ref') || '';
+    const reusedOriginal = generation === ORIGINAL_GENERATION || reference.startsWith('原图/')
+      || Boolean(section.restored_content?.images?.some(item => item.asset_ref === reference));
+    const exists = reference ? fs.existsSync(resolveImageWorkspaceFile(workspaceDir, reference))
+      && fs.statSync(resolveImageWorkspaceFile(workspaceDir, reference)).isFile() : false;
+    if (!reusedOriginal && !exists && !generations.has(generation)) throw new Error(`图片 ${id} 的生成方式无效，请按配图类型对照表填写`);
+    const table = node.closest('table');
+    const layout = table.length ? table.attr('data-yb-preset') || '' : 'single';
+    return {
+      image_id: `${encodeURIComponent(section.id)}/${encodeURIComponent(id)}`,
+      section_id: section.id, file: section.file, figure_id: id,
+      generation, frame_size: frameSize, prompt: prompt.text().trim(),
+      alt: image.attr('alt') || '', caption: node.find('figcaption').text().trim(),
+      asset_ref: reference, asset_exists: exists,
+      reused_original: reusedOriginal,
+      fit: node.attr('data-yb-fit') || '',
+      layout, table: table[0], image_text_left: layout === 'imageText' && node.closest('td').prevAll('td').length === 0,
+      location: image[0].sourceCodeLocation,
+    };
+  });
+  if ($('img').length !== images.length) throw new Error(`小节 ${section.id} 存在 figure 之外的图片，请先修复正文结构`);
+  return { file, html, images };
+}
+
+// 仅替换或插入图片引用属性；位置来自解析器，其他原始字符保持不变。
+function imageReferenceEdit(html, image, assetRef) {
+  const location = image.location;
+  if (!location?.startTag) throw new Error(`无法定位图片原始标签：${image.image_id}`);
+  const attribute = location.attrs?.['data-yb-asset-ref'];
+  const value = assetRef.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const text = `data-yb-asset-ref="${value}"`;
+  if (attribute) return { start: attribute.startOffset, end: attribute.endOffset, newText: text };
+  const tag = html.slice(location.startTag.startOffset, location.startTag.endOffset);
+  const closing = tag.search(/\s*\/?>$/);
+  if (closing < 0) throw new Error(`无法定位图片标签结尾：${image.image_id}`);
+  const offset = location.startTag.startOffset + closing;
+  return { start: offset, end: offset, newText: ` ${text}` };
+}
+
+// 并发源码模型只处理当前图片；HTML 与 SVG 三子引擎均按正文画框固定设计尺寸出图。
+function buildImageSourcePrompt(kind, frameSize, svgMode = 'diagram') {
+  const height = { square: 1240, wide: 827, tall: 1653, panorama: 698 }[frameSize];
+  if (!height) throw new Error(`${kind.toUpperCase()} 配图必须提供合法的 frame_size：square、wide、tall 或 panorama`);
+  const common = '你负责生成投标文件中一张独立配图的源码。只返回源码，不输出 Markdown 围栏或解释。仅使用本次请求提供的内容和数据，不虚构具体数值、型号、品牌或承诺；你没有检索、文件写入或渲染工具，不负责正文编排、生成其他图片或回填正文。';
+  if (kind === 'svg') {
+    if (svgMode === 'infographic') {
+      return `${common}
+生成纯 AntV Infographic 缩进 DSL 源码（严禁输出 HTML、SVG 标签、CSS 或 Markdown 代码围栏）。当前画框比例为 ${frameSize}（1240×${height}），程序由本地离线 AntV Infographic 引擎自动排版并按 2 倍像素输出。
+语法规则：
+1. 第一行必须为 "infographic <模板名>"，模板名严格从下方精选列表中任选一个最契合内容与画框比例的模板，严禁自造模板名。
+2. 统一使用 2 空格缩进，对象字段为 "键 值"，数组项以 "- " 开头；中文标签精炼（4～12 字），说明文字简短清晰（8～24 字），每个模块不超过 2 行要点，避免塞入大段文字。
+3. 严禁使用 ref:remote / ref:url / ref:search 等外网资源；icon 字段只从本地离线图标键中选择：${INFOGRAPHIC_ICON_LIST}。
+4. 默认已内置正式商务白底蓝青配色和中文字体，通常无需写 theme 块；如需微调可用 "theme light" + "palette #1d4ed8 #0284c7 #0f766e #334155"。
+
+精选可用模板与对应数据键（括号内为 data 下的主数据键与推荐画框）：
+- 思维导图：hierarchy-mindmap-branch-gradient-capsule-item（root，wide/panorama/square）、hierarchy-mindmap-level-gradient-rounded-rect（root，wide/square）
+- 层级/架构分层：hierarchy-structure（items：每项代表一层，含 label 与 children，wide/square/tall）、hierarchy-tree-tech-style-badge-card（root，自顶向下树，适合组织架构/系统层级，wide/panorama）
+- 鱼骨图/因果归因：hierarchy-tree-rl-tech-style-badge-card（root，右向汇总因果树，主结果在右、各原因分支在左，wide/panorama）、hierarchy-tree-lr-curved-line-rounded-rect-node（root，左向展开归因树，wide/panorama）
+- 循环图/闭环管理：sequence-circular-simple（sequences，square/wide）、sequence-circle-arrows-indexed-card（sequences，带编号环形箭头卡，square/wide）
+- 金字塔图：sequence-pyramid-simple（sequences，从顶层到底层递进，square/wide/tall）、list-pyramid-badge-card（lists，wide/square）
+- 多维协同关系：relation-circle-icon-badge（nodes，环形多维协同，square/wide）、list-sector-simple（lists，扇形辐射聚合，square/wide）
+- 对比/矩阵/四象限：compare-binary-horizontal-badge-card-vs（compares：2 项左右对比，各带 children，wide/panorama）、compare-quadrant-quarter-simple-card（compares：4 项四象限，每项 label 限 4～6 字，square/wide）、compare-swot（compares：4 项四维矩阵，各带 children，square/wide）
+- 时间轴/步骤/漏斗/卡片网格：sequence-timeline-simple（sequences，wide/panorama）、sequence-steps-badge-card（sequences，wide/panorama）、sequence-funnel-simple（sequences，square/tall/wide）、list-grid-badge-card（lists，wide/square/tall）
+- 简洁数据图表（values：每项含 label 与纯数字 value）：chart-column-simple（柱状图/直方图）、chart-bar-plain-text（横向条形图）、chart-pie-donut-plain-text（饼图/环形图）、chart-line-plain-text（折线图/面积图，自带渐变面积填充）
+
+DSL 范例：
+infographic sequence-circular-simple
+data
+  title PDCA质量闭环管理
+  desc 围绕质量目标实现全过程持续改进
+  sequences
+    - label 计划制定
+      desc 明确质量控制标准与关键检查点
+      icon clipboard
+    - label 过程实施
+      desc 按工艺规范组织现场施工与交底
+      icon wrench
+    - label 检验核查
+      desc 分项验收并记录偏差问题清单
+      icon search
+    - label 整改闭环
+      desc 根因分析并固化预防改进措施
+      icon check`;
+    }
+    if (svgMode === 'anatomy') {
+      return `${common}
+生成一段纯 JavaScript 构图脚本函数体（严禁写 import/export、严禁 Markdown 围栏）。程序会将你的脚本包裹在 (function(kit, width, height) { ... }) 中本地执行，当前 width=1240、height=${height}（画框比例 ${frameSize}），你必须通过 return kit.bidFigureSvg(...) 返回完整亮色 3D 等轴测工程图 <svg> 字符串。
+
+可用 kit 核心 API（内置 3D 等轴测数学投影引擎，坐标系 x 向右前、y 向左前、z 向上）：
+- 投影适配：const proj = kit.fitProjection(samplePoints3D, width, height, { pad: 150, headroom: 105, azimuth: 45, elevation: 30 })（当左右放中文引出标注时 pad 至少 150～190，headroom 留 105 给顶部标题，底部为图例留出空间）
+- 坐标与深度：kit.iso([x, y, z], proj) -> [sx, sy]；kit.depthOf([x, y, z], proj) -> 数值（用于画家算法按深度升序 sort 排列 3D 实体，先画远处再画近处！）
+- 3D 几何体：
+  - kit.slabOf({ x, y, w, d, r }, z, h, proj, steps?, bevel?)：带圆角的 3D 立方体/建筑/机柜/底座（r 为圆角半径，h 为高度）
+  - kit.cylinder(cx, cy, radius, z, h, proj, steps?, bevel?)：3D 圆柱/储罐/柱体/传感器
+  - kit.extrude(ring2D, z, h, proj, { convex: false })：任意多边形 2D 平面轮廓拉伸成 3D 立体（如 L 形建筑、异形场地、剖面壳体）
+  - kit.insetPlan(plan, by)：向内缩进矩形 plan
+- 顶面与空间线稿：kit.planOutline(plan, z, proj)、kit.onTop(pts2D, z, proj, closed)、kit.lineOnTop(a2D, b2D, z, proj)、kit.segment(p1_3D, p2_3D, proj)、kit.rise([x,y], z0, z1, proj)、kit.ring(cx, cy, r, z, proj)、kit.dotGrid(x, y, cols, rows, gap, z, proj)
+- 转 SVG 片段：
+  - kit.solidSvg(paths, { tone: 'hi'|'mid'|'lo', crease: 'faint'|'lo'|'none', halo: false, lit: false, className: 'iso-tint-blue'|'iso-tint-green'|'iso-tint-amber'|'iso-tint-red'|'iso-tint-slate' })
+  - kit.lineSvg(d, { tone: 'hi'|'mid'|'lo'|'blue'|'green'|'red', dashed, dotted })
+  - kit.wireSvg(from2D, to2D, { via, tone, dashed, ends })
+  - kit.dotsSvg(pts2D, { size: 1.8, tone })
+- 2D 清晰中文引出标注（自动生成白底胶囊，绝不穿框压线）：
+  - kit.calloutSvg({ anchor: kit.iso([x, y, z], proj), elbow: [ex, ey], labelPos: [lx, ly], text: '简短中文标注', align: 'left'|'right'|'center', tone: 'blue'|'green'|'amber'|'red'|'slate' })
+- 最终输出整图：
+  - return kit.bidFigureSvg({ width, height, title: '主标题', subtitle: '副标题', body: [...], overlays: [...], legend: [{ tint: 'blue', label: '图例项' }, ...] })
+
+工程构图规范（极其重要）：
+1. 实体优先、多部件组合：所有建筑、功能区、机柜、设备、通道、结构层都用不同长宽高与高度落差的 3D 实体组合表现，放在清晰的底座板（base slab）上；严禁画成空荡荡的平面网格或空方框！
+2. 画家算法排序：先画底座与地面通道/网格，再把全部立起部件放进数组按 kit.depthOf(center3D, proj) 从小到大排序后依次调用 kit.solidSvg，保证立体遮挡关系完全真实。
+3. 中文标注整齐不重叠：把所有 calloutSvg 的标签整齐分列在画布左边缘（lx=48, align:'left'）和右边缘（lx=width-48, align:'right'），同侧标签纵向间距 ≥ 58px，y 范围控制在 140..(height-110)，不要把标签堆在 3D 实体正上方遮挡主体或互相重叠。
+4. 平面布置/路线分布图可在底座顶面用 kit.onTop / kit.lineOnTop 绘制通行道路、围挡虚线与流向折线，用 5 组 iso-tint-* 区分功能区；物理结构/原理/剖视/爆炸图可按分层 z 轴错开呈现内部核心部件与装配关系。
+
+脚本骨架范例：
+const base = { x: 0, y: 0, w: 120, d: 80, r: 3 };
+const blocks = [
+  { plan: { x: 8, y: 8, w: 42, d: 30, r: 2 }, z: 4, h: 18, tint: 'iso-tint-blue', name: '核心机房区', tone: 'blue' },
+  { plan: { x: 60, y: 10, w: 48, d: 28, r: 2 }, z: 4, h: 12, tint: 'iso-tint-green', name: '调试检验区', tone: 'green' },
+  { plan: { x: 14, y: 48, w: 36, d: 24, r: 2 }, z: 4, h: 10, tint: 'iso-tint-amber', name: '配电与备件区', tone: 'amber' },
+];
+const proj = kit.fitProjection(kit.boxCorners(base, 0, 26), width, height, { pad: 175, headroom: 105 });
+const body = [kit.solidSvg(kit.slabOf(base, 0, 4, proj), { tone: 'mid', halo: true, className: 'iso-tint-slate' })];
+body.push(kit.lineSvg(kit.lineOnTop([8, 43], [112, 43], 4.1, proj), { tone: 'blue', dashed: true }));
+blocks
+  .slice()
+  .sort((a, b) => kit.depthOf([a.plan.x + a.plan.w / 2, a.plan.y + a.plan.d / 2, a.z], proj) - kit.depthOf([b.plan.x + b.plan.w / 2, b.plan.y + b.plan.d / 2, b.z], proj))
+  .forEach((b) => body.push(kit.solidSvg(kit.slabOf(b.plan, b.z, b.h, proj), { tone: 'hi', className: b.tint })));
+const overlays = [
+  kit.calloutSvg({ anchor: kit.iso([29, 23, 22], proj), elbow: [310, 200], labelPos: [48, 200], text: '核心机房区', align: 'left', tone: 'blue' }),
+  kit.calloutSvg({ anchor: kit.iso([84, 24, 16], proj), elbow: [930, 210], labelPos: [width - 48, 210], text: '调试检验区', align: 'right', tone: 'green' }),
+  kit.calloutSvg({ anchor: kit.iso([32, 60, 14], proj), elbow: [310, 420], labelPos: [48, 420], text: '配电与备件区', align: 'left', tone: 'amber' }),
+];
+return kit.bidFigureSvg({
+  width, height,
+  title: '安装调试阶段场地空间布置示意',
+  subtitle: '分区作业与主通道隔离管控',
+  body, overlays,
+  legend: [{ tint: 'blue', label: '核心机房' }, { tint: 'green', label: '调试区' }, { tint: 'amber', label: '配电备件' }],
+});`;
+    }
+    return `${common}
+生成完整独立的出版级蓝图风纯 SVG 文档，根节点必须是 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 ${height}" width="1240" height="${height}">…</svg>；不输出 HTML/body 外壳，不使用 <script>、外部字体或网络图片。
+画布比例为 ${frameSize}，固定坐标系为 1240×${height}，四周留约 40px 安全边距（内容集中在 x: 40..1200、y: 40..${height - 40}），程序按 2 倍像素输出。有效图形应均衡铺满主体空间，避免底部或四周大片留白。
+
+出版级专业设计规范（反廉价卡片、彻底杜绝穿框压线）：
+1. 视觉风格：干净纸白底（#ffffff），4px 网格对齐，节点采用 1px～1.5px 精细描边与克制圆角（rx="8"），禁止厚重投影、花哨渐变和廉价仪表盘块。采用深石板灰文字（#0f172a 主字 / #475569 辅字）、单一商务主色（#1d4ed8，浅底 #eff6ff）+ 最多 1 个辅助语义色（#0f766e 或 #d97706）。
+2. 信息密度与精炼：主节点建议 ≤ 9 个、主要连线 ≤ 12 条；每个节点只放精炼标题 + 最多 1 行简短副标（不把大段清单堆进一个方框）。严禁使用仅含标题的等大空白矩形网格敷衍绘图。
+3. 严格正交圆角连线 + 白底胶囊线标：非同轴节点必须走带圆角（r=8）的水平/垂直正交折线，禁止斜线随意穿越节点；平行连线间距 ≥ 12px；连线箭头使用 <marker> 定义。凡是放在连线上或跨线的文字说明（如“通过”“退回整改”“心跳上报”），必须先在文字正下方垫一个不透明白色圆角矩形（<rect fill="#ffffff" stroke="#cbd5e1" rx="6"/>），严禁裸字压线！
+4. 严格四层 Z-order 绘制顺序：源码必须严格按 <g id="layer-bg">（白底、分区浅底与标题）→ <g id="layer-links">（所有连线与箭头）→ <g id="layer-nodes">（所有实体节点框）→ <g id="layer-labels">（白底胶囊与全部文字）分层排列，从结构上杜绝线条穿字、矩形盖字。
+5. 硬性中文容器宽度公式：盛放文字的 <rect> 宽度必须 ≥ 单行最长字符数 × 字号 × 1.35 + 48，上下内边距 ≥ 24px；字体使用 font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, sans-serif"，正文与节点字号 ≥ 22px，主标题 32～36px，长文本用 <tspan> 手动换行且行距 ≥ 字号 × 1.35，保证所有文字绝不顶破边框、不重叠、不越界。`;
+  }
+  return `${common}
+生成完整独立 HTML 文档，用于排版类与数据统计图表类配图（如甘特图、时间轴图、界面原型图、热力图、散点图、瀑布图、箱线图、仪表图等），可用 HTML/CSS 与内嵌图表图形，不受正文受限 HTML 标签限制；不使用脚本、外部资源或网络依赖。
+画布比例为 ${frameSize}，固定设计尺寸为1240×${height}px，以 body 为画布，宽高包含程序统一设置的四周40px内边距，内部可用区域为1160×${height - 80}px；程序按2倍像素输出。保持 body 的 Flex/Grid 布局，不额外包一层画布或重复添加外层边距。
+采用正式简洁的配色、清晰层次、统一字体和线条，正文及节点文字不小于24px。标题和主体共同利用可用空间，主体用 Flex/Grid 分配剩余高度，卡片、节点及图形均衡分布，不在底部留下大块空白。
+内容不得侵入边距或超出画布，不通过无意义文字、拉伸图形、仅含标题的空卡片或整体缩小内容填满版面，不用隐藏溢出来掩盖裁切。`;
+}
+
+// 图片与独立源码均保存在当前工作区；源码生成使用文本队列，转图复用本地 Coding 转图并发队列。
+// 任务从 taskDir 下的任务文件读取，完整图片清单写入 listDir；单节修改使用独立子目录。
+// 服务端连续失败时 failTask 结束所属任务，本批已完成图片仍随工具结果保留。
+// 已开启的生成方式名称，供调用方设置 active_tools；清单与回填始终可用。
+function imageToolNames(kinds) {
+  return ['list-section-images', 'apply-section-images', ...(kinds.length ? ['generate-section-images'] : []),
+    ...['html', 'svg'].filter(kind => kinds.includes(kind)).map(kind => `render-${kind}-image`)];
+}
+
+// imageKinds 为已开启的生成方式：只注册对应的生成和转图工具，描述、清单统计和任务校验也只覆盖这些方式。
+function createContentGenerationImageTools({ aiService, signal, localImageRenderService, onActivity, codingImageOptimization = false, imageKinds = [], sections = [], getSections = () => sections, beforeApply = () => {}, failTask = () => {}, taskDir = TASK_DIR, listDir = LIST_DIR, resourceWorkspaceDir }, { Type, workspaceDir: taskWorkspaceDir }) {
+  // 调整会话把任务清单留在自己的工作区，正文、图片和源码保留正式资源根。
+  const workspaceDir = resourceWorkspaceDir || taskWorkspaceDir;
+  const generations = allowedImageGenerations(imageKinds);
+  // 进度只发给业务程序，不增加模型上下文或工具调用；已有图片跳过的项按完成展示。
+  const report = (step, label, items, extra = {}) => onActivity?.({ progress: { step, label, unit: '张', items, ...extra } });
+  const imageProgress = result => ({ id: result.image_id, status: result.status === 'skipped' ? 'success' : result.status || 'rendering', kind: result.kind,
+    source_ready: Boolean(result.source_file), source_file: result.source_file, asset_ref: result.asset_ref });
+  // 图片和源码每次生成独立文件，失败或重新生成不会覆盖已有产物。
+  function saveImage(buffer, extension) {
+    const assetRef = `图片/${crypto.randomUUID()}${extension}`;
+    fs.mkdirSync(path.join(workspaceDir, '图片'), { recursive: true });
+    fs.writeFileSync(path.join(workspaceDir, assetRef), buffer);
+    return assetRef;
+  }
+
+  // 返回紧凑文字结果及结构化详情，不把图片二进制塞进模型上下文。
+  function toolResult(result, text = result) {
+    return { content: [{ type: 'text', text: JSON.stringify(text) }], details: result };
+  }
+
+  // 按小节合并回填，同一小节原子保存、失败整节不写；批量回填工具与生成、转图后的逐张回填共用。
+  function applyImageReferences(items, combinedSignal) {
+    const targets = getTargets();
+    const groups = new Map();
+    const results = new Map();
+    for (const item of items) {
+      try {
+        const parts = item.image_id.split('/');
+        const id = decodeURIComponent(parts[0]);
+        if (parts.length !== 2 || !targets.has(id)) throw new Error('图片不属于本次目标小节，请使用清单中的 image_id');
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(item);
+      } catch (error) { results.set(item.image_id, { image_id: item.image_id, status: 'error', error: error.message }); }
+    }
+    for (const [id, group] of groups) {
+      combinedSignal?.throwIfAborted();
+      try {
+        const { file, html, images: current } = readSectionImages(workspaceDir, targets.get(id), generations);
+        const edits = [];
+        for (const item of group) {
+          const image = current.find(image => image.image_id === item.image_id);
+          if (!image) throw new Error(`图片标识不存在：${item.image_id}`);
+          const asset = resolveImageWorkspaceFile(workspaceDir, item.asset_ref);
+          if (!fs.existsSync(asset) || !fs.statSync(asset).isFile()) throw new Error(`图片文件不存在：${item.asset_ref}`);
+          if (!/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(item.asset_ref)) throw new Error('回填必须使用图片资源，不能使用绘图源码');
+          if (image.asset_ref === item.asset_ref) continue;
+          if (image.asset_ref !== item.previous_asset_ref) throw new Error(`图片引用已变化，请刷新清单：${item.image_id}`);
+          edits.push(imageReferenceEdit(html, image, item.asset_ref));
+        }
+        if (edits.length) {
+          const edited = applyRangeEdits(html, edits);
+          if (edited.errors.length) throw new Error(edited.errors.join('；'));
+          combinedSignal?.throwIfAborted();
+          const temporary = `${file}.images.tmp`;
+          try { fs.writeFileSync(temporary, edited.content, 'utf8'); fs.renameSync(temporary, file); }
+          finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary); }
+        }
+        for (const item of group) results.set(item.image_id, { image_id: item.image_id, section_id: id, status: 'success', asset_ref: item.asset_ref });
+      } catch (error) {
+        for (const item of group) results.set(item.image_id, { image_id: item.image_id, section_id: id, status: 'error', error: error.message });
+      }
+    }
+    return items.map(item => results.get(item.image_id));
+  }
+
+  // 生成前读取最新正文确认图片位置，记录原引用供成功后回填及跳过已完成图片；找不到的图片不请求模型。
+  function readImageReferences(images) {
+    const targets = getTargets();
+    const references = new Map();
+    const errors = new Map();
+    for (const id of new Set(images.map(image => decodeURIComponent(image.image_id.split('/')[0])))) {
+      try {
+        if (!targets.has(id)) throw new Error('图片不属于本次目标小节，请使用清单中的 image_id');
+        for (const image of readSectionImages(workspaceDir, targets.get(id), generations).images) references.set(image.image_id, image);
+      } catch (error) { errors.set(id, error.message); }
+    }
+    return image => {
+      if (image.image_id.split('/').length === 2 && references.has(image.image_id)) return references.get(image.image_id);
+      throw new Error(errors.get(decodeURIComponent(image.image_id.split('/')[0])) || `正文中不存在该图片，请使用清单中的 image_id：${image.image_id}`);
+    };
+  }
+
+  // 已有有效图片视为完成，重复提交同一任务文件不重新生成；regenerate 明确要求替换，原方案图片始终复用。
+  // 所用生成方式已关闭的已有图片只复用，不重新生成，避免改用其他方式悄悄替换。
+  function completedImage(current, image) {
+    if (current.reused_original && !current.asset_exists) throw new Error('原方案图片不重新生成，请修复原图引用');
+    if (image.regenerate && !current.reused_original && !generations.has(current.generation)) throw new Error('该图片只能复用，不能重新生成');
+    return current.asset_exists && (current.reused_original || !image.regenerate);
+  }
+
+  // 首次生成和源码修复共用转图逻辑；源码一就绪即进入本地 Coding 转图队列，SVG 按扩展名自动路由到对应子引擎。
+  async function renderImage(result, combinedSignal) {
+    combinedSignal.throwIfAborted();
+    const renderer = localImageRenderService || require('./localImageRenderService.cjs').getLocalImageRenderService();
+    const pauseOptions = { isPauseRequested: () => combinedSignal.aborted, createPauseError: () => combinedSignal.reason };
+    const source = fs.readFileSync(resolveImageWorkspaceFile(workspaceDir, result.source_file), 'utf8');
+    report('images', '正在生成图片与本地转图', [imageProgress(result)]);
+    const renderOptions = { ...pauseOptions, frameSize: result.frame_size, checkLayout: codingImageOptimization };
+    let rendered;
+    if (result.kind === 'html') {
+      rendered = await renderer.renderHtmlToPng(source, renderOptions);
+    } else if (result.source_file.endsWith('.infographic')) {
+      rendered = await renderer.renderInfographicToPng(source, renderOptions);
+    } else if (result.source_file.endsWith('.iso.js')) {
+      rendered = await renderer.renderIsoScriptToPng(source, renderOptions);
+    } else {
+      rendered = await renderer.renderSvgToPng(source, renderOptions);
+    }
+    combinedSignal.throwIfAborted();
+    // 转图结果落盘前压缩，Word 转换和格式自检直接使用压缩后的图片。
+    const compressed = compressGeneratedImage(rendered.buffer, 'png');
+    Object.assign(result, {
+      asset_ref: saveImage(compressed.buffer, `.${compressed.extension}`), width: compressed.width, height: compressed.height,
+      layout_issues: rendered.layout_issues,
+      status: rendered.layout_issues?.length ? 'needs_repair' : 'success',
+    });
+  }
+
+  // 等待整批退出后返回结果；每张成功后立即回填正文，暂停时已完成图片已落入正文。
+  // details 保留逐项完整结果供程序和会话恢复，模型文本只列未成功或未回填项。
+  async function runImageBatch(images, toolSignal, onUpdate, processImage) {
+    const combinedSignal = AbortSignal.any([signal, toolSignal].filter(Boolean));
+    combinedSignal.throwIfAborted();
+    beforeApply();
+    if (new Set(images.map(image => image.image_id)).size !== images.length) throw new Error('同一任务文件中图片的 image_id 不能重复');
+    const currentImage = readImageReferences(images);
+    const skipped = image => { try { return completedImage(currentImage(image), image); } catch { return false; } };
+    report('images', '正在生成图片与本地转图', images.map(image => skipped(image)
+      ? { id: image.image_id, kind: image.kind, status: 'success', asset_ref: currentImage(image).asset_ref }
+      : { id: image.image_id, kind: image.kind, status: image.source_file ? 'rendering' : 'generating', source_ready: Boolean(image.source_file) }));
+    let completed = 0;
+    const guard = createAiBatchGuard({ signal: combinedSignal });
+    const results = await Promise.all(images.map(async image => {
+      const result = { image_id: image.image_id, kind: image.kind,
+        ...(image.source_file ? { source_file: image.source_file } : {}),
+        ...(image.kind !== 'ai' ? { frame_size: image.frame_size } : {}),
+        stage: image.source_file ? 'render' : 'generate' };
+      try {
+        guard.signal.throwIfAborted();
+        const current = currentImage(image);
+        if (completedImage(current, image)) {
+          Object.assign(result, { status: 'skipped', stage: 'complete', asset_ref: current.asset_ref });
+        } else {
+          await processImage(image, result, guard.signal);
+          guard.success();
+          if (result.status === 'success') {
+            result.stage = 'complete';
+            // 回填为同步读写，成功图片不因随后暂停而丢失；失败保留图片地址供批量回填工具重试。
+            const [applied] = applyImageReferences([{ image_id: image.image_id, asset_ref: result.asset_ref, previous_asset_ref: current.asset_ref }]);
+            Object.assign(result, applied.status === 'success' ? { applied: true } : { applied: false, previous_asset_ref: current.asset_ref, apply_error: applied.error });
+          }
+        }
+      } catch (error) {
+        const cancelled = isBatchCancelled(error, guard.signal);
+        if (!cancelled) guard.failure(error);
+        Object.assign(result, { status: cancelled ? 'cancelled' : 'error', error: error.message });
+      }
+      report('images', '正在生成图片与本地转图', [imageProgress(result)]);
+      onUpdate?.(toolResult({ completed: ++completed, total: images.length, result }));
+      return result;
+    }));
+    // 与暂停一样先保留本批结果，再由所属任务以服务端错误结束。
+    if (guard.error) failTask(guard.error);
+    const applied = results.filter(result => result.applied !== undefined);
+    if (applied.length) report('image-apply', '正在回填图片地址', applied.map(result => ({ id: result.image_id, status: result.applied ? 'success' : 'error' })));
+    const unresolved = results.filter(result => result.status !== 'skipped' && (result.status !== 'success' || !result.applied));
+    const cancelled = guard.signal.aborted ? { cancelled: true } : {};
+    const output = toolResult({ results, ...cancelled }, { total: results.length, applied: applied.filter(result => result.applied).length,
+      skipped: results.filter(result => result.status === 'skipped').length, unresolved, ...cancelled });
+    if (unresolved.length) output.isError = true;
+    return output;
+  }
+
+  // 主流程在编排与还原后提供最终目标；单节修改直接传入固定目标；投标文件调整按当前目录读取 AI 小节。
+  const getTargets = () => new Map(getSections().map(section => [section.id, section]));
+  const listFile = `${listDir}/正文图片清单.json`;
+  const taskFile = key => taskFilePath(key, taskDir);
+  const skipNote = '对应图片已有有效引用时自动跳过，重复提交同一任务文件不会重新生成；需要替换已有图片时该项加 "regenerate": true，原方案图片不重新生成。';
+  const hasAi = imageKinds.includes('ai');
+  const hasSvg = imageKinds.includes('svg');
+  const sourceKinds = ['html', 'svg'].filter(kind => imageKinds.includes(kind));
+  const sourceLabel = sourceKinds.map(kind => kind.toUpperCase()).join('/');
+  const generateDescription = [
+    `读取 ${taskFile('images')} 中的全部图片任务并提交生成，格式为 {"images":[{"image_id":"清单标识","kind":"${imageKindList(imageKinds)}","prompt":"…"}]}。image_id 原样使用正文图片清单标识，文件内唯一；kind 为 ${imageKindList(imageKinds)}${imageKinds.length > 1 ? ' 之一' : ''}。`,
+    hasAi ? `AI 项 prompt 按主体、可见元素、视角景别与构图、环境光线依次正向描述画面，写出区分本图的具体视觉元素，保留与正文画框一致的宽高比例及构图方向；画面形式由 style 决定，不写冲突的风格描述，品牌、水印和无关文字的限制由程序统一追加，无须重复罗列。AI 项必填 size：逐图依据正文 data-yb-size 选择对应比例的具体尺寸，square=1:1、wide=3:2、tall=3:4、panorama=16:9，当前金龙 gpt-image-2-1k 的 tall 使用 768x1024，不得传画框名称或省略尺寸；必填 style，按该图 template 中注明的画面形式选择：${AI_IMAGE_STYLE_OPTIONS}；可选 title 为简短图名。` : '',
+    sourceKinds.length ? `${sourceLabel} 项必填 frame_size（与正文 figure 的 data-yb-size 一致）${hasSvg ? '；SVG 项另必填 svg_mode（按配图类型对照表.md 中 svg: 后的子模式填写 infographic、diagram 或 anatomy：infographic=AntV信息图DSL，diagram=出版级蓝图纯SVG，anatomy=iso-kit 3D等轴测工程图脚本）' : ''}，prompt 写明图片类型、表达目的、主要对象/分区/节点及其空间或逻辑关系、准确内容和数据，保留与正文画框一致的宽高比例及构图方向，不只给文件路径或要求模型检索。` : '',
+    `${skipNote}${TASK_FILE_WRITING}`,
+    `${[hasAi && 'AI 使用生图队列', sourceKinds.length && `${sourceLabel} 使用文本队列生成源码，每张源码完成后立即进入本地 Coding 转图队列`].filter(Boolean).join('，')}；超限自动排队。`,
+    `每张成功后程序立即回填正文图片引用，无须再调用回填工具。返回 total、applied（本次成功并回填的数量）、skipped（已有图片跳过的数量）和 unresolved；unresolved 只列未成功或回填失败的项，含 status、stage、asset_ref${sourceKinds.length ? '、source_file' : ''}、error，回填失败另有 apply_error 与 previous_asset_ref，可刷新清单后用回填工具重试。`,
+    sourceKinds.length && codingImageOptimization ? `${sourceLabel} 返回 needs_repair 时，按 layout_issues 修改源码后调用对应 render 工具转图，直到成功。` : '',
+    sourceKinds.length ? '有 source_file 的失败项直接修复并调用 render 工具，不重新生成源码；无源码的失败项才重试生成。' : '',
+    '暂停结果保留已完成产物，恢复仅补未完成项。',
+  ].join('');
+  const tools = [{
+    name: 'list-section-images', label: '读取正文图片清单', executionMode: 'sequential',
+    description: `读取本轮目标小节的最新 HTML，整理每张图片的 image_id、生成方式、比例、适配方式、提示词、图注、当前引用及文件存在状态；没有图片的小节不列出。不传 section_ids 时读取全部目标，完整清单写入 ${listFile}，返回 summary：本轮新增图片数、生成方式分布、各布局组数，以及缺少图注、data-yb-fit 或有效引用的图片数量；具体 image_id 见清单文件中的 summary，布局核对和分布统计直接使用 summary。传 section_ids 时只读取这些小节，直接返回其图片明细，不改写清单文件。image_id 原样传给图片工具及回填工具，不自行拼接。reused_original 为原方案图片，只复用、不重新生成。`,
+    parameters: Type.Object({ section_ids: Type.Optional(Type.Array(Type.String(), { uniqueItems: true })) }, { additionalProperties: false }),
+    async execute(_callId, { section_ids }, toolSignal) {
+      const combinedSignal = AbortSignal.any([signal, toolSignal].filter(Boolean));
+      combinedSignal.throwIfAborted();
+      const targets = getTargets();
+      report('image-list', '正在整理正文图片清单', (section_ids || [...targets.keys()]).map(id => ({ id, status: 'running' })), { unit: '节' });
+      const parsed = [];
+      const results = (section_ids || [...targets.keys()]).map(id => {
+        combinedSignal.throwIfAborted();
+        try {
+          if (!targets.has(id)) throw new Error(`不能读取非目标小节：${id}`);
+          const { images } = readSectionImages(workspaceDir, targets.get(id), generations);
+          parsed.push(...images);
+          // 小节 ID 和文件已由分组给出，布局等统计信息汇总到 summary。
+          return { section_id: id, status: 'success', images: images.map(({ location, section_id, file, layout, table, image_text_left, ...image }) => image) };
+        } catch (error) { return { section_id: id, status: 'error', error: error.message }; }
+      });
+      report('image-list', '图片清单检查完成', results.map(result => ({ id: result.section_id, status: result.status })), { unit: '节', done: true });
+      const images = results.flatMap(result => result.images || []);
+      const added = parsed.filter(image => !image.reused_original);
+      const count = (list, key) => list.reduce((counts, item) => ({ ...counts, [key(item)]: (counts[key(item)] || 0) + 1 }), {});
+      const tables = new Set(added.filter(image => image.table).map(image => image.table));
+      const summary = {
+        new_images: added.length, reused_original_images: parsed.length - added.length,
+        new_images_by_generation: { ...Object.fromEntries([...generations].map(generation => [generation, 0])), ...count(added, image => image.generation) },
+        new_layout_groups: { single: added.filter(image => image.layout === 'single').length, imageText: 0, threeImages: 0, fourImages: 0,
+          ...count([...tables], table => table.attribs['data-yb-preset'] || 'unknown') },
+        missing_caption: parsed.filter(image => !image.caption && !image.image_text_left).map(image => image.image_id),
+        missing_fit: parsed.filter(image => !image.fit).map(image => image.image_id),
+        missing_asset: parsed.filter(image => !image.asset_exists).map(image => image.image_id),
+      };
+      const items = images.filter(image => !image.reused_original).map(image => ({ id: image.image_id, kind: ({ aiImage: 'ai', htmlImage: 'html', svgImage: 'svg' })[image.generation], ...(image.asset_exists ? { status: 'success', asset_ref: image.asset_ref } : {}) }));
+      if (results.every(result => result.status === 'success')) report('images', `图片清单已整理，复用原图 ${images.filter(image => image.reused_original).length} 张`, items, { inventory: results.filter(result => result.status === 'success').map(result => result.section_id) });
+      const listed = results.filter(result => result.status !== 'success' || result.images.length);
+      if (section_ids) return toolResult({ summary, results: listed });
+      // 全量清单随小节数增长，写入文件供按需读取；模型只接收数量统计和读取失败的小节。
+      const { missing_caption, missing_fit, missing_asset, ...counts } = summary;
+      const errors = results.filter(result => result.status !== 'success');
+      const file = writeListFile(taskWorkspaceDir, 'images', { summary, results: listed }, listDir);
+      return toolResult({ summary, results: listed, file }, { file, summary: { ...counts, missing_caption_count: missing_caption.length,
+        missing_fit_count: missing_fit.length, missing_asset_count: missing_asset.length }, ...(errors.length ? { errors } : {}) });
+    },
+  }, {
+    name: 'apply-section-images', label: '批量回填正文图片', executionMode: 'sequential',
+    description: `图片工具已自动回填成功图片，本工具只用于重试 applied=false 的项或修复原图引用。读取 ${taskFile('applyImages')} 中的全部回填项并提交，格式为 {"images":[{"image_id":"清单标识","asset_ref":"图片工具返回的 asset_ref","previous_asset_ref":"图片工具返回的 previous_asset_ref 或清单中的原引用，未填写时为空字符串"}]}。${TASK_FILE_WRITING}按小节合并保存，只修改 img 的 data-yb-asset-ref。引用已变化则先刷新清单；同一地址重复提交不会重复修改。未成功的项不要写入，原图直接复用。返回 total、success 和 unresolved（回填失败的项及原因），只在本次所需回填全部成功后标记任务完成。`,
+    parameters: Type.Object({}, { additionalProperties: false }),
+    async execute(_callId, _params, toolSignal) {
+      const combinedSignal = AbortSignal.any([signal, toolSignal].filter(Boolean));
+      combinedSignal.throwIfAborted();
+      beforeApply();
+      const { images } = readTaskFile(taskWorkspaceDir, 'applyImages', taskDir);
+      report('image-apply', '正在回填图片地址', images.map(image => ({ id: image.image_id, status: 'running' })));
+      if (new Set(images.map(item => item.image_id)).size !== images.length) throw new Error('同一任务文件中回填的 image_id 不能重复');
+      const ordered = applyImageReferences(images, combinedSignal);
+      report('image-apply', '正在回填图片地址', ordered.map(item => ({ id: item.image_id, status: item.status })));
+      return toolResult({ results: ordered }, compactResults(ordered));
+    },
+  }, ...(imageKinds.length ? [{
+    name: 'generate-section-images', label: '批量生成正文图片', executionMode: 'sequential',
+    description: generateDescription,
+    parameters: Type.Object({}, { additionalProperties: false }),
+    async execute(_callId, _params, toolSignal, onUpdate) {
+      const { images } = readTaskFile(taskWorkspaceDir, 'images', taskDir, imageKinds);
+      return runImageBatch(images, toolSignal, onUpdate, async (image, result, combinedSignal) => {
+        const { image_id, kind, prompt, frame_size, svg_mode } = image;
+        if (kind === 'ai') {
+          const { image_id: _id, kind: _kind, regenerate: _regenerate, ...params } = image;
+          const generated = await aiService.generateImage({ ...params, signal: combinedSignal });
+          combinedSignal.throwIfAborted();
+          // 生图服务的本地路径和预览地址只供程序复制，不写入模型上下文。
+          Object.assign(result, { status: 'success', asset_ref: saveImage(fs.readFileSync(generated.file_path), path.extname(generated.file_path)) });
+        } else {
+          const extractKind = kind === 'svg' ? svg_mode : kind;
+          const response = await aiService.chat({
+            signal: combinedSignal, logTitle: `Agent 配图源码-${kind === 'svg' ? `svg-${svg_mode}` : kind}-${image_id}`,
+            messages: [{ role: 'system', content: buildImageSourcePrompt(kind, frame_size, svg_mode) }, { role: 'user', content: prompt }],
+          });
+          combinedSignal.throwIfAborted();
+          const source = extractAiSource(response, extractKind);
+          const ext = kind === 'html' ? '.html' : SVG_MODE_EXTENSIONS[svg_mode];
+          result.source_file = saveImage(Buffer.from(source, 'utf8'), ext);
+          result.stage = 'render';
+          await renderImage(result, combinedSignal);
+        }
+      });
+    },
+  }] : []), ...sourceKinds.map(kind => ({
+    name: `render-${kind}-image`, label: kind === 'html' ? '批量 HTML 转图片' : '批量 SVG 转图片',
+    description: `读取 ${taskFile(kind === 'html' ? 'renderHtml' : 'renderSvg')} 中的全部转图任务并提交，格式为 {"images":[{"image_id":"沿用源码生成时的 image_id","source_file":"当前工作区内的源码相对路径，如 ${kind === 'html' ? '图片/示意图.html' : '图片/示意图.infographic、.svg 或 .iso.js'}","frame_size":"与正文 figure 的 data-yb-size 一致"}]}，源码使用 UTF-8，不带 Markdown 围栏。frame_size 设计尺寸：square=1240×1240，wide=1240×827，tall=1240×1653，panorama=1240×698；${kind === 'html' ? 'HTML 以 body 为固定画布（包含四周40px内边距），程序以2倍像素输出。' : '本工具按 source_file 后缀自动路由：.infographic 走本地 AntV Infographic 信息图引擎，.svg 走纯静态 SVG 渲染（含穿框/压线/重叠质检），.iso.js 走内置 iso-kit 3D 等轴测编译后渲染，统一按固定画布以2倍像素输出。'}${skipNote}${TASK_FILE_WRITING}由本地 Coding 转图队列控制并发并转为 PNG。每张成功后程序立即回填正文图片引用。返回 total、applied、skipped 和 unresolved，unresolved 只列未成功或回填失败的项及其 status、源码路径、layout_issues、error 或 apply_error。${codingImageOptimization ? '返回 needs_repair 时，按 layout_issues 修改源码后重新渲染，直到成功。' : ''}只对失败或需要修正的项修改源码后重新提交，保留其他结果。`,
+    executionMode: 'sequential',
+    parameters: Type.Object({}, { additionalProperties: false }),
+    // 修复时只重新渲染已有源码，复用与首次生成相同的结果和取消处理。
+    async execute(_callId, _params, toolSignal, onUpdate) {
+      const { images } = readTaskFile(taskWorkspaceDir, kind === 'html' ? 'renderHtml' : 'renderSvg', taskDir);
+      return runImageBatch(images.map(image => ({ ...image, kind })), toolSignal, onUpdate,
+        async (_image, result, combinedSignal) => renderImage(result, combinedSignal));
+    },
+  }))];
+  return resourceWorkspaceDir ? tools.map(tool => ({
+    ...tool, description: `任务 JSON 和清单位于当前工作区；正文、图片及 source_file 相对路径属于正式资源根 ${resourceWorkspaceDir}。${tool.description}`,
+  })) : tools;
+}
+
+module.exports = { createContentGenerationImageTools, validateContentImageReferences, imageToolNames };

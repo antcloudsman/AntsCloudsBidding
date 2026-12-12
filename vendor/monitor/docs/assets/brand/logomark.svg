@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="280 215 610 480" width="1024" height="1024" role="img" aria-label="AntsClouds Bidding System 徽标">
+  <defs>
+    <style>
+      .mark { fill: #0E5964; }
+      .line { stroke: #0E5964; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .accent { fill: #F5A623; }
+    </style>
+  </defs>
+
+  <!-- 触角 -->
+  <polyline class="line" stroke-width="12" points="352,368 374,320 404,272 430,254"/>
+  <circle class="mark" cx="430" cy="254" r="9"/>
+  <polyline class="line" stroke-width="12" points="366,360 398,330 440,306 470,300"/>
+  <circle class="mark" cx="470" cy="300" r="8"/>
+
+  <!-- 头 + 眼 -->
+  <circle class="mark" cx="360" cy="420" r="56"/>
+  <circle class="accent" cx="389" cy="409" r="15"/>
+
+  <!-- 胸 -->
+  <ellipse class="mark" cx="512" cy="426" rx="52" ry="46"/>
+
+  <!-- 云朵腹部（ant + cloud 融合） -->
+  <ellipse class="mark" cx="668" cy="430" rx="108" ry="74"/>
+  <circle class="mark" cx="608" cy="372" r="46"/>
+  <circle class="mark" cx="668" cy="350" r="42"/>
+  <circle class="mark" cx="730" cy="380" r="44"/>
+
+  <!-- 腿 -->
+  <line class="line" stroke-width="12" x1="498" y1="470" x2="466" y2="556"/>
+  <line class="line" stroke-width="12" x1="522" y1="470" x2="550" y2="556"/>
+  <line class="line" stroke-width="12" x1="635" y1="500" x2="612" y2="580"/>
+  <line class="line" stroke-width="12" x1="700" y1="500" x2="726" y2="578"/>
+
+  <!-- 文档（标书）+ 折角 -->
+  <rect class="mark" x="356" y="600" width="490" height="64" rx="26"/>
+  <polygon class="accent" points="846,600 846,634 812,600"/>
+</svg>

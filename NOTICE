@@ -1,0 +1,100 @@
+蚁创云智慧标书系统 / AntsClouds Bidding System
+================================================
+
+本项目是一个整合工程，将下列两个开源项目的代码合并为单一桌面应用。
+以下归属信息属于 GNU Affero General Public License v3.0 第 7(b) 条下
+要求保留的作者归属声明，在重新分发的副本、修改版本和对应源代码中均必须保留。
+
+
+--------------------------------------------------------------------------------
+一、上游项目：OpenBidKit / 易标投标工具箱（客户端主体，即统一壳）
+--------------------------------------------------------------------------------
+
+原始仓库:
+https://github.com/FB208/OpenBidKit_Yibiao
+
+作者:
+mark / yibiaoai
+
+微信公众号:
+生产力Mark
+
+联系邮箱:
+fb208@outlook.com
+
+版权声明:
+Copyright (C) 2025-2026 mark / yibiaoai
+
+许可证:
+GNU Affero General Public License v3.0 only
+
+本项目基于 GNU Affero General Public License v3.0 授权。
+本 NOTICE 文件中的归属信息属于 GNU Affero General Public License v3.0
+第 7(b) 条下要求保留的作者归属声明，在重新分发的副本、修改版本和
+对应源代码中均必须保留。
+
+Original repository:
+https://github.com/FB208/OpenBidKit_Yibiao
+
+Author:
+mark / yibiaoai
+
+WeChat official account:
+生产力Mark
+
+Contact:
+fb208@outlook.com
+
+Copyright:
+Copyright (C) 2025-2026 mark / yibiaoai
+
+License:
+GNU Affero General Public License v3.0 only
+
+This project is licensed under the GNU Affero General Public License v3.0.
+The attribution information in this NOTICE file is a required author
+attribution notice under Section 7(b) of the GNU Affero General Public
+License v3.0 and must be preserved in redistributed copies, modified
+versions, and corresponding source code.
+
+
+--------------------------------------------------------------------------------
+二、上游项目：BidMonitor-AI（监测引擎，位于 vendor/monitor/）
+--------------------------------------------------------------------------------
+
+原始仓库:
+https://github.com/zhiqianzheng/BidMonitor-AI
+
+版权声明:
+Copyright (c) BidMonitor-AI contributors
+
+原许可证:
+MIT License
+
+说明:
+BidMonitor-AI 的部分代码以 MIT License 授权。MIT License 与 GNU Affero
+General Public License v3.0 兼容，且允许再许可。本项目将其整体并入并以
+AGPL-3.0 发布；此处保留原 MIT 许可证下的版权声明与许可声明，以符合 MIT
+License 的保留要求。原始 MIT 许可文本见
+vendor/monitor/THIRD-PARTY-MIT.txt。
+
+Original repository:
+https://github.com/zhiqianzheng/BidMonitor-AI
+
+Original license:
+MIT License
+
+
+--------------------------------------------------------------------------------
+三、本整合项目
+--------------------------------------------------------------------------------
+
+名称:
+蚁创云智慧标书系统 / AntsClouds Bidding System
+
+仓库:
+https://github.com/antcloudsman/AntsCloudsBidding
+
+许可证:
+GNU Affero General Public License v3.0 only
+（见仓库根目录 LICENSE）

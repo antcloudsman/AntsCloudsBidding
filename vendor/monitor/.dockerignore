@@ -1,0 +1,17 @@
+__pycache__
+**/__pycache__
+*.py[cod]
+dist
+runtime
+.venv
+venv
+env
+node_modules
+*.db
+*.log
+output_log.txt
+user_config.json
+server/server_config.json
+build_temp
+build
+docker/.build-logs
