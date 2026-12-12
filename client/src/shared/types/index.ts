@@ -64,6 +64,14 @@ export type {
 } from './config';
 export type { AppMenuItem, SectionId } from './navigation';
 export type {
+  BidProject,
+  BidProjectCreateResult,
+  BidProjectEvent,
+  BidProjectListResult,
+  BidProjectStage,
+  BidProjectStageOption,
+} from './bidProject';
+export type {
   BidMonitorAvailability,
   BidMonitorCollectionJob,
   BidMonitorCollectionStatus,

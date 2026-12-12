@@ -39,6 +39,17 @@ const bridge = {
       return () => ipcRenderer.removeListener('bidmonitor:status', listener);
     },
   },
+  // 投标项目主档：监测公告 → 投标项目的唯一事实源。
+  bidprojects: {
+    createFromNotice: (payload) => ipcRenderer.invoke('bidproject:create-from-notice', payload),
+    list: (query) => ipcRenderer.invoke('bidproject:list', query),
+    get: (projectId) => ipcRenderer.invoke('bidproject:get', projectId),
+    setStage: (payload) => ipcRenderer.invoke('bidproject:set-stage', payload),
+    remove: (projectId) => ipcRenderer.invoke('bidproject:remove', projectId),
+    stats: () => ipcRenderer.invoke('bidproject:stats'),
+    events: (projectId) => ipcRenderer.invoke('bidproject:events', projectId),
+    stages: () => ipcRenderer.invoke('bidproject:stages'),
+  },
   donation: {
     getConfig: () => ipcRenderer.invoke('donation:get-config'),
     createTip: (request) => ipcRenderer.invoke('donation:create-tip', request),

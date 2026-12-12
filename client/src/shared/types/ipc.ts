@@ -12,6 +12,14 @@ import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { TechnicalPlanOutlineData as OutlineData } from './outline';
 import type { NoticeCachedMedia, NoticeMediaCacheRequest } from './notice';
 import type {
+  BidProject,
+  BidProjectCreateResult,
+  BidProjectEvent,
+  BidProjectListResult,
+  BidProjectStage,
+  BidProjectStageOption,
+} from './bidProject';
+import type {
   BidMonitorCollectionStatus,
   BidMonitorEngineStatus,
   BidMonitorMeta,
@@ -663,6 +671,17 @@ export interface YibiaoBridge {
     getCollectionStatus: () => Promise<BidMonitorCollectionStatus>;
     openOriginal: (url: string) => Promise<{ success: boolean; message?: string }>;
     onStatus: (callback: (status: BidMonitorEngineStatus) => void) => () => void;
+  };
+  /** 投标项目主档（bid_project）。 */
+  bidprojects: {
+    createFromNotice: (payload: { notice: Record<string, unknown>; sourceKey?: string }) => Promise<BidProjectCreateResult>;
+    list: (query?: { stage?: string; q?: string; limit?: number; offset?: number }) => Promise<BidProjectListResult>;
+    get: (projectId: string) => Promise<BidProject | null>;
+    setStage: (payload: { projectId: string; stage: BidProjectStage; note?: string }) => Promise<BidProject>;
+    remove: (projectId: string) => Promise<{ removed: boolean }>;
+    stats: () => Promise<{ total: number; byStage: Record<string, number> }>;
+    events: (projectId: string) => Promise<BidProjectEvent[]>;
+    stages: () => Promise<BidProjectStageOption[]>;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;

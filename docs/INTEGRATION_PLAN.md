@@ -113,6 +113,10 @@
 
 ### 3.1 项目主档 `bid_project`（唯一活页夹）
 
+> **【实施注记 2026-12-13】** 落地时改为**更保守**的方案：不修改 `sql/workspace_schema.sql`、不抬上游 `user_version`，
+> 由 `client/electron/services/bidProjectStore.cjs` 在启动时幂等建表（`CREATE TABLE IF NOT EXISTS`）。
+> 原因：与上游 v1→v46 共享版本号会让季度合并必然冲突。详见 [PHASE3-REPORT.md](PHASE3-REPORT.md) §1。
+
 单机自用仍会同时跟踪多个项目（历史标书库也要求项目化）。项目主档是监测 → 投标闭环的**唯一枢纽**，所有权在壳体新的 SQLite schema 块（挂在 OpenBidKit `sql/workspace_schema.sql`，新增 migration 版本）。
 
 ```
