@@ -1,0 +1,68 @@
+# BidMonitor-AI 本地容器构建/验证编排
+# 用法（在仓库根目录执行）：
+#   docker compose -f docker/compose.yaml build deps            # 安装锁定依赖
+#   docker compose -f docker/compose.yaml run --rm test         # 单测 + JS 语法检查
+#   docker compose -f docker/compose.yaml build release         # 字节码编译 + 打包
+#   docker compose -f docker/compose.yaml run --rm artifact     # 导出 dist 到宿主机
+name: bidmonitor-ai-build
+
+services:
+  # 生产/交付依赖镜像（deploy/requirements.lock，带 hash 校验）
+  deps:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: deps
+    image: bidmonitor-ai:deps
+
+  # 测试镜像（追加 test-requirements.lock）
+  deps-test:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: deps-test
+    image: bidmonitor-ai:deps-test
+
+  # 单元测试 + 前端静态语法检查
+  test:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: test
+    image: bidmonitor-ai:test
+    profiles: ["verify"]
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-q"]
+
+  # 编译 + 发布包构建
+  release:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: release
+    image: bidmonitor-ai:release
+    profiles: ["build"]
+
+  # 把 release 镜像里的 dist/ 产物复制到宿主仓库 dist/
+  artifact:
+    image: bidmonitor-ai:release
+    profiles: ["build"]
+    entrypoint: ["sh", "-c"]
+    command: ["mkdir -p /out && cp -a /src/dist/. /out/ && ls -l /out"]
+    volumes:
+      - ../dist:/out
+
+  # 运行工作台服务（headless）
+  runtime:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime
+    image: bidmonitor-ai:runtime
+    profiles: ["run"]
+    ports:
+      - "8765:8765"
+    volumes:
+      - bidmonitor-runtime:/src/runtime
+
+volumes:
+  bidmonitor-runtime:
