@@ -21,9 +21,22 @@
 
 ---
 
-## 2. 图标（logomark）
+## 2. 图标（logomark）—— ⚠️ 当前为占位资产
 
-### 2.1 设计概念
+> **状态：占位（PLACEHOLDER）。** 正式图标由项目所有者后续自行设计。仓库内 `docs/assets/brand/` 的两份文件仅用于让打包链路、README、favicon 有可用输入，**不构成最终品牌资产**。
+
+### 2.0 替换约定（设计方按此交付即可无缝替换）
+
+正式图标只需满足下列接口，无需改动任何代码：
+
+| 要求 | 规格 |
+|---|---|
+| 位图 | `docs/assets/brand/icon-1024.png`，1024×1024，PNG（可带 alpha），正方形 |
+| 矢量 | `docs/assets/brand/logomark.svg`，`viewBox` 正方形，无外链字体/位图 |
+| 打包派生 | 16/32/48/64/128/256/512 PNG、Windows `.ico`、macOS `.icns`（由 `scripts/gen_brand_icon.py` 或后续脚本从上面两份派生） |
+| 深底适配 | 建议同时提供深色底反白版与浅色底主色版；若只有一版，须在深色 UI 上仍可辨识 |
+
+### 2.1 占位设计概念（仅供说明，可整体推翻）
 
 一个几何化的侧视蚂蚁，三元素融合：
 
@@ -42,7 +55,7 @@
 
 ### 2.3 生成脚本
 
-`scripts/gen_brand_icon.py`（纯 Pillow，可重复运行）。当前仅输出 `icon-1024.png`；`logomark.svg` 为手写矢量源，与 PNG 同源几何坐标。**编码期 Phase 0/1 将补齐多尺寸 16/32/48/64/128/256/512、Windows `.ico`、macOS `.icns`、favicon，并统一从同一组几何参数导出**，避免双源漂移。
+`scripts/gen_brand_icon.py`（纯 Pillow，可重复运行）。当前仅输出 `icon-1024.png`；`logomark.svg` 为手写矢量源，与 PNG 同源几何坐标。**编码期将补齐多尺寸 16/32/48/64/128/256/512、Windows `.ico`、macOS `.icns`、favicon，并统一从同一组几何参数导出**，避免双源漂移。正式图标替换后，本脚本可作为"从单张 1024 图派生全套尺寸"的工具继续使用。
 
 ---
 
