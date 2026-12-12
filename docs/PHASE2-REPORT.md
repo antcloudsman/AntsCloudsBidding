@@ -136,22 +136,15 @@ PermissionError: [Errno 13] Permission denied: '…\_internal\…\storage\prefec
 
 ## 5. 未完成项（不掩盖）
 
-### 5.1 完整安装包未能在本机构建成功
+### 5.1 ~~完整安装包未能在本机构建成功~~ → **已于 2026-12-13 补验通过，见 §7**
 
-`electron-builder --win --dir` 运行约 45 分钟无产物、CPU 仅 1.19s、无缓存文件 —— 卡在**首次构建需下载工具链**（本机到 GitHub/镜像约 20–45 KB/s）。已终止并清理 `client/release/`。
+首次尝试时 `electron-builder --win --dir` 运行约 45 分钟无产物、CPU 仅 1.19s、无缓存文件 —— 卡在首次构建需下载工具链（当时到 GitHub 约 20–45 KB/s）。后在同一台机器重试并改用确定性绕法成功，见 §7。
 
-**已完成的替代验证**：引擎解析路径、`extraResources` 的 from/to 与 sidecar 解析路径一致（静态核对），且「冻结引擎 + sidecar」的运行时链路实测通过。
-
-**待办**：在有工具链缓存或网络更好的机器上跑 `npm run dist:win`，核对 `resources/monitor/engine/engine.exe` 存在并启动验证。注意 `dist:win` 还会执行 `prepare-openxml-helper`（需 .NET 10）与 `prepare-agent-tools`。
-
-### 5.2 `bid_project` 项目主档顺延
-
-原计划本轮一并实现，因打包排障耗时顺延。设计仍按 `docs/INTEGRATION_PLAN.md` §3.1 / §4.4：
-schema 末尾追加（不碰 v1→v46 链）、`workspace_slot` 存档槽位、字段对齐实测公告项。
+### 5.2 `bid_project` 项目主档顺延 → **已于 P3 完成，见 [PHASE3-REPORT.md](PHASE3-REPORT.md)**
 
 ### 5.3 图标仍是占位
 
-`client/assets/icon.ico`、`icon.icns`、`icon_256.png` 仍为上游图标；按约定待设计方出图后替换。
+`client/assets/icon.ico`、`client/assets/icon.icns`、`client/assets/icon_256.png` 仍为上游图标；按约定待设计方出图后替换。安装包的图标已由 `icon.ico` 盖章，因此**换图后需重新打包**。
 
 ---
 
@@ -164,4 +157,78 @@ schema 末尾追加（不碰 v1→v46 链）、`workspace_slot` 存档槽位、�
 | 3 | 产品标识统一 | ✅ appId/productName/artifactName/appName |
 | 4 | 不向上游取更新 | ✅ 常量重定向 + 通道钳制 |
 | 5 | 既有功能不回归 | ✅ `npm run build` exit 0；dev 模式引擎 ready |
-| 6 | 完整安装包 | ⏸ 受工具链下载阻塞（§5.1） |
+| 6 | 完整安装包 | ✅ 已补验（§7）：189.5 MB 安装包，静默安装→启动→引擎 ready→卸载全通 |
+
+---
+
+## 7. 安装包补验（2026-12-13）
+
+### 7.1 环境障碍与绕法
+
+`winCodeSign` 工具链归档内含 **macOS 符号链接**，而当前账户**未提权**（`symlink: DENIED → 此操作需要管理员权限`），7-Zip 解包时报
+`Cannot create symbolic link … libcrypto.dylib`，electron-builder 因此中止。且该缓存目录名每次运行都变（本轮见过
+`552081943 / 573530127 / 578623487 / 761159907 / 825597771`），**补缓存无效**。
+
+采用确定性绕法（三步，全程无需提权）：
+
+```powershell
+cd client
+$dist = (Resolve-Path "node_modules\electron\dist").Path   # 复用已解包的 Electron，省掉 electron zip 下载
+
+# 1) 出未盖章的 dir 包（跳过 rcedit，从而不需要 winCodeSign）
+node node_modules\electron-builder\cli.js --win --dir "--config.electronDist=$dist" `
+  "--config.win.signAndEditExecutable=false"
+
+# 2) 本地 rcedit 盖章（winCodeSign 归档里已有的 rcedit-x64.exe）
+$rcedit = "$env:LOCALAPPDATA\electron-builder\Cache\winCodeSign\552081943\rcedit-x64.exe"
+& $rcedit "release\win-unpacked\蚁创云智慧标书系统.exe" --set-icon "assets\icon.ico" `
+  --set-file-version 0.1.0 --set-product-version 0.1.0 `
+  --set-version-string "ProductName" "蚁创云智慧标书系统" `
+  --set-version-string "FileDescription" "蚁创云智慧标书系统（AntsClouds Bidding System）" `
+  --set-version-string "CompanyName" "AntsClouds contributors" `
+  --set-version-string "LegalCopyright" "Copyright (C) 2026 mark / yibiaoai; integration (C) AntsClouds contributors"
+
+# 3) 由已就绪目录打安装包
+node node_modules\electron-builder\cli.js --win nsis --prepackaged "release\win-unpacked" `
+  "--config.win.signAndEditExecutable=false"
+```
+
+> 提权或开启 Windows「开发者模式」的机器上可直接 `npm run dist:win`，无需上述绕法。
+
+### 7.2 盖章前后对比（证明这一步不是可选的）
+
+| 字段 | 盖章前 | 盖章后 |
+| --- | --- | --- |
+| ProductName | `Electron` | `蚁创云智慧标书系统` |
+| FileVersion | `41.10.2` | `0.1.0` |
+| CompanyName | `GitHub, Inc.` | `AntsClouds contributors` |
+| LegalCopyright | `Copyright (C) 2015 GitHub, Inc.` | 保留上游作者 + 整合声明 |
+
+盖章后应用仍能正常启动（`asar` 完整性未破坏，页面从 `resources/app.asar/dist/index.html` 加载）。
+
+### 7.3 产物与全链路验证
+
+| 项 | 结果 |
+| --- | --- |
+| 安装包 | `client/release/AntsClouds-0.1.0-win-x64.exe`，**189.5 MB**，元数据正确 |
+| 数字签名 | `NotSigned`（无证书；上游 README 亦将未签名列为已知发布约束） |
+| 静默安装 | `installer.exe /S` → exit 0 |
+| 安装目录 | `%LOCALAPPDATA%\Programs\antsclouds-bidding` |
+| 引擎随包 | `resources\monitor\engine\engine.exe` 存在，目录 **52.7 MB**，含 `extra_sources.json`(1.89MB) 等数据文件 |
+| 安装后启动 | 进程存活；CDP 读到页面正常 |
+| 引擎自举 | 日志显示 `GET /api/health 200` → `POST /api/auth/login 200` → `/api/auth/me` → `/api/meta` → `/api/projects` 全 200；UI 显示「监测引擎运行中 · 版本 2.3.1」 |
+| 卸载 | `Uninstall … /S` → exit 0，安装目录已移除，开始菜单无残留；用户数据保留（正常行为） |
+
+### 7.4 本轮新修：安装目录名与用户数据目录
+
+| 问题 | 原因 | 处理 |
+| --- | --- | --- |
+| 安装目录曾是 `yibiao-client`（上游包名） | electron-builder `getWindowsInstallationDirName()` 只在产品名匹配 `^[-_+0-9a-zA-Z .]+$` 时才用产品名，中文名落回 `sanitizedName`(=`package.name`) | 包名 `yibiao-client` → `antsclouds-bidding`（`package.json` 与 `package-lock.json` 同步，依赖校验无缺失），安装目录随之变为 `antsclouds-bidding` |
+| 用户数据目录曾是 `%APPDATA%\yibiao-client`（dev 与打包共用） | `app.getName()` 取到的是 `package.name`；`build.productName` 不参与运行时 | `client/package.json` 增加**根级** `productName` → 用户数据目录变为 `%APPDATA%\蚁创云智慧标书系统`（已实测首次运行自动创建） |
+
+### 7.5 已知缺口（打包相关）
+
+1. **未做代码签名**：无证书，`NotSigned`。分发前需购入代码签名证书，否则 Windows 会弹 SmartScreen 警告。
+2. **本次验证构建缺两处资源**：`vendor/openxml-tools/`（.NET Word 助手）与 `vendor/diagnosis-source/` 是构建期产物，我在验证时用空目录占位以绕开 `prepare-*` 脚本；启动日志因此出现
+   `[diagnosis-source] 同步诊断资料失败`。正式发布必须跑完整 `npm run dist:win`（它会执行 `prepare-openxml-helper`（需 .NET 10）与 `prepare-diagnosis-source`）。
+3. **`.ico`/`.icns` 仍为上游图标**；换图后需重新打包。
