@@ -5,6 +5,10 @@ import type {
   BidMonitorMeta,
   BidMonitorNotice,
   BidMonitorSearchResult,
+  BidProject,
+  BidProjectListResult,
+  BidProjectStage,
+  BidProjectStageOption,
 } from '../../../shared/types';
 
 const PAGE_SIZE = 20;
@@ -29,11 +33,15 @@ function describeStatus(status: BidMonitorEngineStatus | null, bridgeMissing: bo
 function BidMonitorPage() {
   const { showToast } = useToast();
   const bridge = window.yibiao?.bidmonitor;
+  const projectBridge = window.yibiao?.bidprojects;
   const bridgeMissing = !bridge;
 
   const [status, setStatus] = useState<BidMonitorEngineStatus | null>(null);
   const [meta, setMeta] = useState<BidMonitorMeta | null>(null);
   const [result, setResult] = useState<BidMonitorSearchResult | null>(null);
+  const [projects, setProjects] = useState<BidProjectListResult | null>(null);
+  const [stageOptions, setStageOptions] = useState<BidProjectStageOption[]>([]);
+  const [creatingFor, setCreatingFor] = useState('');
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(0);
@@ -133,6 +141,51 @@ function BidMonitorPage() {
     }
     const outcome = await bridge.openOriginal(notice.url);
     if (!outcome.success) showToast(outcome.message || '打开原文失败', 'error');
+  };
+
+  const loadProjects = useCallback(async () => {
+    if (!projectBridge) return;
+    try {
+      const data = await projectBridge.list({ limit: 50 });
+      if (mountedRef.current) setProjects(data);
+    } catch (error) {
+      if (mountedRef.current) showToast(error instanceof Error ? error.message : '读取投标项目失败', 'error');
+    }
+  }, [projectBridge, showToast]);
+
+  useEffect(() => {
+    if (!projectBridge) return;
+    void loadProjects();
+    void projectBridge.stages().then((options) => {
+      if (mountedRef.current) setStageOptions(options);
+    }).catch(() => undefined);
+  }, [projectBridge, loadProjects]);
+
+  const handleCreateProject = async (notice: BidMonitorNotice) => {
+    if (!projectBridge) {
+      showToast('当前不在桌面客户端内运行，无法建档', 'error');
+      return;
+    }
+    setCreatingFor(notice.id);
+    try {
+      const outcome = await projectBridge.createFromNotice({ notice: { ...notice }, sourceKey: notice.id });
+      showToast(outcome.created ? '已建档为投标项目' : '该项目已存在，已打开原档案', outcome.created ? 'success' : 'info');
+      await loadProjects();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '建档失败', 'error');
+    } finally {
+      if (mountedRef.current) setCreatingFor('');
+    }
+  };
+
+  const handleStageChange = async (project: BidProject, stage: BidProjectStage) => {
+    if (!projectBridge) return;
+    try {
+      await projectBridge.setStage({ projectId: project.projectId, stage });
+      await loadProjects();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '更新阶段失败', 'error');
+    }
   };
 
   const statusView = describeStatus(status, bridgeMissing);
@@ -239,9 +292,19 @@ function BidMonitorPage() {
                     {notice.purchaser ? <span>{notice.purchaser}</span> : null}
                   </div>
                 </div>
-                <button type="button" className="text-button" onClick={() => void handleOpenOriginal(notice)}>
-                  打开原文
-                </button>
+                <div className="bm-item-actions">
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={creatingFor === notice.id}
+                    onClick={() => void handleCreateProject(notice)}
+                  >
+                    {creatingFor === notice.id ? '建档中…' : '转为投标项目'}
+                  </button>
+                  <button type="button" className="text-button" onClick={() => void handleOpenOriginal(notice)}>
+                    打开原文
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -258,6 +321,62 @@ function BidMonitorPage() {
             </button>
           </div>
         ) : null}
+      </section>
+
+      <section className="bm-result">
+        <div className="bm-result-head">
+          <strong>{`投标项目 ${projects?.total ?? 0} 个`}</strong>
+          <span>从公告建档后会出现在这里，按阶段推进</span>
+        </div>
+        {!projectBridge ? (
+          <div className="bm-empty">
+            <strong>当前不在桌面客户端内运行</strong>
+            <p>项目主档由客户端本地数据库保存。</p>
+          </div>
+        ) : (projects?.items.length ?? 0) === 0 ? (
+          <div className="bm-empty">
+            <strong>还没有投标项目</strong>
+            <p>在上面的公告列表点「转为投标项目」，即把该公告登记为主档条目。</p>
+          </div>
+        ) : (
+          <ul className="bm-list">
+            {(projects?.items ?? []).map((project) => (
+              <li key={project.projectId} className="bm-item">
+                <div className="bm-item-main">
+                  <span className="bm-item-title bm-item-title-static">{project.title}</span>
+                  <div className="bm-item-meta">
+                    <span className="bm-tag bm-tag-stage">{project.stageLabel}</span>
+                    {project.noticeType ? <span className="bm-tag">{project.noticeType}</span> : null}
+                    {project.region ? <span>{project.region}</span> : null}
+                    {project.publishedAt ? <span>发布 {project.publishedAt}</span> : null}
+                    <span>{`建档 ${project.createdAt.slice(0, 10)}`}</span>
+                  </div>
+                </div>
+                <div className="bm-item-actions">
+                  <select
+                    className="bm-stage-select"
+                    value={project.stage}
+                    onChange={(event) => void handleStageChange(project, event.target.value as BidProjectStage)}
+                  >
+                    {stageOptions.map((option) => (
+                      <option key={option.stage} value={option.stage}>{option.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={!project.url}
+                    onClick={() => void bridge?.openOriginal(project.url).then((outcome) => {
+                      if (!outcome.success) showToast(outcome.message || '打开原文失败', 'error');
+                    })}
+                  >
+                    打开原文
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

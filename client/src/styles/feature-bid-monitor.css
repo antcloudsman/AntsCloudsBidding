@@ -269,3 +269,36 @@
   font-size: 13px;
   color: var(--yb-text-soft);
 }
+
+/* 公告行与项目行的操作区 */
+.bm-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.bm-item-title-static {
+  cursor: default;
+}
+
+.bm-item-title-static:hover {
+  color: var(--yb-text);
+  text-decoration: none;
+}
+
+.bm-stage-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-surface);
+  color: var(--yb-text);
+  font-size: 12px;
+}
+
+.bm-tag-stage {
+  background: var(--yb-success-soft);
+  border-color: var(--yb-success-border);
+  color: var(--yb-success-deep);
+}
