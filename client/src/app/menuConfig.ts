@@ -3,6 +3,11 @@ import { githubStarNotice } from '../shared/ui/useNoticeToast';
 
 export const appMenuItems: AppMenuItem[] = [
   {
+    id: 'bid-monitor',
+    label: '商机监测',
+    description: '监测招标公告并在投入前判断价值',
+  },
+  {
     id: 'bid-generation',
     label: '内容生成',
     description: '标书与可研报告内容编制',

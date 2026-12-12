@@ -10,7 +10,7 @@ async function invokeOfficialAccount(action, ...args) {
 }
 
 const bridge = {
-  appName: '易标投标工具箱',
+  appName: '蚁创云智慧标书系统',
   platform: process.platform,
   getVersion: () => ipcRenderer.invoke('app:get-version'),
   getGpuHardwareAccelerationStatus: () => ipcRenderer.invoke('app:get-gpu-hardware-acceleration-status'),
@@ -24,6 +24,20 @@ const bridge = {
     syncCurrent: (request) => ipcRenderer.invoke('notice:sync-current', request),
     prepareMedia: (request) => ipcRenderer.invoke('notice:prepare-media', request),
     releaseMedia: (leaseId) => ipcRenderer.invoke('notice:release-media', leaseId),
+  },
+  // 内置监测引擎（Python sidecar）：路由与账号全部在 Main 侧封装，Renderer 只见业务方法。
+  bidmonitor: {
+    getStatus: () => ipcRenderer.invoke('bidmonitor:get-status'),
+    start: () => ipcRenderer.invoke('bidmonitor:start'),
+    search: (params) => ipcRenderer.invoke('bidmonitor:search', params),
+    getMeta: () => ipcRenderer.invoke('bidmonitor:get-meta'),
+    getCollectionStatus: () => ipcRenderer.invoke('bidmonitor:get-collection-status'),
+    openOriginal: (url) => ipcRenderer.invoke('bidmonitor:open-original', url),
+    onStatus: (callback) => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('bidmonitor:status', listener);
+      return () => ipcRenderer.removeListener('bidmonitor:status', listener);
+    },
   },
   donation: {
     getConfig: () => ipcRenderer.invoke('donation:get-config'),

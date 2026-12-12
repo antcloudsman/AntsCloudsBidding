@@ -2,6 +2,7 @@ const { clipboard, dialog, ipcMain, powerMonitor, shell } = require('electron');
 const { registerAgentIpc } = require('./agentIpc.cjs');
 const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerAutoConfirmationIpc } = require('./autoConfirmationIpc.cjs');
+const { registerBidMonitorIpc } = require('./bidMonitorIpc.cjs');
 const { registerConfigIpc } = require('./configIpc.cjs');
 const { registerCredentialLibraryIpc } = require('./credentialLibraryIpc.cjs');
 const { registerDeveloperIpc } = require('./developerIpc.cjs');
@@ -32,6 +33,7 @@ const { createAgentService } = require('../services/agentService.cjs');
 const { createTechnicalPlanExport } = require('../services/technicalPlanExport.cjs');
 const { createAiService } = require('../services/aiService.cjs');
 const { createAutoConfirmationService } = require('../services/autoConfirmationService.cjs');
+const { createBidMonitorSidecar } = require('../services/bidMonitorSidecar.cjs');
 const { createConfigStore } = require('../services/configStore.cjs');
 const { createCredentialLibraryService } = require('../services/credentialLibraryService.cjs');
 const { createDeveloperExpansionReplaceTestService } = require('../services/developerExpansionReplaceTest.cjs');
@@ -414,6 +416,11 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
     onPaid: () => sendToWebContents(mainWindow.webContents, 'donation:paid'),
   });
   const autoConfirmationService = createAutoConfirmationService({ configStore });
+  // 内置监测引擎：惰性启动（首次调用时才拉进程），状态经 bidmonitor:status 推给界面。
+  const bidMonitorSidecar = createBidMonitorSidecar({
+    app,
+    onStatus: (status) => sendToWebContents(mainWindow.webContents, 'bidmonitor:status', status),
+  });
   const agentService = createAgentService({ app, configStore, aiService, licenseService, autoConfirmationService });
   const fileService = createFileService({ app, configStore });
   const openXmlHelperService = createOpenXmlHelperService({ app });
@@ -442,6 +449,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
     donationService.close?.();
     await agentService.close?.();
     autoConfirmationService.close?.();
+    await bidMonitorSidecar.close();
     await openXmlHelperService.close?.();
     await openXmlHelperService.closeBlindCheck?.();
     duplicateCheckService?.close?.();
@@ -530,6 +538,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
   registerDonationIpc({ donationService });
   registerLicenseIpc({ licenseService });
   registerNoticeIpc({ noticeMediaCacheService });
+  registerBidMonitorIpc({ bidMonitorSidecar });
   registerOfficialAccountIpc({ officialAccountService });
   void officialAccountService.start().catch(() => undefined);
   registerAiIpc({ aiService });

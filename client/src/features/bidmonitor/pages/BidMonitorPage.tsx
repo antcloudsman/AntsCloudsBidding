@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '../../../shared/ui';
+import type {
+  BidMonitorEngineStatus,
+  BidMonitorMeta,
+  BidMonitorNotice,
+  BidMonitorSearchResult,
+} from '../../../shared/types';
+
+const PAGE_SIZE = 20;
+
+const recentDayOptions = [
+  { value: 0, label: '全部时间' },
+  { value: 1, label: '今天' },
+  { value: 7, label: '近 7 天' },
+  { value: 30, label: '近 30 天' },
+];
+
+/** 引擎状态的展示文案；把「不可用」和「启动中」明确区分，避免用户误以为没有数据。 */
+function describeStatus(status: BidMonitorEngineStatus | null, bridgeMissing: boolean) {
+  if (bridgeMissing) return { tone: 'error', text: '当前不在桌面客户端内运行，监测引擎不可用' };
+  if (!status) return { tone: 'info', text: '正在读取监测引擎状态…' };
+  if (status.status === 'ready') return { tone: 'ok', text: `监测引擎运行中 · 版本 ${status.version || '未知'}` };
+  if (status.status === 'starting') return { tone: 'info', text: '监测引擎启动中…' };
+  if (status.status === 'error') return { tone: 'error', text: status.error || '监测引擎启动失败' };
+  return { tone: 'info', text: '监测引擎尚未启动' };
+}
+
+function BidMonitorPage() {
+  const { showToast } = useToast();
+  const bridge = window.yibiao?.bidmonitor;
+  const bridgeMissing = !bridge;
+
+  const [status, setStatus] = useState<BidMonitorEngineStatus | null>(null);
+  const [meta, setMeta] = useState<BidMonitorMeta | null>(null);
+  const [result, setResult] = useState<BidMonitorSearchResult | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(0);
+  const [query, setQuery] = useState('');
+  const [noticeType, setNoticeType] = useState('');
+  const [recentDays, setRecentDays] = useState(0);
+  const [showEngineDetail, setShowEngineDetail] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!bridge) return undefined;
+    let disposed = false;
+    void bridge.getStatus().then((next) => {
+      if (!disposed) setStatus(next);
+    }).catch(() => undefined);
+    const unsubscribe = bridge.onStatus((next) => {
+      if (!disposed) setStatus(next);
+    });
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [bridge]);
+
+  const ensureStarted = useCallback(async () => {
+    if (!bridge) return;
+    setStarting(true);
+    try {
+      const next = await bridge.start();
+      if (mountedRef.current) setStatus(next);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '监测引擎启动失败';
+      if (mountedRef.current) showToast(message, 'error');
+    } finally {
+      if (mountedRef.current) setStarting(false);
+    }
+  }, [bridge, showToast]);
+
+  // 进入本页即视为有使用意图，直接拉起引擎；失败会显示状态与日志入口。
+  useEffect(() => {
+    if (!bridge) return;
+    if (status === null || status.status === 'stopped' || status.status === 'error') {
+      void ensureStarted();
+    }
+    // 只在首次拿到状态时触发，之后由 onStatus 驱动。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridge, status === null ? 'init' : status.status === 'stopped' ? 'stopped' : 'settled']);
+
+  const ready = status?.status === 'ready';
+
+  useEffect(() => {
+    if (!bridge || !ready) return;
+    void bridge.getMeta().then((next) => {
+      if (mountedRef.current) setMeta(next);
+    }).catch(() => undefined);
+  }, [bridge, ready]);
+
+  const loadNotices = useCallback(async (targetPage: number) => {
+    if (!bridge || !ready) return;
+    setLoading(true);
+    try {
+      const data = await bridge.search({
+        q: query.trim(),
+        notice_type: noticeType ? [noticeType] : undefined,
+        recent_days: recentDays || undefined,
+        limit: PAGE_SIZE,
+        offset: targetPage * PAGE_SIZE,
+      });
+      if (!mountedRef.current) return;
+      setResult(data);
+      setPage(targetPage);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      showToast(error instanceof Error ? error.message : '读取公告失败', 'error');
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+  }, [bridge, ready, query, noticeType, recentDays, showToast]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void loadNotices(0);
+  }, [ready, loadNotices]);
+
+  const handleOpenOriginal = async (notice: BidMonitorNotice) => {
+    if (!bridge) return;
+    if (!notice.url) {
+      showToast('这条公告没有原始链接', 'info');
+      return;
+    }
+    const outcome = await bridge.openOriginal(notice.url);
+    if (!outcome.success) showToast(outcome.message || '打开原文失败', 'error');
+  };
+
+  const statusView = describeStatus(status, bridgeMissing);
+  const total = result?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const items = result?.items ?? [];
+
+  return (
+    <div className="bm-page">
+      <header className="bm-header">
+        <div>
+          <p className="bm-kicker">商机监测</p>
+          <h1>招标公告监测</h1>
+          <p className="bm-subtitle">
+            监测到的公告先人工核对价值，确认后再决定舍弃或下载招标文件。本页只做信息呈现与筛选，不抓取正文。
+          </p>
+        </div>
+        <div className={`bm-engine bm-engine-${statusView.tone}`}>
+          <span className="bm-engine-dot" aria-hidden="true" />
+          <span className="bm-engine-text">{statusView.text}</span>
+          {(status?.status === 'error' || status?.status === 'stopped') && !starting && (
+            <button type="button" className="text-button" onClick={() => void ensureStarted()}>
+              重新启动
+            </button>
+          )}
+          {starting && <span className="bm-engine-text">启动中…</span>}
+          {status?.logTail ? (
+            <button type="button" className="text-button" onClick={() => setShowEngineDetail((prev) => !prev)}>
+              {showEngineDetail ? '收起日志' : '查看日志'}
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {showEngineDetail && status?.logTail ? (
+        <pre className="bm-engine-log">{status.logTail.slice(-4000)}</pre>
+      ) : null}
+
+      <section className="bm-filters">
+        <label className="bm-field bm-field-grow">
+          <span>关键词</span>
+          <input
+            type="search"
+            value={query}
+            placeholder="标题关键词，多个词用空格分隔"
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void loadNotices(0);
+            }}
+          />
+        </label>
+        <label className="bm-field">
+          <span>公告类型</span>
+          <select value={noticeType} onChange={(event) => setNoticeType(event.target.value)}>
+            <option value="">全部类型</option>
+            {(meta?.notice_types ?? []).map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+        </label>
+        <label className="bm-field">
+          <span>发布时间</span>
+          <select value={recentDays} onChange={(event) => setRecentDays(Number(event.target.value))}>
+            {recentDayOptions.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="primary-action" onClick={() => void loadNotices(0)} disabled={!ready || loading}>
+          {loading ? '查询中…' : '查询'}
+        </button>
+      </section>
+
+      <section className="bm-result">
+        <div className="bm-result-head">
+          <strong>{`共 ${total} 条公告`}</strong>
+          <span>{result ? `第 ${page + 1} / ${pageCount} 页` : '尚未查询'}</span>
+        </div>
+
+        {!ready ? (
+          <div className="bm-empty">
+            <strong>监测引擎尚未就绪</strong>
+            <p>引擎启动后才能显示公告。首次启动需要几秒，请稍候或点击右上角重新启动。</p>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="bm-empty">
+            <strong>{loading ? '正在读取…' : '没有匹配的公告'}</strong>
+            <p>公告库为空时需要先在来源管理中配置并运行采集；本页不负责采集配置。</p>
+          </div>
+        ) : (
+          <ul className="bm-list">
+            {items.map((notice) => (
+              <li key={notice.id} className="bm-item">
+                <div className="bm-item-main">
+                  <button type="button" className="bm-item-title" onClick={() => void handleOpenOriginal(notice)}>
+                    {notice.title}
+                  </button>
+                  <div className="bm-item-meta">
+                    <span className="bm-tag">{notice.notice_type}</span>
+                    {notice.availability_label ? <span className="bm-tag bm-tag-warn">{notice.availability_label}</span> : null}
+                    <span>{notice.source}</span>
+                    {notice.region ? <span>{notice.region}</span> : null}
+                    {notice.published_at ? <span>发布 {notice.published_at}</span> : null}
+                    {notice.purchaser ? <span>{notice.purchaser}</span> : null}
+                  </div>
+                </div>
+                <button type="button" className="text-button" onClick={() => void handleOpenOriginal(notice)}>
+                  打开原文
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {ready && total > PAGE_SIZE ? (
+          <div className="bm-pager">
+            <button type="button" className="text-button" disabled={page === 0 || loading} onClick={() => void loadNotices(page - 1)}>
+              上一页
+            </button>
+            <span>{`${page + 1} / ${pageCount}`}</span>
+            <button type="button" className="text-button" disabled={page + 1 >= pageCount || loading} onClick={() => void loadNotices(page + 1)}>
+              下一页
+            </button>
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+export default BidMonitorPage;

@@ -16,6 +16,7 @@ interface SidebarProps {
 }
 
 const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>> = {
+  'bid-monitor': RadarIcon,
   'bid-generation': BidGenerationIcon,
   'technical-plan': DocumentIcon,
   'feasibility-report': DocumentIcon,
@@ -326,6 +327,17 @@ function BidCheckIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function RadarIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
+      <circle cx="11" cy="11" r="7.2" />
+      <circle cx="11" cy="11" r="3.4" />
+      <path d="M11 11 16.4 5.6" />
+      <path d="M19.6 15.4 21 18.4l-3 1.2" />
+    </svg>
+  );
+}
+
 function CompareIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
@@ -340,7 +352,6 @@ function CompareIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
-
 function ShieldIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>

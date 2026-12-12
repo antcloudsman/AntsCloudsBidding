@@ -1,4 +1,5 @@
 export type SectionId =
+  | 'bid-monitor'
   | 'bid-generation'
   | 'technical-plan'
   | 'feasibility-report'
