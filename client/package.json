@@ -23,9 +23,9 @@
     "start": "electron ."
   },
   "build": {
-    "appId": "com.yibiao.openbidkit",
-    "productName": "易标投标工具箱",
-    "copyright": "Copyright © 2026 mark",
+    "appId": "com.antsclouds.bidding",
+    "productName": "蚁创云智慧标书系统",
+    "copyright": "Copyright © 2026 mark / yibiaoai；整合部分 Copyright © AntsClouds contributors",
     "asar": true,
     "directories": {
       "output": "release"
@@ -39,14 +39,21 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "FB208",
-        "repo": "OpenBidKit_Yibiao",
+        "owner": "antcloudsman",
+        "repo": "AntsCloudsBidding",
         "releaseType": "release"
       }
     ],
     "win": {
       "icon": "assets/icon.ico",
       "extraResources": [
+        {
+          "from": "../packaging/monitor-engine/out/engine",
+          "to": "monitor/engine",
+          "filter": [
+            "**/*"
+          ]
+        },
         {
           "from": "vendor/agent-tools/win32-${arch}",
           "to": "agent-tools/win32-${arch}",
@@ -100,6 +107,13 @@
       "identity": null,
       "category": "public.app-category.business",
       "extraResources": [
+        {
+          "from": "../packaging/monitor-engine/out/engine",
+          "to": "monitor/engine",
+          "filter": [
+            "**/*"
+          ]
+        },
         {
           "from": "vendor/agent-tools/darwin-${arch}",
           "to": "agent-tools/darwin-${arch}",
@@ -164,7 +178,7 @@
         }
       ]
     },
-    "artifactName": "Yibiao-${version}-${os}-${arch}.${ext}"
+    "artifactName": "AntsClouds-${version}-${os}-${arch}.${ext}"
   },
   "dependencies": {
     "@antv/infographic": "^0.2.20",

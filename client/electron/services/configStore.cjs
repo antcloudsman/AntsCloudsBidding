@@ -10,7 +10,9 @@ const { DEFAULT_OFFICIAL_MODEL_BASE_URL, resolveOfficialApiEndpoints } = require
 const textModelProviders = ['official', 'jinlong', 'volcengine', 'deepseek', 'agnes', 'custom'];
 const imageModelProviders = ['official', 'jinlong', 'volcengine', 'google-ai-studio', 'agnes', 'custom', 'comfyui'];
 const aiRequestModes = ['normal', 'stream'];
-const updateChannels = ['github', 'cloudflare', 'atomgit'];
+// 【整合差异】本产品只走自己的 GitHub Release；上游的 cloudflare / atomgit 镜像已停用，
+// 不再允许写进配置（updateService 侧另有钳制兜底）。
+const updateChannels = ['github'];
 const DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT = 400000;
 const DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT = 128000;
 const DEFAULT_TEXT_CONCURRENCY_LIMIT = 10;
@@ -223,7 +225,7 @@ const defaultConfig = {
     jev_model_name: jevDefaults.modelName,
     jev_api_key: '',
   },
-  update_channel: 'atomgit',
+  update_channel: 'github',
   gpu_hardware_acceleration_enabled: true,
   gpu_hardware_acceleration_configured: true,
   export_format: defaultExportFormat,
