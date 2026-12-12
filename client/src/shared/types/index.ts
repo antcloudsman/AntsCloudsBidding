@@ -64,6 +64,17 @@ export type {
 } from './config';
 export type { AppMenuItem, SectionId } from './navigation';
 export type {
+  BidMonitorAvailability,
+  BidMonitorCollectionJob,
+  BidMonitorCollectionStatus,
+  BidMonitorEngineState,
+  BidMonitorEngineStatus,
+  BidMonitorMeta,
+  BidMonitorNotice,
+  BidMonitorSearchParams,
+  BidMonitorSearchResult,
+} from './bidMonitor';
+export type {
   ExportFormatConfig,
   ExportTemplateRecord,
   ExportTemplateScope,

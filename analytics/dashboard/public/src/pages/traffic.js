@@ -3,6 +3,7 @@ import { renderTable } from '../render.js';
 import { state } from '../state.js';
 
 const pageLabels = {
+  'bid-monitor': '商机监测',
   'bid-generation': '内容生成',
   'technical-plan': '投标文件',
   'existing-plan-expansion': '投标文件 - 已有方案扩写',

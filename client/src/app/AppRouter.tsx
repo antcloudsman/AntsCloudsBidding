@@ -19,6 +19,7 @@ import DualLayerPdfPage from '../features/dual-layer-pdf/pages/DualLayerPdfPage'
 import SettingsPage from '../features/settings/pages/SettingsPage';
 import TechnicalPlanHome from '../features/technical-plan/pages/TechnicalPlanHome';
 import FeasibilityReportHome from '../features/feasibility-report/pages/FeasibilityReportHome';
+import BidMonitorPage from '../features/bidmonitor/pages/BidMonitorPage';
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 
 interface AppRouterProps {
@@ -43,6 +44,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
   }
 
   switch (activeSection) {
+    case 'bid-monitor':
+      return <BidMonitorPage />;
     case 'technical-plan':
       return <TechnicalPlanHome registerLeaveGuard={registerLeaveGuard} />;
     case 'feasibility-report':

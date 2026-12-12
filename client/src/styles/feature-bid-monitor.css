@@ -1,0 +1,271 @@
+/* 商机监测（bid-monitor）页面样式。
+ * 只使用 tokens.css 中的设计变量，保持与既有页面一致的观感。 */
+
+.bm-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+  padding: 24px 28px;
+  overflow: auto;
+}
+
+.bm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.bm-kicker {
+  margin: 0 0 4px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--yb-primary);
+  text-transform: uppercase;
+}
+
+.bm-header h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  color: var(--yb-text);
+}
+
+.bm-subtitle {
+  margin: 0;
+  max-width: 720px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--yb-text-soft);
+}
+
+.bm-engine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--yb-radius-pill);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-surface);
+  font-size: 13px;
+  color: var(--yb-text-soft);
+  box-shadow: var(--yb-shadow-xs);
+}
+
+.bm-engine-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--yb-text-muted);
+}
+
+.bm-engine-ok .bm-engine-dot {
+  background: var(--yb-success);
+}
+
+.bm-engine-info .bm-engine-dot {
+  background: var(--yb-warning);
+}
+
+.bm-engine-error {
+  border-color: var(--yb-danger-border);
+  background: var(--yb-danger-soft);
+  color: var(--yb-danger-deep);
+}
+
+.bm-engine-error .bm-engine-dot {
+  background: var(--yb-danger);
+}
+
+.bm-engine-text {
+  line-height: 1.4;
+}
+
+.bm-engine-log {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: var(--yb-radius-md);
+  border: 1px solid var(--yb-border);
+  background: #0f1420;
+  color: #d6e2f5;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.bm-filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--yb-radius-md);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-surface);
+}
+
+.bm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+}
+
+.bm-field-grow {
+  flex: 1 1 260px;
+}
+
+.bm-field > span {
+  font-size: 12px;
+  color: var(--yb-text-soft);
+}
+
+.bm-field input,
+.bm-field select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-surface);
+  color: var(--yb-text);
+  font-size: 13px;
+}
+
+.bm-field input:focus,
+.bm-field select:focus {
+  outline: none;
+  border-color: var(--yb-primary);
+  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.12);
+}
+
+.bm-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 18px;
+  border-radius: var(--yb-radius-md);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-surface);
+}
+
+.bm-result-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--yb-text-soft);
+}
+
+.bm-result-head strong {
+  color: var(--yb-text);
+  font-size: 14px;
+}
+
+.bm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 10px;
+  border-radius: var(--yb-radius-sm);
+  border-bottom: 1px solid var(--yb-border-soft);
+}
+
+.bm-item:hover {
+  background: var(--yb-bg);
+}
+
+.bm-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bm-item-title {
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--yb-text);
+  cursor: pointer;
+}
+
+.bm-item-title:hover {
+  color: var(--yb-primary);
+  text-decoration: underline;
+}
+
+.bm-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--yb-text-muted);
+}
+
+.bm-tag {
+  padding: 2px 8px;
+  border-radius: var(--yb-radius-pill);
+  background: var(--yb-bg);
+  border: 1px solid var(--yb-border-soft);
+  color: var(--yb-text-soft);
+}
+
+.bm-tag-warn {
+  background: var(--yb-warning-soft);
+  border-color: var(--yb-warning-border);
+  color: var(--yb-warning-deep);
+}
+
+.bm-empty {
+  padding: 32px 16px;
+  text-align: center;
+  border-radius: var(--yb-radius-md);
+  border: 1px dashed var(--yb-border);
+  background: var(--yb-bg);
+}
+
+.bm-empty strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  color: var(--yb-text);
+}
+
+.bm-empty p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--yb-text-soft);
+}
+
+.bm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding-top: 8px;
+  font-size: 13px;
+  color: var(--yb-text-soft);
+}

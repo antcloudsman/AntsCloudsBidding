@@ -11,6 +11,13 @@ import type { CredentialCertificate, CredentialEmployee, CredentialImageFieldKey
 import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { TechnicalPlanOutlineData as OutlineData } from './outline';
 import type { NoticeCachedMedia, NoticeMediaCacheRequest } from './notice';
+import type {
+  BidMonitorCollectionStatus,
+  BidMonitorEngineStatus,
+  BidMonitorMeta,
+  BidMonitorSearchParams,
+  BidMonitorSearchResult,
+} from './bidMonitor';
 import type { DualLayerPdfEnvironment, DualLayerPdfOutputs, DualLayerPdfState } from '../../features/dual-layer-pdf/types';
 
 /** 配置保存只更新提交字段，文本服务商档案也支持局部更新。 */
@@ -646,6 +653,16 @@ export interface YibiaoBridge {
     syncCurrent: (request: { projectName: string; noticeId: string | null }) => Promise<void>;
     prepareMedia: (request: NoticeMediaCacheRequest) => Promise<NoticeCachedMedia>;
     releaseMedia: (leaseId: string) => Promise<void>;
+  };
+  /** 内置监测引擎（Python sidecar）。路由、账号与端口均在 Main 侧封装。 */
+  bidmonitor: {
+    getStatus: () => Promise<BidMonitorEngineStatus>;
+    start: () => Promise<BidMonitorEngineStatus>;
+    search: (params: BidMonitorSearchParams) => Promise<BidMonitorSearchResult>;
+    getMeta: () => Promise<BidMonitorMeta>;
+    getCollectionStatus: () => Promise<BidMonitorCollectionStatus>;
+    openOriginal: (url: string) => Promise<{ success: boolean; message?: string }>;
+    onStatus: (callback: (status: BidMonitorEngineStatus) => void) => () => void;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;
