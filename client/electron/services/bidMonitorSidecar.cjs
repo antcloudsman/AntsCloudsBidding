@@ -78,24 +78,44 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return path.resolve(app.getAppPath(), '..', 'vendor', 'monitor');
   }
 
-  /** venv 里的解释器优先；找不到了退回当前 PATH 上的 python，由调用方给出明确错误。 */
-  function resolvePython(monitorRoot) {
-    const override = process.env.ANTS_MONITOR_PYTHON;
-    if (override) return { command: override, args: [] };
-    const candidates = process.platform === 'win32'
-      ? ['Scripts/python.exe', 'Scripts/python3.exe']
-      : ['bin/python3', 'bin/python'];
-    for (const relative of candidates) {
-      const candidate = path.join(monitorRoot, '.venv', relative);
-      if (fs.existsSync(candidate)) return { command: candidate, args: [] };
+  /**
+   * 解析「引擎运行器」。两种形态的命令行不同，必须严格区分：
+   * - 冻结态：engine.exe serve --port N / engine.exe manage …
+   * - 开发态：python run_workbench.py --no-browser --port N / python -m apps.…manage …
+   * 冻结态优先（安装包内只有它）；ANTS_MONITOR_PYTHON 可强制指定解释器（便于本地调试）。
+   */
+  function resolveRunner(monitorRoot) {
+    const pythonOverride = process.env.ANTS_MONITOR_PYTHON;
+    const frozenName = process.platform === 'win32' ? 'engine.exe' : 'engine';
+    const candidates = [
+      path.join(monitorRoot, 'engine', frozenName),
+      path.join(monitorRoot, frozenName),
+    ];
+    if (!pythonOverride) {
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          return {
+            kind: 'frozen',
+            command: candidate,
+            serveArgs: (port) => ['serve', '--port', String(port)],
+            manageArgs: (args) => ['manage', ...args],
+          };
+        }
+      }
     }
-    if (app?.isPackaged) {
-      const bundled = process.platform === 'win32'
-        ? path.join(monitorRoot, 'engine', 'engine.exe')
-        : path.join(monitorRoot, 'engine', 'engine');
-      if (fs.existsSync(bundled)) return { command: bundled, args: [] };
-    }
-    return { command: process.platform === 'win32' ? 'python' : 'python3', args: [] };
+    const pythonCandidates = pythonOverride
+      ? [pythonOverride]
+      : (process.platform === 'win32'
+        ? ['Scripts/python.exe', 'Scripts/python3.exe']
+        : ['bin/python3', 'bin/python']).map((relative) => path.join(monitorRoot, '.venv', relative));
+    const python = pythonCandidates.find((candidate) => fs.existsSync(candidate))
+      || (process.platform === 'win32' ? 'python' : 'python3');
+    return {
+      kind: 'python',
+      command: python,
+      serveArgs: (port) => ['run_workbench.py', '--no-browser', '--port', String(port)],
+      manageArgs: (args) => ['-m', 'apps.workbench.bidmonitor_workbench.manage', ...args],
+    };
   }
 
   function resolveDataHome() {
@@ -179,8 +199,8 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return `http://127.0.0.1:${state.port}`;
   }
 
-  /** 引擎以 `run_workbench.py --no-browser` 常驻；工作目录必须是 monitor 根，CLI 才能导入 apps 包。 */
-  async function spawnEngine({ monitorRoot, python, dataHome, port }) {
+  /** 常驻引擎进程。开发态工作目录必须是 monitor 根，CLI 才能导入 apps 包。 */
+  async function spawnEngine({ monitorRoot, runner, dataHome, port }) {
     const env = {
       ...process.env,
       BIDMONITOR_WORKBENCH_HOME: dataHome,
@@ -190,7 +210,7 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       PYTHONIOENCODING: 'utf-8',
       PYTHONUNBUFFERED: '1',
     };
-    const proc = spawn(python.command, [...python.args, 'run_workbench.py', '--no-browser', '--port', String(port)], {
+    const proc = spawn(runner.command, runner.serveArgs(port), {
       cwd: monitorRoot,
       env,
       windowsHide: true,
@@ -239,8 +259,8 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     throw new Error(`监测引擎启动超时：${lastError || '未知原因'}`);
   }
 
-  /** 运行 manage.py 子命令；用于建账号与重置本服务专用账号的密码。 */
-  function runManage(monitorRoot, python, dataHome, args, passwordFile) {
+  /** 运行引擎的 manage 子命令；用于建账号与重置本服务专用账号的密码。 */
+  function runManage(monitorRoot, runner, dataHome, args, passwordFile) {
     return new Promise((resolve) => {
       const env = {
         ...process.env,
@@ -249,11 +269,8 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
         PYTHONIOENCODING: 'utf-8',
         PYTHONUNBUFFERED: '1',
       };
-      const proc = spawn(python.command, [
-        ...python.args,
-        '-m',
-        'apps.workbench.bidmonitor_workbench.manage',
-        ...args,
+      const proc = spawn(runner.command, [
+        ...runner.manageArgs(args),
         '--username',
         ENGINE_USERNAME,
         '--password-file',
@@ -268,13 +285,13 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
   }
 
   /** 账号准备：先建，失败说明已存在则重置密码，保证本服务始终能登录自己的账号。 */
-  async function provisionAccount({ monitorRoot, python, dataHome, password }) {
+  async function provisionAccount({ monitorRoot, runner, dataHome, password }) {
     const passwordFile = path.join(os.tmpdir(), `ants-bidmonitor-${crypto.randomUUID()}.txt`);
     fs.writeFileSync(passwordFile, password, { encoding: 'utf-8', mode: 0o600 });
     try {
-      const created = await runManage(monitorRoot, python, dataHome, ['create-user', '--role', 'admin'], passwordFile);
+      const created = await runManage(monitorRoot, runner, dataHome, ['create-user', '--role', 'admin'], passwordFile);
       if (created.ok) return;
-      const reset = await runManage(monitorRoot, python, dataHome, ['reset-password'], passwordFile);
+      const reset = await runManage(monitorRoot, runner, dataHome, ['reset-password'], passwordFile);
       if (!reset.ok) {
         throw new Error(`无法准备引擎账号：${(reset.output || created.output || '').trim().slice(-400)}`);
       }
@@ -350,15 +367,15 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
   async function establishSession() {
     const monitorRoot = state.monitorRoot;
     const dataHome = state.dataHome;
-    let python = resolvePython(monitorRoot);
-    state.pythonPath = python.command;
+    const runner = resolveRunner(monitorRoot);
+    state.pythonPath = runner.command;
     const credentials = loadOrCreateCredentials(dataHome);
     try {
       return await login(credentials);
     } catch (error) {
       if (error.status !== 401 && error.status !== 429) throw error;
       // 401：账号可能被重置过；429：本机连试次数用尽。两种情况都用重置密码重建本账号。
-      await provisionAccount({ monitorRoot, python, dataHome, password: credentials.password });
+      await provisionAccount({ monitorRoot, runner, dataHome, password: credentials.password });
       return login(credentials);
     }
   }
@@ -372,15 +389,19 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       const dataHome = resolveDataHome();
       state.monitorRoot = monitorRoot;
       state.dataHome = dataHome;
-      if (!fs.existsSync(path.join(monitorRoot, 'run_workbench.py'))) {
+      if (!fs.existsSync(monitorRoot)) {
         throw new Error(`未找到监测引擎目录：${monitorRoot}（可用 ANTS_MONITOR_ROOT 指定）`);
       }
       fs.mkdirSync(path.join(dataHome, 'data'), { recursive: true });
-      const python = resolvePython(monitorRoot);
-      state.pythonPath = python.command;
+      const runner = resolveRunner(monitorRoot);
+      state.pythonPath = runner.command;
+      // 开发态必须能跑 run_workbench.py；冻结态必须有 engine 可执行文件，否则给出可操作的报错。
+      if (runner.kind === 'python' && !fs.existsSync(path.join(monitorRoot, 'run_workbench.py'))) {
+        throw new Error(`监测引擎源码缺失：${path.join(monitorRoot, 'run_workbench.py')}`);
+      }
       const port = await findFreePort();
       setStatus('starting', { port, error: '' });
-      child = await spawnEngine({ monitorRoot, python, dataHome, port });
+      child = await spawnEngine({ monitorRoot, runner, dataHome, port });
       const health = await waitHealthy();
       const user = await establishSession();
       state.startedAt = Date.now();

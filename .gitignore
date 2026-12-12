@@ -302,3 +302,9 @@ vendor/monitor/research/source-census/candidates.json
 vendor/monitor/research/source-census/candidates.csv
 vendor/monitor/research/source-census/excluded-links.csv
 vendor/monitor/research/source-census/hosts.csv
+
+# ===================
+# 内置监测引擎打包产物（由 packaging/monitor-engine/build.py 生成）
+# ===================
+packaging/monitor-engine/out/
+packaging/monitor-engine/build/

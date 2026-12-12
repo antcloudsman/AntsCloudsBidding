@@ -3,19 +3,24 @@ const https = require('node:https');
 const path = require('node:path');
 const { downloadFile } = require('../utils/downloadFile.cjs');
 
-const GITHUB_RELEASE_API = 'https://api.github.com/repos/FB208/OpenBidKit_Yibiao/releases/latest';
-const GITHUB_RELEASE_DOWNLOAD_URL = 'https://github.com/FB208/OpenBidKit_Yibiao/releases/latest';
+// 【整合差异】原版指向上游 FB208/OpenBidKit_Yibiao 及其 CDN/AtomGit 镜像。
+// 本仓库是独立产品，必须只查自己的 Release，否则会把上游安装包当成本产品更新下发。
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/antcloudsman/AntsCloudsBidding/releases/latest';
+const GITHUB_RELEASE_DOWNLOAD_URL = 'https://github.com/antcloudsman/AntsCloudsBidding/releases/latest';
 const GITHUB_PROVIDER_OPTIONS = {
   provider: 'github',
-  owner: 'FB208',
-  repo: 'OpenBidKit_Yibiao',
+  owner: 'antcloudsman',
+  repo: 'AntsCloudsBidding',
   releaseType: 'release',
 };
-const CLOUDFLARE_RELEASE_BASE_URL = 'https://openbidkit-oss.agnet.top/release';
-const CLOUDFLARE_LATEST_JSON_URL = `${CLOUDFLARE_RELEASE_BASE_URL}/latest.json`;
-const ATOMGIT_REPOSITORY_URL = 'https://atomgit.com/FB208/OpenBidKit_Yibiao';
-const ATOMGIT_LATEST_JSON_URL = 'https://raw.atomgit.com/FB208/OpenBidKit_Yibiao/raw/release-meta/latest.json';
-const ATOMGIT_RELEASE_DOWNLOAD_BASE_URL = `${ATOMGIT_REPOSITORY_URL}/releases/download`;
+// 上游自建的 Cloudflare / AtomGit 镜像不适用于本产品，保持定义为空并禁用对应通道，
+// 以免任何路径触达上游二进制。若将来自建镜像，填回这些常量并在 SUPPORTED_UPDATE_CHANNELS 放开。
+const CLOUDFLARE_RELEASE_BASE_URL = '';
+const CLOUDFLARE_LATEST_JSON_URL = '';
+const ATOMGIT_REPOSITORY_URL = '';
+const ATOMGIT_LATEST_JSON_URL = '';
+const ATOMGIT_RELEASE_DOWNLOAD_BASE_URL = '';
+const SUPPORTED_UPDATE_CHANNELS = new Set(['github']);
 
 let autoUpdaterInstance = null;
 let downloadedUpdateVersion = '';
@@ -36,7 +41,7 @@ function clearManualUpdateDownloads(app) {
         if (Number(partialMatch[1]) !== process.pid) fs.rmSync(path.join(updatesDir, entry.name), { force: true });
         continue;
       }
-      const match = /^Yibiao-(.+?)-(?:win-x64\.exe|mac-(?:x64|arm64)\.dmg)$/i.exec(entry.name);
+      const match = /^(?:AntsClouds|Yibiao)-(.+?)-(?:win-x64\.exe|mac-(?:x64|arm64)\.dmg)$/i.exec(entry.name);
       if (!match || compareVersions(match[1], app.getVersion()) > 0) continue;
       fs.rmSync(path.join(updatesDir, entry.name), { force: true });
     }
@@ -102,16 +107,18 @@ function isStableRelease(release) {
     && release.release_status !== 'pre' && release.release_status !== 'draft';
 }
 
+// 【整合差异】只保留 github 通道；历史配置里的 cloudflare/atomgit 一律钳制为 github，
+// 确保任何读取路径都不会去查上游镜像。
 function normalizeUpdateChannel(value) {
-  if (value === 'github' || value === 'cloudflare' || value === 'atomgit') {
+  if (SUPPORTED_UPDATE_CHANNELS.has(value)) {
     return value;
   }
-  return 'atomgit';
+  return 'github';
 }
 
 function getUpdateChannel(configStore) {
   if (!configStore) {
-    return 'atomgit';
+    return 'github';
   }
   const config = configStore.load();
   return normalizeUpdateChannel(config.update_channel);
