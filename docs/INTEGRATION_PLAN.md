@@ -133,15 +133,36 @@ bid_project_model_config （本项目绑定的模型配置快照，客户自带 
 
 ### 3.2 与监测侧（Python 工作台）的桥接点
 
-【已核】`apps/workbench/bidmonitor_workbench/api.py` 已存在这些路由，**不需要为桥接新造采集概念**：
+> **【已核 · 2026-12-12 实际启动验证】以下路由为 `api.py` 真实注册表**（我此前 v2 草案中的 `/add_project`、`/search`、`/convert`、`/health` 等裸路径**有误**，已按源码更正）。全部带 `/api/` 前缀，无独立 `/search` 路径——搜索即 `GET /api/projects`。
 
-- `POST /add_project`、`GET /detail`、`POST /edit_project`、`POST /refresh_detail` —— 项目与详情刷新
-- `POST /convert`（`OwnerInput`）—— 把公告/线索转成项目
-- `GET /leads`、`POST /edit_lead`、`POST /add_note` —— 线索、跟进、备注（"人工核对察看"的自然落点）
-- `GET /meta`、`GET /search`、`GET /export`、`GET /sources`、`/schedule`、`/start_collection` 等 —— 监测主体能力
-- `GET /health` —— sidecar 就绪探针
+**已实测通过**：
+- `GET /api/health` → `200 {"app":"bidmonitor-workbench","version":"2.3.1","deployment":"standard","ready":true,"library_read_only":false}` —— sidecar 就绪探针用这个。
+- `GET /` → 200（855 字节登录页）
+- `GET /api/meta` → **401**（需登录），说明单机也必须走认证。
 
-**桥接约定（薄适配层，不侵入采集逻辑）**：壳体的 `bidMonitorSidecar.cjs` 只做三件事——(1) 启动/健康检查/端口协商/优雅退出；(2) 把 renderer 的 `window.yibiao.bidmonitor.*` 请求经 IPC 转发到 sidecar 的 localhost HTTP；(3) 维护 `project_id ↔ sidecar lead/project key` 的映射。**Python 工作台继续用自己的 SQLite 存公告/线索，壳体只在 `bid_project.origin_notice_json` 存快照 + `source_key` 存引用**，坚持 v1 原则"不用共享数据库做集成"。
+**认证机制【已核 `security.py`】**：Cookie 名 `bidmonitor_session`；服务端 `sessions` 表存 `token_hash/user_id/csrf/expires_at`，`SESSION_SECONDS = 12*3600`；登录 `POST /api/auth/login`（`LoginInput`）返回 `{token, csrf, user}`；管理员初始化 `manage.py init-admin --username X --password-file <path>`（密码走文件，不走命令行）。
+
+**监测侧路由全景（`api.py`）**：
+
+| 能力 | 真实路由 | 说明 |
+| --- | --- | --- |
+| 健康探针 | `GET /api/health` | 就绪 + 版本 + deployment |
+| 登录/会话 | `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`、`POST /api/auth/password` | 写操作需 CSRF |
+| 管理员 | `GET /api/admin/users`、`POST /api/admin/users`、`GET /api/admin/audit`、`GET/POST /api/admin/source-requests`、`GET /api/admin/health` | 审计与逐条解锁审批 |
+| **公告检索** | `GET /api/projects` | 参数即检索：`q/region/notice_type/source/date_from/date_to/scope/industry/category/availability/refine/exclude/recent_days/tracked/limit/offset/group_titles` |
+| 导出 | `GET /api/export` | CSV（标题/原始URL/发布时间） |
+| 建档 | `POST /api/projects`（`ProjectInput`） | 对应旧称"add_project" |
+| 详情 | `GET /api/projects/{key}` | |
+| 编辑 | `PATCH /api/projects/{key}` | 解锁前受限字段不可改 |
+| **刷新详情** | `POST /api/projects/{key}/detail` | **返回 410**："工作台仅收录标题、原始链接和发布时间，请打开原始链接查看公告" —— 等于官方确认**无正文/无附件** |
+| **转线索** | `POST /api/projects/{key}/lead`（`OwnerInput`） | 对应旧称"convert" |
+| 线索 | `GET /api/leads`、`PATCH /api/leads/{key}`、`POST /api/leads/{key}/notes` | "人工核对察看"的落点 |
+| 来源 | `GET /api/sources`、`GET /api/sources/details`、`PATCH /api/sources/{key}`、`POST /api/sources/{key}/collect`、`POST /api/sources/import` | |
+| 采集 | `POST /api/collect`、`POST /api/collect/provincial`、`POST /api/collect/stop`、`GET /api/collection/status` | |
+| 计划 | `GET /api/schedule`、`PUT /api/schedule` | |
+| 成员 | `POST /api/members` | 与 D14「不砍多角色」直接相关 |
+
+**桥接约定（薄适配层，不侵入采集逻辑）**：壳体的 `bidMonitorSidecar.cjs` 只做四件事——(1) 启动/健康检查（轮询 `/api/health`）/端口协商/优雅退出；(2) **首次运行建管理员**（调 `manage.py init-admin`）并**代为登录、持有 `bidmonitor_session` cookie 与 csrf**，对 renderer 只暴露业务方法；(3) 把 `window.yibiao.bidmonitor.*` 经 IPC 转发到 sidecar localhost HTTP，自动附 cookie/CSRF；(4) 维护 `project_id ↔ sidecar project/lead key` 映射。**Python 工作台继续用自己的 SQLite 存公告/线索，壳体只在 `bid_project.origin_notice_json` 存快照 + `source_key` 存引用**，坚持"不用共享数据库做集成"。
 
 ### 3.3 统一模型网关（客户自带 key）
 
@@ -324,13 +345,15 @@ sidecar 崩溃/端口占用/启动慢/杀毒拦截 Python。对策：sidecar 仅
 - schema：`sql/workspace_schema.sql`（user_version=46）
 - 规则：`AGENTS.md`、`client/开发说明.md`
 
-**BidMonitor 侧（本地已读）：**
-- 工作台 API：`apps/workbench/bidmonitor_workbench/api.py`（create_app，含 `/health`、`/meta`、`/search`、`/convert`、`/leads`、`/add_project`、`/detail`、`/audit_events` 等 ~48 路由）
+**BidMonitor 侧（本地已读，路径以 `vendor/monitor/` 为准）：**
+- 工作台 API：`apps/workbench/bidmonitor_workbench/api.py`（`create_app`，真实路由见 §3.2；全部 `/api/` 前缀，约 40 条）
+- 认证：`security.py`（Cookie `bidmonitor_session`、12h 会话、CSRF、审计）＋ `manage.py`（`init-admin` / `backup` / `verify-backup` / `restore` / `migrate`）
 - 采集：`apps/workbench/bidmonitor_workbench/collectors/`（`provincial.py`、`provincial_more.py`、`collection.py`、`detail.py`、`feeds.py`、`generic.py`、`incremental.py`、`sources.py`、`registry.py`、`sectors.py`、`extra_sources.json`）
 - 存储：`apps/workbench/bidmonitor_workbench/storage/`（`workbench.py`、`migrations.py`、`notice_title.py`、`notice_groups.py`、`notice_aliases.py`、`availability.py`、`taxonomy.py`、`source_visibility.py`）
 - 安全/策略/预警：`security.py`、`source_policy.py`、`alerts.py`、`alerts_providers.py`、`alert_api.py`、`alert_evidence.py`、`priority_audit.py`
 - 入口与管理：`run_workbench.py`、`launcher.py`、`__main__.py`、`manage.py`（init-admin）
 - 部署：`deploy/install_native.py`、`Caddyfile`、`systemd/`（单机期主要参考 `install_native.py` 的资源/启动约定）
+- 依赖：`deploy/requirements.in`（fastapi / uvicorn / httpx / requests / beautifulsoup4 / lxml / cryptography）
 
 ---
 
