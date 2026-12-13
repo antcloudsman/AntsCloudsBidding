@@ -51,10 +51,12 @@ overwrite:true 重跑：两项全部成功（覆盖 + 新建）
 
 ### 已知边界
 
-`technical-plan` 任务的 `prepare()` 读的是**当前**工作区状态，因此一批 `technical-plan` 任务
-实际是**同一项目**的多次导出（换模板 / 换路径 / 换格式）。**跨项目批量导出**需要「存档槽位」
-能力（`docs/INTEGRATION_PLAN.md` §4.4），尚未实现；在它落地前，跨项目请用 `source: 'payload'`
-由调用方自带快照，或逐个项目切换后各跑一批。
+~~跨项目批量导出需要「存档槽位」，尚未实现~~ → **已实现**（`workspaceSlotStore`，见
+`docs/INTEGRATION_PLAN.md` §4.4）。现在跨项目批量的做法是：`workspaceSlots.load(slotId)` 载入项目 →
+`exportWordBatch({ tasks: [{ source: 'technical-plan', output_path }] })` → 下一个项目，循环即可。
+
+`technical-plan` 任务的 `prepare()` 仍读**当前**工作区状态，所以一批 `technical-plan` 任务
+只对应当前载入的项目；跨项目请按上面的循环，或直接用 `source: 'payload'` 自带快照。
 
 ---
 

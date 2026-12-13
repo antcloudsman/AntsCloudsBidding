@@ -410,6 +410,13 @@ const bridge = {
       return () => ipcRenderer.removeListener('export:word-batch-progress', listener);
     },
   },
+  // 投标项目存档槽位：整体保存/恢复当前工作区（同一时间只有一个项目在工作区）。
+  workspaceSlots: {
+    list: () => ipcRenderer.invoke('workspace-slot:list'),
+    save: (payload) => ipcRenderer.invoke('workspace-slot:save', payload),
+    load: (slotId) => ipcRenderer.invoke('workspace-slot:load', slotId),
+    remove: (slotId) => ipcRenderer.invoke('workspace-slot:remove', slotId),
+  },
   systemFonts: {
     list: () => ipcRenderer.invoke('system-fonts:list'),
   },

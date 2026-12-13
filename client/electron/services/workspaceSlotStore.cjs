@@ -1,0 +1,258 @@
+/**
+ * 投标项目「存档槽位」（workspace slot）。
+ *
+ * 背景：上游把投标工作区做成单例——technical_plan_* 系列表大量是 `id = 1` 单行，
+ * 正文/图片/招标文件也存在固定目录里，所以同一时间只有一个项目能存在于工作区。
+ * 详见 docs/INTEGRATION_PLAN.md §4.4。
+ *
+ * 本模块提供最小可用的槽位能力：
+ *   save(slotId)  把当前工作区的表行 + 相关文件目录整体快照到一个槽位
+ *   load(slotId)  清空当前工作区，再写入该槽位的行与文件
+ *   list()        列出已有槽位（含项目名、时间、体量）
+ *   remove(slotId) 删除槽位
+ *
+ * 设计要点：
+ * - **表行按行快照为 JSON**，INSERT 时按快照里的列名动态构造，避免与上游表结构演进耦合；
+ * - **文件用「复制到临时目录 → 替换」**，避免中途失败留下半套文件；
+ * - 恢复期间临时关闭外键（outline_nodes 自引用父子关系不保证插入顺序）；
+ * - 槽位目录：`<userData>/workspace-slots/<slotId>/`
+ *     manifest.json   槽位元信息
+ *     db.json         各表行数据
+ *     files/technical-plan/   招标与模板相关文件
+ *     files/agent-task/       正文/图片工作区（Pi 任务根目录）
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const { getTechnicalPlanDir } = require('../utils/paths.cjs');
+const { getPersistentAgentTaskPaths } = require('./pi/piPersistentTaskStore.cjs');
+const { CONTENT_GENERATION_AGENT_TASK_KEY } = require('./contentGenerationAgent.cjs');
+
+/** 需要整体快照的表。technical_plan_tasks / task_logs 是运行态，不入槽位。 */
+const SLOT_TABLES = [
+  'technical_plan_meta',
+  'technical_plan_generation_config',
+  'technical_plan_generation_bid_tasks',
+  'technical_plan_generation_reference_docs',
+  'technical_plan_bid_items',
+  'technical_plan_outline_nodes',
+  'technical_plan_content_sections',
+  'technical_plan_content_plans',
+  'technical_plan_global_fact_groups',
+];
+
+const MANIFEST_FILE = 'manifest.json';
+const DB_FILE = 'db.json';
+const FILES_DIR = 'files';
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function safeSlotId(value) {
+  const text = String(value || '').trim();
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(text)) {
+    throw new Error('槽位标识只能包含字母、数字、点、下划线和连字符，长度 1-64');
+  }
+  return text;
+}
+
+function dirSize(dir) {
+  let total = 0;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += dirSize(full);
+    else if (entry.isFile()) {
+      try {
+        total += fs.statSync(full).size;
+      } catch {
+        // 单个文件读不到不影响总量统计。
+      }
+    }
+  }
+  return total;
+}
+
+/** 复制目录；源不存在时跳过（视为空工作区）。 */
+function copyDirIfExists(source, target) {
+  if (!fs.existsSync(source)) return false;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(source, target, { recursive: true, force: true });
+  return true;
+}
+
+function createWorkspaceSlotStore({ app, db }) {
+  const rootDir = path.join(app.getPath('userData'), 'workspace-slots');
+
+  function slotDir(slotId) {
+    return path.join(rootDir, safeSlotId(slotId));
+  }
+
+  function readManifest(slotId) {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(slotDir(slotId), MANIFEST_FILE), 'utf-8'));
+    } catch {
+      return null;
+    }
+  }
+
+  /** 读取当前工作区的项目名，用于槽位显示。 */
+  function readCurrentProjectLabel() {
+    try {
+      const row = db.prepare('SELECT outline_project_name FROM technical_plan_meta WHERE id = 1').get();
+      if (row?.outline_project_name) return String(row.outline_project_name);
+    } catch {
+      // 表不存在或字段缺失时退回默认名。
+    }
+    return '未命名项目';
+  }
+
+  function snapshotTables() {
+    const payload = {};
+    for (const table of SLOT_TABLES) {
+      try {
+        payload[table] = db.prepare(`SELECT * FROM ${table}`).all();
+      } catch {
+        payload[table] = [];
+      }
+    }
+    return payload;
+  }
+
+  /** 保存当前工作区到槽位，同 id 覆盖。 */
+  function save(slotId, options = {}) {
+    const id = safeSlotId(slotId);
+    const target = slotDir(id);
+    const staging = path.join(rootDir, `.staging-${crypto.randomUUID()}`);
+
+    fs.mkdirSync(staging, { recursive: true });
+    try {
+      fs.writeFileSync(path.join(staging, DB_FILE), JSON.stringify(snapshotTables()), 'utf-8');
+
+      const filesRoot = path.join(staging, FILES_DIR);
+      const technicalPlanSource = getTechnicalPlanDir(app);
+      const agentTaskSource = getPersistentAgentTaskPaths(app, CONTENT_GENERATION_AGENT_TASK_KEY).taskRoot;
+      const hasPlan = copyDirIfExists(technicalPlanSource, path.join(filesRoot, 'technical-plan'));
+      const hasAgent = copyDirIfExists(agentTaskSource, path.join(filesRoot, 'agent-task'));
+
+      const manifest = {
+        slotId: id,
+        name: String(options.name || '').trim() || readCurrentProjectLabel(),
+        savedAt: nowIso(),
+        tables: SLOT_TABLES.length,
+        hasTechnicalPlanFiles: hasPlan,
+        hasAgentTaskFiles: hasAgent,
+        bytes: dirSize(staging),
+        note: String(options.note || ''),
+      };
+      fs.writeFileSync(path.join(staging, MANIFEST_FILE), JSON.stringify(manifest, null, 2), 'utf-8');
+
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.renameSync(staging, target);
+      return { success: true, slot: manifest };
+    } catch (error) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  function list() {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    } catch {
+      return { slots: [] };
+    }
+    const slots = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const manifest = readManifest(entry.name);
+      if (manifest) slots.push(manifest);
+    }
+    slots.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+    return { slots };
+  }
+
+  /** 用槽位数据替换当前工作区。 */
+  function load(slotId) {
+    const id = safeSlotId(slotId);
+    const source = slotDir(id);
+    const manifest = readManifest(id);
+    if (!manifest) throw new Error(`槽位不存在：${id}`);
+
+    const payload = JSON.parse(fs.readFileSync(path.join(source, DB_FILE), 'utf-8'));
+
+    // 外键含自引用（outline 父子），批量写入不保证顺序，恢复期间关闭检查。
+    db.pragma('foreign_keys = OFF');
+    try {
+      const restore = db.transaction(() => {
+        for (const table of SLOT_TABLES) {
+          const rows = Array.isArray(payload[table]) ? payload[table] : [];
+          db.prepare(`DELETE FROM ${table}`).run();
+          if (!rows.length) continue;
+          const columns = Object.keys(rows[0]);
+          const sql = `INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map((c) => `@${c}`).join(',')})`;
+          const insert = db.prepare(sql);
+          for (const row of rows) {
+            const params = {};
+            for (const column of columns) params[column] = row[column];
+            insert.run(params);
+          }
+        }
+      });
+      restore();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+
+    // 文件：先落到临时目录再替换，避免中途失败留下半套文件。
+    const filesRoot = path.join(source, FILES_DIR);
+    const staging = path.join(rootDir, `.restore-${crypto.randomUUID()}`);
+    fs.mkdirSync(staging, { recursive: true });
+    try {
+      const planSource = path.join(filesRoot, 'technical-plan');
+      const planTarget = getTechnicalPlanDir(app);
+      if (fs.existsSync(planSource)) {
+        fs.cpSync(planSource, path.join(staging, 'technical-plan'), { recursive: true, force: true });
+      }
+      const agentSource = path.join(filesRoot, 'agent-task');
+      const agentTarget = getPersistentAgentTaskPaths(app, CONTENT_GENERATION_AGENT_TASK_KEY).taskRoot;
+      if (fs.existsSync(agentSource)) {
+        fs.cpSync(agentSource, path.join(staging, 'agent-task'), { recursive: true, force: true });
+      }
+
+      fs.rmSync(planTarget, { recursive: true, force: true });
+      if (fs.existsSync(path.join(staging, 'technical-plan'))) {
+        fs.mkdirSync(path.dirname(planTarget), { recursive: true });
+        fs.renameSync(path.join(staging, 'technical-plan'), planTarget);
+      }
+      fs.rmSync(agentTarget, { recursive: true, force: true });
+      if (fs.existsSync(path.join(staging, 'agent-task'))) {
+        fs.mkdirSync(path.dirname(agentTarget), { recursive: true });
+        fs.renameSync(path.join(staging, 'agent-task'), agentTarget);
+      }
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true });
+    }
+
+    return { success: true, slot: manifest };
+  }
+
+  function remove(slotId) {
+    const id = safeSlotId(slotId);
+    fs.rmSync(slotDir(id), { recursive: true, force: true });
+    return { success: true };
+  }
+
+  return { save, load, list, remove, slotDir };
+}
+
+module.exports = { createWorkspaceSlotStore, SLOT_TABLES };
