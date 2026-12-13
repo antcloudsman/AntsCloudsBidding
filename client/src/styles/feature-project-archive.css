@@ -225,3 +225,28 @@
   font-size: var(--yb-font-md);
   color: var(--yb-text-soft);
 }
+
+/* 批量导出进度卡片 */
+.pa-progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-12px) var(--yb-space-16px);
+  border-radius: var(--yb-radius-md);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-surface);
+}
+
+.pa-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yb-space-12px);
+  font-size: var(--yb-font-md);
+  color: var(--yb-text-soft);
+}
+
+.pa-progress-head strong {
+  color: var(--yb-text);
+  font-weight: var(--yb-weight-semibold);
+}

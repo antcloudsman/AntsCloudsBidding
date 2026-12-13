@@ -13,6 +13,8 @@ import type { TechnicalPlanOutlineData as OutlineData } from './outline';
 import type { NoticeCachedMedia, NoticeMediaCacheRequest } from './notice';
 import type {
   BidProject,
+  BidProjectTenderUploadResult,
+  BidProjectTenderVersion,
   BidProjectCreateResult,
   BidProjectEvent,
   BidProjectListResult,
@@ -771,6 +773,13 @@ export interface YibiaoBridge {
     stats: () => Promise<{ total: number; byStage: Record<string, number> }>;
     events: (projectId: string) => Promise<BidProjectEvent[]>;
     stages: () => Promise<BidProjectStageOption[]>;
+    /** 招标文件版本链（最新在前）。 */
+    listTenderVersions: (projectId: string) => Promise<BidProjectTenderVersion[]>;
+    /**
+     * 上传招标文件：不传 filePaths 时弹出原生选择框；
+     * 导入成功后记录版本并把项目阶段推进到「招标文件已上传」。
+     */
+    uploadTender: (payload: { projectId: string; filePaths?: string[]; note?: string }) => Promise<BidProjectTenderUploadResult>;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;

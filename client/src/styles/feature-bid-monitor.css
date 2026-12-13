@@ -313,3 +313,10 @@
   border-color: var(--yb-success-border);
   color: var(--yb-success-deep);
 }
+
+/* 招标文件版本标签 */
+.bm-tag-tender {
+  background: var(--yb-accent-soft);
+  border-color: var(--yb-accent-border);
+  color: var(--yb-accent-deep);
+}

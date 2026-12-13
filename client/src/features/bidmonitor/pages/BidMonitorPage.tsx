@@ -42,6 +42,8 @@ function BidMonitorPage() {
   const [projects, setProjects] = useState<BidProjectListResult | null>(null);
   const [stageOptions, setStageOptions] = useState<BidProjectStageOption[]>([]);
   const [creatingFor, setCreatingFor] = useState('');
+  const [uploadingFor, setUploadingFor] = useState('');
+  const [tenderVersions, setTenderVersions] = useState<Record<string, string>>({});
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(0);
@@ -187,6 +189,34 @@ function BidMonitorPage() {
       showToast(error instanceof Error ? error.message : '更新阶段失败', 'error');
     }
   };
+
+  /** 上传招标文件：走主进程既有导入链（原生选择框），成功后记录版本并推进阶段。 */
+  const handleUploadTender = async (project: BidProject) => {
+    if (!projectBridge) {
+      showToast('当前不在桌面客户端内运行，无法导入招标文件', 'error');
+      return;
+    }
+    setUploadingFor(project.projectId);
+    try {
+      const outcome = await projectBridge.uploadTender({ projectId: project.projectId });
+      if (!outcome.success) {
+        if (!outcome.canceled) showToast(outcome.message || '导入招标文件失败', 'error');
+        return;
+      }
+      showToast(outcome.message || '招标文件已导入', 'success');
+      await loadProjects();
+      // 记录导入的版本信息，供列表标签显示
+      if (outcome.version) {
+        setTenderVersions((prev) => ({ ...prev, [outcome.version!.versionId]: outcome.version!.fileName }));
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '导入招标文件失败', 'error');
+    } finally {
+      if (mountedRef.current) setUploadingFor('');
+    }
+  };
+
+  const tenderVersionLabel = (versionId: string) => tenderVersions[versionId] || '已上传';
 
   const statusView = describeStatus(status, bridgeMissing);
   const total = result?.total ?? 0;
@@ -361,9 +391,22 @@ function BidMonitorPage() {
                     {project.region ? <span>{project.region}</span> : null}
                     {project.publishedAt ? <span>发布 {project.publishedAt}</span> : null}
                     <span>{`建档 ${project.createdAt.slice(0, 10)}`}</span>
+                    {project.tenderVersionId ? (
+                      <span className="bm-tag bm-tag-tender">
+                        {`招标文件 ${tenderVersionLabel(project.tenderVersionId)}`}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="bm-item-actions">
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={uploadingFor === project.projectId}
+                    onClick={() => void handleUploadTender(project)}
+                  >
+                    {uploadingFor === project.projectId ? '导入中…' : '上传招标文件'}
+                  </button>
                   <select
                     className="bm-stage-select"
                     value={project.stage}

@@ -1,7 +1,13 @@
 const { ipcMain } = require('electron');
 
-/** 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。 */
-function registerBidProjectIpc({ bidProjectStore }) {
+/**
+ * 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。
+ *
+ * 招标文件上传走既有导入链（taskService.importTenderDocument）：
+ * 不传路径时由 fileService 弹出原生选择框，导入成功后把版本记入版本链，
+ * 并把项目阶段推进到 tender_uploaded。
+ */
+function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore }) {
   ipcMain.handle('bidproject:create-from-notice', (_event, payload) => bidProjectStore.createFromNotice(payload || {}));
   ipcMain.handle('bidproject:list', (_event, query) => bidProjectStore.list(query || {}));
   ipcMain.handle('bidproject:get', (_event, projectId) => bidProjectStore.get(projectId));
@@ -16,6 +22,49 @@ function registerBidProjectIpc({ bidProjectStore }) {
     stage,
     label: bidProjectStore.STAGE_LABELS[stage] || stage,
   })));
+  ipcMain.handle('bidproject:tender-versions', (_event, projectId) => bidProjectStore.listTenderVersions(projectId));
+
+  /** 上传招标文件：导入成功后记版本并推进阶段。 */
+  ipcMain.handle('bidproject:upload-tender', async (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) return { success: false, message: '缺少项目标识' };
+    const project = bidProjectStore.get(projectId);
+    if (!project) return { success: false, message: '项目不存在' };
+
+    const imported = await taskService.importTenderDocument(Array.isArray(payload.filePaths) ? payload.filePaths : []);
+    if (!imported?.success) {
+      return { success: false, canceled: Boolean(imported?.canceled), message: imported?.message || '招标文件导入失败' };
+    }
+
+    const documents = Array.isArray(imported.documents) && imported.documents.length ? imported.documents : [];
+    // 导入成功时返回体不带文件清单，权威清单在技术方案状态里（tenderFiles）。
+    let fileNames = documents.map((item) => String(item.file_name || '')).filter(Boolean);
+    if (!fileNames.length) {
+      try {
+        const state = technicalPlanStore.loadTechnicalPlan();
+        fileNames = (state?.tenderFiles || []).map((file) => String(file.fileName || '')).filter(Boolean);
+      } catch {
+        // 读不到状态不影响版本记录，fileNames 留空并用首文件名兜底。
+      }
+    }
+    const contentHash = String(documents[0]?.content_hash || '');
+    const markdownChars = String(imported.markdown || '').length;
+
+    const recorded = bidProjectStore.recordTenderVersion(projectId, {
+      fileNames,
+      fileName: fileNames[0] || '',
+      contentHash,
+      markdownChars,
+      source: 'manual-upload',
+      note: String(payload.note || ''),
+    });
+    return {
+      success: true,
+      message: `已导入招标文件：${fileNames.join('、') || '（未命名）'}`,
+      version: recorded.version,
+      project: recorded.project,
+    };
+  });
 }
 
 module.exports = { registerBidProjectIpc };

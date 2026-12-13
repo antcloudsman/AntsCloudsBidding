@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppDialog, InlineSpinner, useToast } from '../../../shared/ui';
+import { AppDialog, InlineSpinner, ProgressBar, useToast } from '../../../shared/ui';
 import type { WorkspaceSlotManifest } from '../../../shared/types';
 
 interface BatchItemResult {
@@ -9,6 +9,9 @@ interface BatchItemResult {
   message: string;
   path?: string;
 }
+
+/** 批量导出时记住上一次的输出目录，避免每次弹原生对话框。 */
+const LAST_OUTPUT_DIR_KEY = 'pa-last-output-dir';
 
 /**
  * 生成槽位标识。
@@ -57,6 +60,7 @@ function ProjectArchivePage() {
   const [loadedSlotId, setLoadedSlotId] = useState('');
   const [batchResults, setBatchResults] = useState<BatchItemResult[]>([]);
   const [batchMessage, setBatchMessage] = useState('');
+  const [batchProgress, setBatchProgress] = useState({ done: 0, total: 0 });
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -145,8 +149,12 @@ function ProjectArchivePage() {
     });
   };
 
-  /** 批量导出：逐个载入槽位 → 导出 Word → 汇总。结束后尽量载回原项目。 */
-  const handleBatchExport = async () => {
+  /**
+   * 批量导出：逐个载入槽位 → 导出 Word → 汇总。结束后尽量载回原项目。
+   * 输出目录记住上次选择（localStorage），避免每次都弹原生对话框；
+   * 传 forcePick 时强制重新选择。
+   */
+  const handleBatchExport = async (forcePick = false) => {
     if (!bridge || !exportBridge || !fileBridge) return;
     const targets = slots.filter((slot) => selected.has(slot.slotId));
     if (!targets.length) {
@@ -154,17 +162,38 @@ function ProjectArchivePage() {
       return;
     }
 
-    const picked = await fileBridge.selectDirectory({ title: '选择批量导出目录' });
-    if (!picked?.success || !picked.path) {
-      if (!picked?.canceled) showToast(picked?.message || '未选择输出目录', 'error');
-      return;
+    let outputDir = '';
+    if (!forcePick) {
+      try {
+        outputDir = localStorage.getItem(LAST_OUTPUT_DIR_KEY) || '';
+      } catch {
+        outputDir = '';
+      }
+      // 记忆目录必须是绝对路径（盘符或 UNC），否则重开对话框：
+      // 相对路径会被解析成进程工作目录，文件会落到意料之外的位置。
+      if (outputDir && !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(outputDir)) {
+        outputDir = '';
+      }
     }
-    const outputDir = picked.path;
+    if (!outputDir) {
+      const picked = await fileBridge.selectDirectory({ title: '选择批量导出目录' });
+      if (!picked?.success || !picked.path) {
+        if (!picked?.canceled) showToast(picked?.message || '未选择输出目录', 'error');
+        return;
+      }
+      outputDir = picked.path;
+      try {
+        localStorage.setItem(LAST_OUTPUT_DIR_KEY, outputDir);
+      } catch {
+        // 记不住目录不影响本次导出。
+      }
+    }
     const restoreTo = loadedSlotId;
 
     setBusy('batch');
     setBatchResults([]);
     setBatchMessage('');
+    setBatchProgress({ done: 0, total: targets.length });
 
     const results: BatchItemResult[] = [];
     for (let index = 0; index < targets.length; index += 1) {
@@ -194,7 +223,10 @@ function ProjectArchivePage() {
           message: error instanceof Error ? error.message : String(error),
         });
       }
-      if (mountedRef.current) setBatchResults([...results]);
+      if (mountedRef.current) {
+        setBatchResults([...results]);
+        setBatchProgress({ done: index + 1, total: targets.length });
+      }
     }
 
     if (restoreTo) {
@@ -243,7 +275,7 @@ function ProjectArchivePage() {
           <button
             type="button"
             className="secondary-action"
-            onClick={() => void handleBatchExport()}
+            onClick={() => void handleBatchExport(false)}
             disabled={Boolean(busy) || selected.size === 0}
           >
             {busy === 'batch' ? '批量导出中…' : `批量导出（${selected.size}）`}
@@ -251,7 +283,26 @@ function ProjectArchivePage() {
         </div>
       </header>
 
-      {batchMessage ? <div className="pa-banner">{batchMessage}</div> : null}
+      {busy === 'batch' || batchProgress.total > 0 ? (
+        <section className="pa-progress-card">
+          <div className="pa-progress-head">
+            <strong>
+              {busy === 'batch'
+                ? `批量导出中 ${batchProgress.done}/${batchProgress.total}`
+                : `批量导出已完成 ${batchProgress.done}/${batchProgress.total}`}
+            </strong>
+            <span>{batchMessage || '准备中…'}</span>
+          </div>
+          <ProgressBar
+            value={batchProgress.total ? (batchProgress.done / batchProgress.total) * 100 : 0}
+            active={busy === 'batch'}
+            tone={busy === 'batch' ? 'primary' : 'success'}
+            label={`批量导出进度 ${batchProgress.done}/${batchProgress.total}`}
+          />
+        </section>
+      ) : null}
+
+      {batchMessage && busy !== 'batch' ? <div className="pa-banner">{batchMessage}</div> : null}
 
       <section className="pa-card">
         <div className="pa-card-head">
