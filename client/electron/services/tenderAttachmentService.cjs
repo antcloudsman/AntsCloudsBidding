@@ -139,8 +139,72 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
   return results;
 }
 
+/** 文档类附件链接（相对/绝对都可），大小写不敏感。 */
+const DOC_LINK_RE = /href\s*=\s*["']([^"']+?\.(?:docx?|pdf|xlsx?|wps|zip|rar|txt))(?:\?[^"']*)?["']/gi;
+
+/**
+ * 从公告页面自行解析附件链接（引擎不提供附件清单时的兜底）。
+ *
+ * 为什么需要这层：上游工作台的 `/api/projects/{key}/detail` 明确返回 410
+ * （"仅收录标题、原始链接和发布时间"），`projects.attachments` 实际恒为空。
+ * 所以桌面端必须自己打开公告页找附件。
+ */
+async function discoverAttachmentsFromPage({ pageUrl, fetchImpl = globalThis.fetch }) {
+  const url = String(pageUrl || '').trim();
+  if (!/^https?:\/\//i.test(url)) {
+    return { attachments: [], message: '公告链接不是 http/https，无法解析附件' };
+  }
+  let html = '';
+  try {
+    const response = await fetchImpl(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      headers: {
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+      },
+    });
+    if (!response.ok) {
+      return { attachments: [], message: `打开公告页失败：HTTP ${response.status}` };
+    }
+    html = await response.text();
+  } catch (error) {
+    return { attachments: [], message: `打开公告页失败：${error?.message || error}` };
+  }
+
+  const seen = new Set();
+  const found = [];
+  let match;
+  DOC_LINK_RE.lastIndex = 0;
+  while ((match = DOC_LINK_RE.exec(html)) !== null) {
+    const raw = match[1].replace(/&amp;/g, '&').trim();
+    if (!raw || raw.startsWith('javascript:') || raw === '#') continue;
+    let absolute;
+    try {
+      absolute = new URL(raw, url).toString();
+    } catch {
+      continue;
+    }
+    if (!/^https?:\/\//i.test(absolute) || seen.has(absolute)) continue;
+    seen.add(absolute);
+    // 从 URL 末段推出可读文件名（部分站点没有独立文件名）
+    let name = '';
+    try {
+      name = decodeURIComponent(new URL(absolute).pathname.split('/').pop() || '');
+    } catch {
+      name = '';
+    }
+    found.push(classifyAttachment({ name: name || '公告附件', url: absolute }));
+  }
+
+  return {
+    attachments: found,
+    message: found.length ? `从公告页解析到 ${found.length} 个附件` : '公告页未发现可下载的附件链接',
+  };
+}
 module.exports = {
   classifyAttachment,
+  discoverAttachmentsFromPage,
   fetchAttachmentList,
   downloadAttachments,
   IMPORTABLE_EXTENSIONS,
