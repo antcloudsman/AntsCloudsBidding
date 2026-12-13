@@ -271,7 +271,7 @@
 .rejection-check-result-content h3 {
   margin: var(--yb-space-10px) 0 var(--yb-space-12px);
   color: var(--yb-text);
-  font-size: 26px;
+  font-size: calc(26px * var(--yb-ui-scale));
   letter-spacing: -0.025em;
 }
 

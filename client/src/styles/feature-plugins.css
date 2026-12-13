@@ -54,7 +54,7 @@
 .plugins-head p {
   margin: 0;
   color: var(--yb-text-muted);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--yb-ui-scale));
   line-height: 1.7;
 }
 
@@ -126,7 +126,7 @@
 .plugin-card-title strong {
   overflow: hidden;
   color: var(--yb-text);
-  font-size: 16.5px;
+  font-size: calc(16.5px * var(--yb-ui-scale));
   font-weight: 650;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -136,7 +136,7 @@
 .plugin-card-title small {
   overflow: hidden;
   color: var(--yb-text-muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--yb-ui-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -165,7 +165,7 @@
   margin: 0;
   flex: 1;
   color: var(--yb-text-soft);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--yb-ui-scale));
   line-height: 1.7;
 }
 
@@ -249,7 +249,7 @@
 .plugin-card-actions .secondary-action,
 .plugin-card-actions .danger-action {
   padding: var(--yb-space-9px) var(--yb-space-16px);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--yb-ui-scale));
 }
 
 .plugin-uninstall-dialog {

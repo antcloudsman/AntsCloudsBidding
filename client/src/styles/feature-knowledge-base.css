@@ -502,7 +502,7 @@
   width: 42px;
   height: 42px;
   color: #ffffff;
-  font-size: 9px;
+  font-size: calc(9px * var(--yb-ui-scale));
   font-weight: 800;
   letter-spacing: 0.02em;
   border-radius: var(--yb-radius-md);
@@ -1206,7 +1206,7 @@
 
 .knowledge-analysis-command strong {
   color: var(--yb-text);
-  font-size: 17px;
+  font-size: calc(17px * var(--yb-ui-scale));
 }
 
 .knowledge-analysis-command p {

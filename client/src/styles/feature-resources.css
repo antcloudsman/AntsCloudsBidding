@@ -217,7 +217,7 @@
   display: grid;
   min-width: 0;
   gap: var(--yb-space-9px);
-  padding-right: 132px;
+  padding-right: calc(132px * var(--yb-ui-scale));
 }
 
 .resource-book-meta {

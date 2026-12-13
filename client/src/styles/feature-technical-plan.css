@@ -1040,7 +1040,7 @@
   display: block;
   margin: var(--yb-space-5px) 0 0;
   color: var(--yb-text);
-  font-size: 21px;
+  font-size: calc(21px * var(--yb-ui-scale));
   letter-spacing: -0.02em;
 }
 
@@ -2807,7 +2807,7 @@
 }
 
 .outline-word-control-estimate-number {
-  font-size: 36px;
+  font-size: calc(36px * var(--yb-ui-scale));
   font-weight: 700;
   color: var(--yb-primary);
   letter-spacing: -0.02em;
@@ -3518,7 +3518,7 @@
 .business-fill-page {
   width: min(820px, 100%);
   margin: 0 auto;
-  padding: 44px 56px;
+  padding: calc(44px * var(--yb-ui-scale)) calc(56px * var(--yb-ui-scale));
   color: #1f2329;
   background: #ffffff;
   box-shadow: 0 2px 10px rgba(23, 32, 51, 0.08);
@@ -4701,13 +4701,13 @@
 }
 
 .feature-under-development-overlay strong {
-  font-size: clamp(26px, 4vw, 42px);
+  font-size: clamp(calc(26px * var(--yb-ui-scale)), 4vw, calc(42px * var(--yb-ui-scale)));
   line-height: 1.08;
   letter-spacing: -0.035em;
 }
 
 .feature-under-development-overlay span {
   color: rgba(255, 255, 255, 0.9);
-  font-size: clamp(16px, 2vw, 22px);
+  font-size: clamp(calc(16px * var(--yb-ui-scale)), 2vw, calc(22px * var(--yb-ui-scale)));
   font-weight: 900;
 }

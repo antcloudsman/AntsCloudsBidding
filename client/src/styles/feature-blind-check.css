@@ -357,7 +357,7 @@
 
 .blind-check-summary-cards strong {
   grid-column: 1 / -1;
-  font-size: 26px;
+  font-size: calc(26px * var(--yb-ui-scale));
   line-height: 1.25;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -625,7 +625,7 @@
   padding: 0 var(--yb-space-8px);
   color: var(--yb-text-soft);
   font-size: var(--yb-font-sm);
-  line-height: 22px;
+  line-height: calc(22px * var(--yb-ui-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
   background: rgba(15, 23, 42, 0.05);
