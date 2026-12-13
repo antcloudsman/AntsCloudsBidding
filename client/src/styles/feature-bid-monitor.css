@@ -34,7 +34,7 @@
 
 .bm-header h1 {
   margin: 0 0 var(--yb-space-2);
-  font-size: var(--yb-font-title);
+  font-size: var(--yb-font-title-lg);
   font-weight: var(--yb-weight-semibold);
   line-height: var(--yb-leading-tight);
   color: var(--yb-text);
