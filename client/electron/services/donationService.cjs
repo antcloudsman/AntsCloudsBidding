@@ -4,7 +4,8 @@ const { performance } = require('node:perf_hooks');
 const { safeStorage } = require('electron');
 const { getDonationStateFilePath } = require('../utils/paths.cjs');
 
-const ISSUE_WIKI_API_BASE = 'https://wiki.agnet.top/api';
+// 【整合差异】打赏服务停用：不再访问上游 wiki/打赏接口。
+const ISSUE_WIKI_API_BASE = '';
 const STATE_VERSION = 2;
 const RUNTIME_CHECK_INTERVAL_MS = 60_000;
 const RUNTIME_PERSIST_INTERVAL_MS = 5 * 60_000;
@@ -95,6 +96,22 @@ async function requestDonationApi(path, options = {}) {
 
 /** 提供远程支付、本地累计计数和自动提示状态。 */
 function createDonationService({ app, onPrompt, onPaid }) {
+  // 【整合差异】打赏功能整体停用：本产品不接入任何打赏/支付，也不再创建本地累计定时器或访问网络。
+  // 返回 no-op 服务以保持调用方接口稳定（renderer 侧打赏弹窗已移除）。
+  void app;
+  void onPrompt;
+  void onPaid;
+  return {
+    getConfig: async () => { throw new Error('打赏功能已停用'); },
+    createTip: async () => { throw new Error('打赏功能已停用'); },
+    getOrderStatus: async () => { throw new Error('打赏功能已停用'); },
+    finalizeOrderStatus: async () => { throw new Error('打赏功能已停用'); },
+    recordWordExport: () => null,
+    showPrompt: () => undefined,
+    close: () => undefined,
+  };
+
+  /* eslint-disable-next-line no-unreachable */
   const stateFile = getDonationStateFilePath(app);
   const state = readState(stateFile);
   let runtimeCheckpoint = performance.now();

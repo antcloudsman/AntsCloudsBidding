@@ -118,9 +118,29 @@ python packaging/monitor-engine/build.py     # 用监测引擎 venv 的 python �
 
 ---
 
-## 7. 已知限制
+## 7. 代码签名（可选，分发前执行）
 
-1. **未做代码签名**：无证书，安装包 `AuthenticodeStatus = NotSigned`，Windows 会提示未知发布者。
-2. **图标仍为占位**：`client/assets/icon.ico` / `icon.icns` / `icon_256.png` 是上游图标，换图后需重新打包。
+安装包默认未签名。取得代码签名证书（OV/EV，私钥在硬件 token 或云 HSM）后：
+
+```powershell
+# 1) 证书装入系统「个人」证书库后，查指纹：
+Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.HasPrivateKey } | Select Subject, Thumbprint
+
+# 2) 对主程序与安装包签名：
+pwsh -File packaging/sign.ps1 -SignThumbprint "<指纹>"
+```
+
+`sign.ps1` 会自动定位 Windows Kits 的 `signtool.exe`（本机已具备），对
+`release/win-unpacked/*.exe` 与 `release/AntsClouds-*.exe` 做 SHA256 + RFC3161 时间戳签名。
+云 HSM（DigiCert KeyLocker / Azure Artifact Signing）请用其官方工具，不走本脚本。
+
+证书购买渠道与 OV/EV 取舍见 [BUILD-AUDIT 相关说明](AUDIT.md) 与 §8。
+
+---
+
+## 8. 已知限制
+
+1. **未做代码签名**：无证书，安装包 `AuthenticodeStatus = NotSigned`，Windows 会提示未知发布者；取得证书后按 §7 签名。
+2. **图标已接入正式 LOGO**：`images/logo.png` 生成的 `client/assets/icon_*`（`icon.ico`/`icon.icns`/多尺寸 png），换图重跑 `packaging/gen_icons.py` 再打包。
 3. **macOS 未验证**：配置已就位（`build.mac.extraResources` 含引擎），但需在 macOS 上重建引擎与 .NET 助手。
 4. **`npm run dist:win` 在未提权机器上会在 electron-builder 阶段失败**，用 §3 的脚本。
