@@ -78,10 +78,25 @@ export interface WordExportResult {
   success: boolean;
   canceled?: boolean;
   path?: string;
+  /** 静默导出时的目标路径（与 path 相同，便于批量调用方直接取用）。 */
+  target_path?: string;
+  /** 目标文件已存在且未传 overwrite:true 时为 true。 */
+  conflict?: boolean;
   message?: string;
   warnings?: string[];
   /** 投标文件导出失败且尚未启用 AI 调整时的失败现场 ID，确认启用后据此修复。 */
   adjustment_failure_id?: string;
+}
+
+/**
+ * 导出 Word 的入参。
+ * 【静默导出】传 output_path 时跳过原生「另存为」对话框，直接写到该路径；
+ * 目标已存在时默认拒绝覆盖，需显式 overwrite: true。
+ */
+export interface WordExportRequest {
+  output_path?: string;
+  overwrite?: boolean;
+  [key: string]: unknown;
 }
 
 export interface CheckResultExportResult {
@@ -978,7 +993,7 @@ export interface YibiaoBridge {
     onTaskEvent: <TState = unknown, TRejectionCheckState = unknown, TDuplicateCheckState = unknown>(callback: (event: TaskEvent<TState, TRejectionCheckState, TDuplicateCheckState>) => void) => () => void;
   };
   export: {
-    exportWord: (payload: unknown) => Promise<WordExportResult>;
+    exportWord: (payload: WordExportRequest) => Promise<WordExportResult>;
     /** 用户取消正文结构确认时结束该次导出请求。 */
     openFile: (filePath: string) => Promise<{ success: boolean }>;
     onWordExportProgress: (callback: (event: WordExportProgressEvent) => void) => () => void;

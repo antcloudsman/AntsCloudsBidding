@@ -2744,6 +2744,10 @@ function createExportService({ openXmlHelperService, getTechnicalPlanExport } = 
     // 导出与后台写任务互斥；正式导出的预检和真实转换错误交给独立调整任务。
     async exportWord(payload = {}, onProgress) {
       const technicalExport = payload.source === 'technical-plan' ? getTechnicalPlanExport?.() : null;
+      // 【静默导出】调用方可在 payload 上给出 output_path（等价 outputPath），跳过原生「另存为」对话框。
+      // 必须在 technicalExport.prepare() 之前取值：prepare 会整体替换 payload，透传字段会丢失。
+      const requestedOutputPath = String(payload.output_path || payload.outputPath || '').trim();
+      const allowOverwrite = payload.overwrite === true;
       // “长嘛样”的投标文件导出测试携带编辑中的模板配置，只提示问题，不启动导出修复、不保留失败现场。
       const repairable = Boolean(technicalExport) && !payload.export_format;
       const releaseExport = technicalExport?.beginExport?.();
@@ -2809,17 +2813,37 @@ function createExportService({ openXmlHelperService, getTechnicalPlanExport } = 
           }
         }
         const defaultFilename = `${sanitizeFilename(payload.project_name || (payload.feasibility_options ? '可行性研究报告' : '标书文档'))}_${formatExportTimestamp()}.docx`;
-        const defaultDir = app?.getPath ? app.getPath('downloads') : process.env.USERPROFILE || process.cwd();
-        const result = await dialog.showSaveDialog({
-          title: '导出 Word 文档',
-          defaultPath: path.join(defaultDir, defaultFilename),
-          filters: [{ name: 'Word 文档', extensions: ['docx'] }],
-        });
+        let targetPath = '';
+        if (requestedOutputPath) {
+          // 静默导出：调用方给了目标路径就不再弹「另存为」。
+          targetPath = path.resolve(requestedOutputPath);
+          if (!/\.docx$/i.test(targetPath)) targetPath = `${targetPath}.docx`;
+          try {
+            fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+          } catch (error) {
+            const message = `无法创建导出目录：${error.message}`;
+            reportProgress(progressContext, 0, message, { phase: 'error' });
+            return { success: false, message, target_path: targetPath };
+          }
+          if (fs.existsSync(targetPath) && !allowOverwrite) {
+            const message = `目标文件已存在，未覆盖：${targetPath}（如确认覆盖请传 overwrite: true）`;
+            reportProgress(progressContext, 0, message, { phase: 'error' });
+            return { success: false, message, target_path: targetPath, conflict: true };
+          }
+        } else {
+          const defaultDir = app?.getPath ? app.getPath('downloads') : process.env.USERPROFILE || process.cwd();
+          const result = await dialog.showSaveDialog({
+            title: '导出 Word 文档',
+            defaultPath: path.join(defaultDir, defaultFilename),
+            filters: [{ name: 'Word 文档', extensions: ['docx'] }],
+          });
 
-        if (result.canceled || !result.filePath) {
-          reportProgress(progressContext, 0, '已取消导出。', { phase: 'canceled' });
-          developerLogger.write('export.word.canceled', { stats });
-          return { success: false, canceled: true, message: '已取消导出' };
+          if (result.canceled || !result.filePath) {
+            reportProgress(progressContext, 0, '已取消导出。', { phase: 'canceled' });
+            developerLogger.write('export.word.canceled', { stats });
+            return { success: false, canceled: true, message: '已取消导出' };
+          }
+          targetPath = result.filePath;
         }
 
         let writingOutput = false;
@@ -2837,28 +2861,28 @@ function createExportService({ openXmlHelperService, getTechnicalPlanExport } = 
             : await buildDocxResult(payload, { onProgress, warnings, developerLogger });
           reportProgress({ onProgress, warnings: buildResult.warnings, stats: buildResult.stats }, 96, '正在写入 Word 文件。');
           developerLogger.write('export.word.write.started', {
-            output_file_name: path.basename(result.filePath),
-            output_extension: path.extname(result.filePath).toLowerCase(),
+            output_file_name: path.basename(targetPath),
+            output_extension: path.extname(targetPath).toLowerCase(),
             buffer_bytes: buildResult.buffer.length,
           });
           writingOutput = true;
-          fs.writeFileSync(result.filePath, buildResult.buffer);
+          fs.writeFileSync(targetPath, buildResult.buffer);
           const message = buildResult.message || (buildResult.warnings.length
             ? `Word 已导出，但有 ${buildResult.warnings.length} 处图片未能插入，请打开文档核对。`
             : 'Word 已导出，请打开文档核对图片、表格和版式。');
           reportProgress({ onProgress, warnings: buildResult.warnings, stats: buildResult.stats }, 100, message, { phase: 'success' });
           developerLogger.write('export.word.completed', {
-            output_file_name: path.basename(result.filePath),
-            output_extension: path.extname(result.filePath).toLowerCase(),
+            output_file_name: path.basename(targetPath),
+            output_extension: path.extname(targetPath).toLowerCase(),
             buffer_bytes: buildResult.buffer.length,
             warning_count: buildResult.warnings.length,
             stats: buildResult.stats,
           });
-          return { success: true, path: result.filePath, message, warnings: buildResult.warnings };
+          return { success: true, path: targetPath, target_path: targetPath, message, warnings: buildResult.warnings };
         } catch (error) {
           developerLogger.write('export.word.error', {
-            output_file_name: path.basename(result.filePath),
-            output_extension: path.extname(result.filePath).toLowerCase(),
+            output_file_name: path.basename(targetPath),
+            output_extension: path.extname(targetPath).toLowerCase(),
             error: compactLogError(error),
           });
           if (repairable && !writingOutput) return handOverFailure(error, `导出失败：${error.message}`);
