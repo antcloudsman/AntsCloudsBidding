@@ -1,0 +1,148 @@
+/**
+ * 招标文件附件直链抓取。
+ *
+ * 背景：监测引擎在采集详情时已把公告附件解析进 `projects.attachments`
+ * （`[{name, url}]`，见 vendor/monitor/.../collectors/detail.py）。本模块把这层能力
+ * 接到产品流程里：给定公告 key，向引擎取附件清单，把可直链下载的附件落到本地，
+ * 再交给既有导入链（importTenderDocument）解析。
+ *
+ * 边界（必须明确告知用户，不要假装成功）：
+ * - 只处理 **http/https 直链**；需要登录、验证码、短信验证或报名缴费后才能下载的附件，
+ *   引擎侧也没有相应凭据，这里会明确标为「需人工下载」；
+ * - 不绕过任何反爬或鉴权，不做频率放大；
+ * - 单个附件有大小上限，避免误下超大文件。
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+/** 可交给解析链的文件类型（与导入链支持范围保持一致）。 */
+const IMPORTABLE_EXTENSIONS = new Set(['.pdf', '.docx', '.doc', '.wps', '.txt', '.md', '.xlsx', '.xls']);
+/** 明确不是招标文件的附件类型，仍然列出但默认不下载。 */
+const IGNORED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.zip', '.rar', '.7z']);
+
+const MAX_FILE_BYTES = 80 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 60 * 1000;
+
+function extensionOf(url) {
+  try {
+    const pathname = new URL(url).pathname;
+    const ext = path.extname(pathname).toLowerCase();
+    if (ext) return ext;
+  } catch {
+    // 非法 URL 交给调用方按不可下载处理。
+  }
+  return '';
+}
+
+/** 根据扩展名给出可下载性判断与原因，供 UI 直接展示。 */
+function classifyAttachment(attachment) {
+  const name = String(attachment?.name || '').trim();
+  const url = String(attachment?.url || '').trim();
+  const base = { name: name || '未命名附件', url };
+  if (!/^https?:\/\//i.test(url)) {
+    return { ...base, kind: 'unsupported', reason: '不是 http/https 直链，需人工打开原文查看' };
+  }
+  const ext = extensionOf(url);
+  if (IMPORTABLE_EXTENSIONS.has(ext)) {
+    return { ...base, kind: 'importable', extension: ext };
+  }
+  if (IGNORED_EXTENSIONS.has(ext)) {
+    return { ...base, kind: 'ignored', extension: ext, reason: '压缩包或图片，不是可直接解析的招标文件' };
+  }
+  // 无扩展名或未知扩展名：常见于「.jhtml?download=xxx」这类接口，仍尝试下载，由解析器判断。
+  return { ...base, kind: 'unknown', extension: ext };
+}
+
+/** 从引擎读取公告附件清单（引擎侧已解析好，这里不重复抓 HTML）。 */
+async function fetchAttachmentList({ sidecar, noticeKey }) {
+  const key = String(noticeKey || '').trim();
+  if (!key) throw new Error('缺少公告标识');
+  const project = await sidecar.request('GET', `/api/projects/${encodeURIComponent(key)}`);
+  const attachments = Array.isArray(project?.attachments) ? project.attachments : [];
+  return attachments.map(classifyAttachment);
+}
+
+function safeFileName(name, fallbackExt) {
+  const cleaned = String(name || '')
+    .replace(/[\\/:*?"<>|\r\n\t]/g, '_')
+    .replace(/^\.+/, '')
+    .trim()
+    .slice(0, 120);
+  const base = cleaned || 'attachment';
+  return base.toLowerCase().endsWith(fallbackExt) ? base : `${base}${fallbackExt}`;
+}
+
+/** 下载单个附件到指定目录，返回本地路径。 */
+async function downloadOne({ attachment, targetDir, fetchImpl }) {
+  if (!attachment || attachment.kind === 'unsupported' || attachment.kind === 'ignored') {
+    throw new Error(attachment?.reason || '该附件不支持自动下载');
+  }
+  const response = await fetchImpl(attachment.url, {
+    redirect: 'follow',
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    headers: {
+      // 部分平台会按 UA 拒绝默认客户端；这里用普通浏览器 UA，频率仍是单次。
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+      accept: '*/*',
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`下载失败：HTTP ${response.status}（可能需要登录或报名后才能下载）`);
+  }
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (contentLength > MAX_FILE_BYTES) {
+    throw new Error(`附件过大（${(contentLength / 1024 / 1024).toFixed(1)}MB），超过上限`);
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length) throw new Error('下载到的文件为空');
+  if (buffer.length > MAX_FILE_BYTES) {
+    throw new Error(`附件过大（${(buffer.length / 1024 / 1024).toFixed(1)}MB），超过上限`);
+  }
+
+  // 内容嗅探：有些平台对任意路径都返回 HTML 登录页，需要识别出来而不是当成招标文件。
+  const head = buffer.subarray(0, 200).toString('utf-8').toLowerCase();
+  if (head.includes('<html') || head.includes('<!doctype html')) {
+    throw new Error('下载到的是 HTML 页面（可能需要登录或该直链已失效）');
+  }
+
+  fs.mkdirSync(targetDir, { recursive: true });
+  const ext = attachment.extension || extensionOf(attachment.url) || '.bin';
+  const file = path.join(targetDir, safeFileName(attachment.name, ext));
+  fs.writeFileSync(file, buffer);
+  return { path: file, bytes: buffer.length };
+}
+
+/**
+ * 批量下载：逐个尝试，单个失败不影响其余，返回成功/失败清单。
+ * 不并发（避免对同一站点造成压力）。
+ */
+async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress }) {
+  const results = [];
+  for (let index = 0; index < attachments.length; index += 1) {
+    // 服务端重新分类：不信任渲染进程传来的 kind/extension（避免把压缩包伪装成可解析文件）。
+    const attachment = classifyAttachment(attachments[index]);
+    if (attachment.kind === 'unsupported' || attachment.kind === 'ignored') {
+      results.push({ ...attachment, success: false, reason: attachment.reason || '不支持自动下载' });
+      continue;
+    }
+    onProgress?.({ index, total: attachments.length, name: attachment.name });
+    try {
+      const downloaded = await downloadOne({ attachment, targetDir, fetchImpl });
+      results.push({ ...attachment, success: true, path: downloaded.path, bytes: downloaded.bytes });
+    } catch (error) {
+      results.push({ ...attachment, success: false, reason: error?.message || String(error) });
+    }
+  }
+  return results;
+}
+
+module.exports = {
+  classifyAttachment,
+  fetchAttachmentList,
+  downloadAttachments,
+  IMPORTABLE_EXTENSIONS,
+  MAX_FILE_BYTES,
+};

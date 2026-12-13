@@ -56,6 +56,8 @@ const bridge = {
     markStale: (payload) => ipcRenderer.invoke('bidproject:mark-stale', payload),
     clearStale: (payload) => ipcRenderer.invoke('bidproject:clear-stale', payload),
     staleNodes: (projectId) => ipcRenderer.invoke('bidproject:stale-nodes', projectId),
+    listAttachments: (payload) => ipcRenderer.invoke('bidproject:list-attachments', payload),
+    downloadAttachments: (payload) => ipcRenderer.invoke('bidproject:download-attachments', payload),
   },
   donation: {
     getConfig: () => ipcRenderer.invoke('donation:get-config'),

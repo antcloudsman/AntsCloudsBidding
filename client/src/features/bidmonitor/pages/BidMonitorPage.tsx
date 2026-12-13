@@ -10,6 +10,7 @@ import type {
   BidProjectStage,
   BidProjectStageOption,
   StaleOutlineNode,
+  TenderAttachment,
   TenderImpactResult,
 } from '../../../shared/types';
 
@@ -53,6 +54,13 @@ function BidMonitorPage() {
   const [regeneratingFor, setRegeneratingFor] = useState('');
   const [staleNodes, setStaleNodes] = useState<StaleOutlineNode[]>([]);
   const [staleCounts, setStaleCounts] = useState<Record<string, number>>({});
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [attachLoading, setAttachLoading] = useState(false);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachments, setAttachments] = useState<TenderAttachment[]>([]);
+  const [attachSelected, setAttachSelected] = useState<Set<string>>(new Set());
+  const [attachProjectId, setAttachProjectId] = useState('');
+  const [attachMessage, setAttachMessage] = useState('');
   const [tenderVersions, setTenderVersions] = useState<Record<string, string>>({});
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -209,6 +217,60 @@ function BidMonitorPage() {
       await loadProjects();
     } catch (error) {
       showToast(error instanceof Error ? error.message : '更新阶段失败', 'error');
+    }
+  };
+
+  /** 打开附件面板：从引擎读取该公告的附件清单。 */
+  const handleOpenAttachments = async (project: BidProject) => {
+    if (!projectBridge) return;
+    setAttachProjectId(project.projectId);
+    setAttachOpen(true);
+    setAttachments([]);
+    setAttachSelected(new Set());
+    setAttachMessage('');
+    setAttachLoading(true);
+    try {
+      const result = await projectBridge.listAttachments({ projectId: project.projectId });
+      if (!result.success) {
+        setAttachMessage(result.message || '读取附件失败');
+        return;
+      }
+      const list = result.attachments || [];
+      setAttachments(list);
+      // 默认只勾选可解析的附件
+      setAttachSelected(new Set(list.filter((item) => item.kind === 'importable' || item.kind === 'unknown').map((item) => item.url)));
+      setAttachMessage(list.length ? '' : (result.message || '该公告没有可用附件'));
+    } catch (error) {
+      setAttachMessage(error instanceof Error ? error.message : '读取附件失败');
+    } finally {
+      if (mountedRef.current) setAttachLoading(false);
+    }
+  };
+
+  /** 下载选中附件并导入。 */
+  const handleDownloadAttachments = async () => {
+    if (!projectBridge) return;
+    const selected = attachments.filter((item) => attachSelected.has(item.url));
+    if (!selected.length) {
+      showToast('请先勾选要下载的附件', 'info');
+      return;
+    }
+    setAttachBusy(true);
+    setAttachMessage('正在下载…');
+    try {
+      const result = await projectBridge.downloadAttachments({ projectId: attachProjectId, attachments: selected });
+      setAttachMessage(result.message || '');
+      if (result.success) {
+        showToast(result.message || '附件已导入', 'success');
+        setAttachOpen(false);
+        await loadProjects();
+      } else {
+        showToast(result.message || '下载失败', 'error');
+      }
+    } catch (error) {
+      setAttachMessage(error instanceof Error ? error.message : '下载失败');
+    } finally {
+      if (mountedRef.current) setAttachBusy(false);
     }
   };
 
@@ -518,6 +580,13 @@ function BidMonitorPage() {
                   >
                     {uploadingFor === project.projectId ? '导入中…' : '上传招标文件'}
                   </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => void handleOpenAttachments(project)}
+                  >
+                    抓取附件
+                  </button>
                   {project.tenderVersionId ? (
                     <button
                       type="button"
@@ -645,6 +714,60 @@ function BidMonitorPage() {
             )}
           </div>
         ) : null}
+      </AppDialog>
+      <AppDialog
+        open={attachOpen}
+        onOpenChange={setAttachOpen}
+        title="抓取公告附件"
+        description="从监测引擎读取该公告已解析的附件清单，可直链下载的会自动下载并接入解析；需要登录或缴费才能下载的会标注原因。"
+        actions={
+          <>
+            <button type="button" className="secondary-action" onClick={() => setAttachOpen(false)}>取消</button>
+            <button
+              type="button"
+              className="primary-action"
+              disabled={attachBusy || attachLoading || attachSelected.size === 0}
+              onClick={() => void handleDownloadAttachments()}
+            >
+              {attachBusy ? '下载中…' : `下载并导入（${attachSelected.size}）`}
+            </button>
+          </>
+        }
+      >
+        <div className="bm-attach">
+          {attachLoading ? <p className="bm-impact-hint">正在读取附件清单…</p> : null}
+          {attachMessage ? <p className="bm-impact-hint">{attachMessage}</p> : null}
+          {attachments.length ? (
+            <ul className="bm-attach-list">
+              {attachments.map((item) => (
+                <li key={item.url} className={item.kind === 'unsupported' || item.kind === 'ignored' ? 'is-skip' : ''}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={attachSelected.has(item.url)}
+                      disabled={item.kind === 'unsupported' || item.kind === 'ignored'}
+                      onChange={() => {
+                        setAttachSelected((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.url)) next.delete(item.url);
+                          else next.add(item.url);
+                          return next;
+                        });
+                      }}
+                    />
+                    <span className="bm-attach-name">{item.name}</span>
+                  </label>
+                  <span className={`bm-tag ${item.kind === 'importable' ? 'bm-tag-stage' : 'bm-tag-stale'}`}>
+                    {item.kind === 'importable' ? '可解析'
+                      : item.kind === 'unknown' ? '尝试下载'
+                        : item.kind === 'ignored' ? '非招标文件' : '需人工下载'}
+                  </span>
+                  {item.reason ? <em>{item.reason}</em> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       </AppDialog>
     </div>
   );

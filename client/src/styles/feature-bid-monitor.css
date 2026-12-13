@@ -428,3 +428,58 @@
   border-color: var(--yb-danger-border);
   color: var(--yb-danger-deep);
 }
+
+/* 公告附件抓取 */
+.bm-attach {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-8px);
+  font-size: var(--yb-font-md);
+}
+
+.bm-attach-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+  max-height: 320px;
+  overflow: auto;
+}
+
+.bm-attach-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+  padding: var(--yb-space-6px) var(--yb-space-8px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+}
+
+.bm-attach-list li.is-skip {
+  opacity: 0.62;
+}
+
+.bm-attach-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  min-width: 0;
+  flex: 1;
+}
+
+.bm-attach-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-attach-list em {
+  font-style: normal;
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+  flex-basis: 100%;
+}

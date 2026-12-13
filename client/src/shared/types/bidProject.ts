@@ -122,3 +122,33 @@ export interface TenderImpactResult {
   summary?: string;
   advice?: string;
 }
+
+/** 公告附件的可下载性分类。 */
+export interface TenderAttachment {
+  name: string;
+  url: string;
+  /** importable=可直接解析；ignored=压缩包/图片；unsupported=非直链；unknown=未知扩展名（仍尝试） */
+  kind: 'importable' | 'ignored' | 'unsupported' | 'unknown';
+  extension?: string;
+  reason?: string;
+  /** 下载结果（仅 downloadAttachments 返回时存在） */
+  success?: boolean;
+  path?: string;
+  bytes?: number;
+}
+
+export interface TenderAttachmentListResult {
+  success: boolean;
+  message: string;
+  attachments?: TenderAttachment[];
+  importableCount?: number;
+}
+
+export interface TenderAttachmentDownloadResult {
+  success: boolean;
+  message: string;
+  results?: TenderAttachment[];
+  downloadedPaths?: string[];
+  version?: BidProjectTenderVersion;
+  project?: BidProject;
+}

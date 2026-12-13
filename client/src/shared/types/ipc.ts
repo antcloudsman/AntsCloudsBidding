@@ -16,6 +16,9 @@ import type {
   BidProjectTenderUploadResult,
   BidProjectTenderVersion,
   StaleOutlineNode,
+  TenderAttachment,
+  TenderAttachmentDownloadResult,
+  TenderAttachmentListResult,
   TenderImpactResult,
   BidProjectCreateResult,
   BidProjectEvent,
@@ -788,6 +791,10 @@ export interface YibiaoBridge {
     markStale: (payload: { projectId: string; nodes: Array<{ nodeId: string; title: string }>; reason?: string }) => Promise<StaleOutlineNode[]>;
     clearStale: (payload: { projectId: string; nodeIds?: string[] }) => Promise<StaleOutlineNode[]>;
     staleNodes: (projectId: string) => Promise<StaleOutlineNode[]>;
+    /** 从监测引擎读取公告附件清单（引擎侧已解析，不重复抓 HTML）。 */
+    listAttachments: (payload: { projectId: string }) => Promise<TenderAttachmentListResult>;
+    /** 下载选中附件并按既有导入链导入，成功后记版本并推进阶段。 */
+    downloadAttachments: (payload: { projectId: string; attachments: TenderAttachment[]; note?: string }) => Promise<TenderAttachmentDownloadResult>;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;
