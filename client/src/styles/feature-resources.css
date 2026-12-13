@@ -11,9 +11,9 @@
   display: grid;
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--yb-space-20px);
   overflow: hidden;
-  padding: 28px;
+  padding: var(--yb-space-28px);
   background:
     radial-gradient(circle at 95% 0%, rgba(14,89,100,0.1), transparent 28%),
     rgba(255, 255, 255, 0.92);
@@ -26,14 +26,14 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 18px;
-  padding: 2px 4px 0;
+  gap: var(--yb-space-18px);
+  padding: 2px var(--yb-space-4px) 0;
 }
 
 .resources-shelf-head h3 {
-  margin: 7px 0 0;
+  margin: var(--yb-space-7px) 0 0;
   color: var(--yb-text);
-  font-size: 22px;
+  font-size: var(--yb-font-title);
   line-height: 1.2;
   letter-spacing: -0.03em;
 }
@@ -42,12 +42,12 @@
   display: grid;
   width: min(420px, 100%);
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: var(--yb-space-10px);
 }
 
 .resources-search-form input {
   height: 42px;
-  padding: 0 14px;
+  padding: 0 var(--yb-space-14px);
   color: var(--yb-text);
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--yb-border-soft);
@@ -70,10 +70,10 @@
   display: grid;
   align-content: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: var(--yb-space-18px);
   min-height: 0;
   overflow: auto;
-  padding: 2px 4px 8px;
+  padding: 2px var(--yb-space-4px) var(--yb-space-8px);
 }
 
 .resource-book-row {
@@ -81,11 +81,11 @@
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
   align-items: center;
-  gap: 22px;
+  gap: var(--yb-space-22px);
   width: 100%;
   min-height: 154px;
   overflow: hidden;
-  padding: 18px 22px;
+  padding: var(--yb-space-18px) var(--yb-space-22px);
   color: var(--yb-text);
   text-align: left;
   background:
@@ -126,7 +126,7 @@
   flex-direction: column;
   justify-content: space-between;
   overflow: hidden;
-  padding: 13px 12px;
+  padding: var(--yb-space-13px) var(--yb-space-12px);
   color: #ffffff;
   border-radius: 12px 18px 18px 12px;
   box-shadow: 0 18px 28px rgba(23, 32, 51, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.24);
@@ -138,7 +138,7 @@
   width: 82px;
   height: 118px;
   object-fit: contain;
-  padding: 6px;
+  padding: var(--yb-space-6px);
   background: #f8fbff;
   border: 1px solid rgba(230,234,234,0.9);
   border-radius: 12px 18px 18px 12px;
@@ -188,7 +188,7 @@
 
 .resource-book-cover span {
   color: rgba(255, 255, 255, 0.72);
-  font-size: 10px;
+  font-size: var(--yb-font-2xs);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -196,7 +196,7 @@
 
 .resource-book-cover strong {
   max-width: 3em;
-  font-size: 20px;
+  font-size: var(--yb-font-3xl);
   font-weight: 900;
   line-height: 1.08;
   letter-spacing: -0.04em;
@@ -204,9 +204,9 @@
 
 .resource-book-cover small {
   width: max-content;
-  padding: 4px 7px;
+  padding: var(--yb-space-4px) var(--yb-space-7px);
   color: rgba(255, 255, 255, 0.84);
-  font-size: 10px;
+  font-size: var(--yb-font-2xs);
   font-weight: 900;
   background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -216,23 +216,23 @@
 .resource-book-copy {
   display: grid;
   min-width: 0;
-  gap: 9px;
+  gap: var(--yb-space-9px);
   padding-right: 132px;
 }
 
 .resource-book-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .resource-book-meta span {
   display: inline-flex;
   align-items: center;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 var(--yb-space-9px);
   color: var(--yb-primary);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
   background: rgba(14,89,100,0.08);
   border: 1px solid rgba(14,89,100,0.12);
@@ -242,7 +242,7 @@
 .resource-book-title {
   margin: 0;
   color: var(--yb-text);
-  font-size: 20px;
+  font-size: var(--yb-font-3xl);
   line-height: 1.25;
   letter-spacing: -0.035em;
 }
@@ -250,7 +250,7 @@
 .resource-book-description {
   margin: 0;
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   line-height: 1.72;
 }
 
@@ -263,9 +263,9 @@
   width: max-content;
   max-width: 100%;
   align-items: center;
-  padding: 5px 10px;
+  padding: var(--yb-space-5px) var(--yb-space-10px);
   color: #36547c;
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
   background: rgba(14,89,100,0.07);
   border: 1px solid rgba(14,89,100,0.12);
@@ -282,9 +282,9 @@
   width: min(560px, calc(100vw - 40px));
   max-height: calc(100vh - 48px);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 18px;
+  gap: var(--yb-space-18px);
   overflow: hidden;
-  padding: 24px;
+  padding: var(--yb-space-24px);
   background: #ffffff;
   border: 1px solid rgba(230,234,234,0.9);
   border-radius: var(--yb-radius-xl);
@@ -296,25 +296,25 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--yb-space-16px);
 }
 
 .resource-detail-head > div {
   display: grid;
-  gap: 6px;
+  gap: var(--yb-space-6px);
   min-width: 0;
 }
 
 .resource-detail-head span {
   color: var(--yb-primary);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
 }
 
 .resource-detail-head h2 {
   margin: 0;
   color: var(--yb-text);
-  font-size: 22px;
+  font-size: var(--yb-font-title);
   line-height: 1.25;
   letter-spacing: -0.035em;
 }
@@ -324,9 +324,9 @@
   min-height: 0;
   grid-template-columns: 92px minmax(0, 1fr);
   align-items: start;
-  gap: 20px;
+  gap: var(--yb-space-20px);
   overflow: hidden;
-  padding: 18px;
+  padding: var(--yb-space-18px);
   background: #f8fbff;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-xl);
@@ -335,7 +335,7 @@
 .resource-detail-body p {
   margin: 0;
   color: var(--yb-text-soft);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   line-height: 1.8;
 }
 
@@ -344,9 +344,9 @@
   min-height: 0;
   max-height: min(520px, calc(100vh - 260px));
   overflow: auto;
-  padding-right: 4px;
+  padding-right: var(--yb-space-4px);
   color: var(--yb-text-soft);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   line-height: 1.8;
 }
 

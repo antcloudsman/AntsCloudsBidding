@@ -1,7 +1,7 @@
 .donation-dialog-card {
   width: min(700px, calc(100vw - 32px));
   max-height: min(780px, calc(100vh - 32px));
-  gap: 18px;
+  gap: var(--yb-space-18px);
   overflow-y: auto;
   background:
     radial-gradient(circle at 92% 5%, rgba(255, 206, 113, 0.24), transparent 28%),
@@ -15,7 +15,7 @@
 
 .donation-form {
   display: grid;
-  gap: 18px;
+  gap: var(--yb-space-18px);
 }
 
 .donation-amount-fieldset {
@@ -26,16 +26,16 @@
 }
 
 .donation-amount-fieldset legend {
-  margin-bottom: 10px;
+  margin-bottom: var(--yb-space-10px);
   color: var(--yb-text);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   font-weight: 700;
 }
 
 .donation-amount-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .donation-amount-option,
@@ -44,8 +44,8 @@
   display: grid;
   min-height: 86px;
   align-content: center;
-  gap: 6px;
-  padding: 12px 8px;
+  gap: var(--yb-space-6px);
+  padding: var(--yb-space-12px) var(--yb-space-8px);
   color: var(--yb-text-soft);
   text-align: center;
   background: rgba(255, 255, 255, 0.82);
@@ -94,7 +94,7 @@
 
 .donation-amount-option span {
   min-height: 34px;
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.4;
 }
 
@@ -107,14 +107,14 @@
 .donation-identity-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 .donation-identity-grid label {
   display: grid;
-  gap: 8px;
+  gap: var(--yb-space-8px);
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
 }
 
@@ -122,19 +122,19 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .donation-identity-grid small {
   color: var(--yb-text-muted);
-  font-size: 11px;
+  font-size: var(--yb-font-xs);
   font-weight: 500;
 }
 
 .donation-identity-grid input {
   min-width: 0;
   height: 42px;
-  padding: 0 12px;
+  padding: 0 var(--yb-space-12px);
   color: var(--yb-text);
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--yb-border-soft);
@@ -154,15 +154,15 @@
   display: grid;
   grid-template-columns: 190px 1fr;
   align-items: center;
-  gap: 24px;
-  padding: 18px;
+  gap: var(--yb-space-24px);
+  padding: var(--yb-space-18px);
   background: #fffaf1;
   border: 1px solid rgba(224, 197, 154, 0.74);
   border-radius: 18px;
 }
 
 .donation-qr-wrap {
-  padding: 9px;
+  padding: var(--yb-space-9px);
   background: #ffffff;
   border-radius: 14px;
   box-shadow: 0 10px 28px rgba(85, 51, 18, 0.1);
@@ -178,12 +178,12 @@
 
 .donation-payment-copy {
   display: grid;
-  gap: 7px;
+  gap: var(--yb-space-7px);
 }
 
 .donation-payment-copy > span {
   color: #b55415;
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -208,8 +208,8 @@
 
 .donation-expired-panel {
   display: grid;
-  gap: 8px;
-  padding: 22px;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-22px);
   text-align: center;
   background: rgba(249,250,250,0.92);
   border: 1px solid var(--yb-border-soft);
@@ -218,7 +218,7 @@
 
 .donation-expired-panel strong {
   color: var(--yb-text);
-  font-size: 18px;
+  font-size: var(--yb-font-2xl);
 }
 
 .donation-expired-panel p {
@@ -229,9 +229,9 @@
 
 .donation-error {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--yb-space-10px) var(--yb-space-12px);
   color: var(--yb-danger);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   line-height: 1.5;
   background: rgba(220, 38, 38, 0.06);
   border-radius: 10px;
@@ -240,7 +240,7 @@
 .donation-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--yb-space-10px);
 }
 
 .donation-submit {
@@ -253,7 +253,7 @@
   .donation-dialog-card {
     width: calc(100vw - 20px);
     max-height: calc(100vh - 20px);
-    padding: 18px;
+    padding: var(--yb-space-18px);
   }
 
   .donation-amount-grid {

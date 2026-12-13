@@ -3,7 +3,7 @@
   max-height: none;
   min-height: 460px;
   overflow: auto;
-  padding: 28px 32px 36px;
+  padding: var(--yb-space-28px) var(--yb-space-32px) var(--yb-space-36px);
   color: #243048;
   line-height: 1.78;
   background: linear-gradient(180deg, rgba(249,250,250,0.68), #ffffff 22%);
@@ -31,13 +31,13 @@
 }
 
 .markdown-viewer h2 {
-  padding-bottom: 10px;
-  font-size: 22px;
+  padding-bottom: var(--yb-space-10px);
+  font-size: var(--yb-font-title);
   border-bottom: 1px solid var(--yb-border-soft);
 }
 
 .markdown-viewer h3 {
-  font-size: 18px;
+  font-size: var(--yb-font-2xl);
 }
 
 .markdown-viewer p,
@@ -46,7 +46,7 @@
 .markdown-viewer blockquote,
 .markdown-viewer .markdown-table-scroll,
 .markdown-viewer pre {
-  margin: 0 0 16px;
+  margin: 0 0 var(--yb-space-16px);
 }
 
 .markdown-viewer ul,
@@ -67,7 +67,7 @@
 }
 
 .markdown-viewer li + li {
-  margin-top: 6px;
+  margin-top: var(--yb-space-6px);
 }
 
 .markdown-viewer li.task-list-item {
@@ -83,7 +83,7 @@
 }
 
 .markdown-viewer blockquote {
-  padding: 12px 16px;
+  padding: var(--yb-space-12px) var(--yb-space-16px);
   color: var(--yb-text-soft);
   background: rgba(14,89,100,0.06);
   border-left: 4px solid var(--yb-primary);
@@ -105,14 +105,14 @@
   min-width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .markdown-viewer th,
 .markdown-viewer td {
   min-width: 128px;
   max-width: 420px;
-  padding: 9px 11px;
+  padding: var(--yb-space-9px) var(--yb-space-11px);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -157,7 +157,7 @@
 }
 
 .markdown-viewer code {
-  padding: 2px 6px;
+  padding: 2px var(--yb-space-6px);
   color: var(--yb-primary-deep);
   background: rgba(14,89,100,0.08);
   border-radius: var(--yb-radius-sm);
@@ -165,7 +165,7 @@
 
 .markdown-viewer pre {
   overflow: auto;
-  padding: 16px;
+  padding: var(--yb-space-16px);
   background: #101828;
   border-radius: var(--yb-radius-lg);
 }
@@ -371,8 +371,8 @@
   width: min(1120px, calc(100vw - 64px));
   max-height: calc(100vh - 64px);
   transform: translate(-50%, -50%);
-  gap: 16px;
-  padding: 20px;
+  gap: var(--yb-space-16px);
+  padding: var(--yb-space-20px);
   background: #ffffff;
   border: 1px solid rgba(230,234,234,0.88);
   border-radius: var(--yb-radius-xl);
@@ -388,7 +388,7 @@
   height: 34px;
   place-items: center;
   color: var(--yb-text-soft);
-  font-size: 22px;
+  font-size: var(--yb-font-title);
   line-height: 1;
   background: rgba(249,250,250,0.92);
   border: 1px solid var(--yb-border-soft);
@@ -405,7 +405,7 @@
   padding-right: 44px;
   margin: 0;
   color: var(--yb-text);
-  font-size: 18px;
+  font-size: var(--yb-font-2xl);
 }
 
 .image-preview-card img {
@@ -429,12 +429,12 @@
 
 .markdown-empty-state strong {
   color: var(--yb-text);
-  font-size: 20px;
+  font-size: var(--yb-font-3xl);
 }
 
 .markdown-empty-state p {
   max-width: 520px;
-  margin: 12px 0 0;
+  margin: var(--yb-space-12px) 0 0;
   color: var(--yb-text-soft);
   line-height: 1.8;
 }
@@ -461,9 +461,9 @@
   right: 12px;
   z-index: 5;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--yb-space-10px);
   color: var(--yb-primary);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(14,89,100,0.18);
@@ -526,9 +526,9 @@
   right: 20px;
   z-index: 3;
   height: 38px;
-  padding: 0 16px;
+  padding: 0 var(--yb-space-16px);
   color: var(--yb-primary);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   font-weight: 800;
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(14,89,100,0.22);
@@ -547,7 +547,7 @@
   display: grid;
   min-width: 0;
   min-height: 0;
-  padding: 28px;
+  padding: var(--yb-space-28px);
 }
 
 .markdown-fullscreen-content > .markdown-viewer,
@@ -582,8 +582,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding: 10px 14px;
+  gap: var(--yb-space-4px);
+  padding: var(--yb-space-10px) var(--yb-space-14px);
   background: #ffffff;
   border-bottom: 1px solid var(--yb-border-soft);
 }
@@ -599,7 +599,7 @@
   width: 34px;
   height: 34px;
   color: var(--yb-text-soft);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--yb-radius-sm);
@@ -619,7 +619,7 @@
 
 .markdown-editor-toolbar .markdown-editor-fullscreen-trigger {
   width: auto;
-  padding: 0 12px;
+  padding: 0 var(--yb-space-12px);
   color: var(--yb-primary);
   font-weight: 800;
   background: rgba(14,89,100,0.08);
@@ -637,10 +637,10 @@
   width: 100%;
   min-height: 0;
   flex: 1;
-  padding: 18px 20px;
+  padding: var(--yb-space-18px) var(--yb-space-20px);
   color: var(--yb-text);
   font-family: Consolas, 'Microsoft YaHei UI', monospace;
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   line-height: 1.72;
   background: #ffffff;
   border: 0;

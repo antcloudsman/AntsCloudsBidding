@@ -98,7 +98,11 @@ export interface ClientConfig extends AiConfig {
   storage_cleanup_version?: number;
   analytics_client_id?: string;
   analytics_created_at?: string;
+  /** 界面密度：standard 默认 / compact 紧凑（字号、间距、控件高度同步收紧）。 */
+  ui_density?: UiDensity;
 }
+
+export type UiDensity = 'standard' | 'compact';
 
 export type ModelImageInputStatus = 'supported' | 'unsupported' | 'mixed' | 'unknown';
 export type ModelTemperatureStatus = 'supported' | 'unsupported' | 'mixed' | 'unknown';

@@ -1,4 +1,17 @@
 /* [1-25] root vars + universal box-sizing reset */
+/* 界面密度（字号档位）：
+ * - standard：默认档
+ * - compact ：整体缩到 92%，字号 / 间距 / 控件高度同步收紧，用于小屏或信息密集场景
+ * 由 <html data-density="..."> 控制，设置页「通用 → 界面密度」切换后即时生效。
+ * 注意：只在令牌层做乘法，所有派生值仍是 CSS 变量，页面无需任何改动。 */
+:root {
+  --yb-ui-scale: 1;
+}
+
+:root[data-density='compact'] {
+  --yb-ui-scale: 0.92;
+}
+
 :root {
   --yb-primary: #0e5964;
   --yb-primary-hover: #1293a8;
@@ -56,18 +69,18 @@
 
   /* 字号阶梯：按全仓真实用量分布设计（覆盖约 98% 的字号声明）。
      新增字号只能取这里的值；确需新值时先加令牌，不要在页面里写裸数字。 */
-  --yb-font-2xs: 10px;
-  --yb-font-xs: 11px;
-  --yb-font-sm: 12px;
-  --yb-font-md: 13px;
-  --yb-font-base: 14px;
-  --yb-font-lg: 15px;
-  --yb-font-xl: 16px;
-  --yb-font-2xl: 18px;
-  --yb-font-3xl: 20px;
-  --yb-font-title: 22px;
-  --yb-font-title-lg: 24px;
-  --yb-font-display: 28px;
+  --yb-font-2xs: calc(10px * var(--yb-ui-scale));
+  --yb-font-xs: calc(11px * var(--yb-ui-scale));
+  --yb-font-sm: calc(12px * var(--yb-ui-scale));
+  --yb-font-md: calc(13px * var(--yb-ui-scale));
+  --yb-font-base: calc(14px * var(--yb-ui-scale));
+  --yb-font-lg: calc(15px * var(--yb-ui-scale));
+  --yb-font-xl: calc(16px * var(--yb-ui-scale));
+  --yb-font-2xl: calc(18px * var(--yb-ui-scale));
+  --yb-font-3xl: calc(20px * var(--yb-ui-scale));
+  --yb-font-title: calc(22px * var(--yb-ui-scale));
+  --yb-font-title-lg: calc(24px * var(--yb-ui-scale));
+  --yb-font-display: calc(28px * var(--yb-ui-scale));
 
   /* 字重：只用这四档 */
   --yb-weight-regular: 400;
@@ -81,33 +94,33 @@
   --yb-leading-normal: 1.6;
 
   /* 间距阶梯：2px 步进到 16，其后 4px 步进；覆盖真实用量分布 */
-  --yb-space-2px: 2px;
-  --yb-space-3px: 3px;
-  --yb-space-4px: 4px;
-  --yb-space-5px: 5px;
-  --yb-space-6px: 6px;
-  --yb-space-7px: 7px;
-  --yb-space-8px: 8px;
-  --yb-space-9px: 9px;
-  --yb-space-10px: 10px;
-  --yb-space-11px: 11px;
-  --yb-space-12px: 12px;
-  --yb-space-13px: 13px;
-  --yb-space-14px: 14px;
-  --yb-space-15px: 15px;
-  --yb-space-16px: 16px;
-  --yb-space-18px: 18px;
-  --yb-space-20px: 20px;
-  --yb-space-22px: 22px;
-  --yb-space-24px: 24px;
-  --yb-space-26px: 26px;
-  --yb-space-28px: 28px;
-  --yb-space-30px: 30px;
-  --yb-space-32px: 32px;
-  --yb-space-34px: 34px;
-  --yb-space-36px: 36px;
-  --yb-space-40px: 40px;
-  --yb-space-42px: 42px;
+  --yb-space-2px: calc(2px * var(--yb-ui-scale));
+  --yb-space-3px: calc(3px * var(--yb-ui-scale));
+  --yb-space-4px: calc(4px * var(--yb-ui-scale));
+  --yb-space-5px: calc(5px * var(--yb-ui-scale));
+  --yb-space-6px: calc(6px * var(--yb-ui-scale));
+  --yb-space-7px: calc(7px * var(--yb-ui-scale));
+  --yb-space-8px: calc(8px * var(--yb-ui-scale));
+  --yb-space-9px: calc(9px * var(--yb-ui-scale));
+  --yb-space-10px: calc(10px * var(--yb-ui-scale));
+  --yb-space-11px: calc(11px * var(--yb-ui-scale));
+  --yb-space-12px: calc(12px * var(--yb-ui-scale));
+  --yb-space-13px: calc(13px * var(--yb-ui-scale));
+  --yb-space-14px: calc(14px * var(--yb-ui-scale));
+  --yb-space-15px: calc(15px * var(--yb-ui-scale));
+  --yb-space-16px: calc(16px * var(--yb-ui-scale));
+  --yb-space-18px: calc(18px * var(--yb-ui-scale));
+  --yb-space-20px: calc(20px * var(--yb-ui-scale));
+  --yb-space-22px: calc(22px * var(--yb-ui-scale));
+  --yb-space-24px: calc(24px * var(--yb-ui-scale));
+  --yb-space-26px: calc(26px * var(--yb-ui-scale));
+  --yb-space-28px: calc(28px * var(--yb-ui-scale));
+  --yb-space-30px: calc(30px * var(--yb-ui-scale));
+  --yb-space-32px: calc(32px * var(--yb-ui-scale));
+  --yb-space-34px: calc(34px * var(--yb-ui-scale));
+  --yb-space-36px: calc(36px * var(--yb-ui-scale));
+  --yb-space-40px: calc(40px * var(--yb-ui-scale));
+  --yb-space-42px: calc(42px * var(--yb-ui-scale));
 
   /* 语义别名（布局节奏优先用这组；值与上面一致） */
   --yb-space-1: var(--yb-space-4px);
@@ -119,9 +132,9 @@
   --yb-space-7: var(--yb-space-40px);
 
   /* 控件高度：输入框与按钮保持同一档，避免同行错位 */
-  --yb-control-height-sm: 30px;
-  --yb-control-height: 34px;
-  --yb-control-height-lg: 38px;
+  --yb-control-height-sm: calc(30px * var(--yb-ui-scale));
+  --yb-control-height: calc(34px * var(--yb-ui-scale));
+  --yb-control-height-lg: calc(38px * var(--yb-ui-scale));
 
   /* 统一过渡节奏：交互反馈用更快的 ease-out，跨状态切换用更柔和的曲线 */
   --yb-ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -156,6 +169,9 @@ body,
 
 body {
   overflow: hidden;
+  /* 基准字号接到令牌：未显式声明字号的元素也会跟随界面密度档位缩放。
+     取 14px 而非浏览器默认 16px——本应用正文以 13/14px 为主，16px 会让继承元素偏大。 */
+  font-size: var(--yb-font-base);
 }
 
 /* [159-188] sr-only + button/input/select font inherit + select arrow + button cursor */
@@ -179,7 +195,7 @@ select {
 
 select {
   appearance: none;
-  padding-right: 42px;
+  padding-right: var(--yb-space-42px);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23536176' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 14px center;

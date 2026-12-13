@@ -12,17 +12,17 @@
 .restricted-html-tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
+  gap: var(--yb-space-4px);
+  padding: var(--yb-space-8px) var(--yb-space-12px);
   background: rgba(249,250,250,0.92);
   border-bottom: 1px solid var(--yb-border-soft);
 }
 
 .restricted-html-tabs button {
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--yb-space-12px);
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
   background: transparent;
   border: 1px solid transparent;
@@ -46,7 +46,7 @@
 .restricted-html-status {
   margin-left: auto;
   color: var(--yb-text-muted);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
 }
 
 .restricted-html-status.is-error,
@@ -59,7 +59,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 26px 30px 34px;
+  padding: var(--yb-space-26px) var(--yb-space-30px) var(--yb-space-34px);
   color: var(--yb-text);
   background: #ffffff;
 }
@@ -99,11 +99,11 @@
 }
 
 .restricted-html-document h1 { font-size: 26px; }
-.restricted-html-document h2 { font-size: 22px; }
+.restricted-html-document h2 { font-size: var(--yb-font-title); }
 .restricted-html-document h3 { font-size: 19px; }
 .restricted-html-document h4 { font-size: 17px; }
-.restricted-html-document h5 { font-size: 15px; }
-.restricted-html-document h6 { font-size: 14px; }
+.restricted-html-document h5 { font-size: var(--yb-font-lg); }
+.restricted-html-document h6 { font-size: var(--yb-font-base); }
 
 .restricted-html-document p,
 .restricted-html-document ol,
@@ -111,7 +111,7 @@
 .restricted-html-document figure,
 .restricted-html-document table,
 .restricted-html-document aside {
-  margin: 0 0 16px;
+  margin: 0 0 var(--yb-space-16px);
 }
 
 .restricted-html-document ol,
@@ -122,11 +122,11 @@
 .restricted-html-document table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .restricted-html-document caption {
-  padding: 6px 0;
+  padding: var(--yb-space-6px) 0;
   color: var(--yb-text-soft);
   font-family: var(--ef-table-caption-font, inherit);
   font-size: var(--ef-table-caption-size, 12px);
@@ -136,16 +136,16 @@
 }
 
 .restricted-html-document figcaption {
-  padding: 6px 0;
+  padding: var(--yb-space-6px) 0;
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   text-align: center;
 }
 
 .restricted-html-document th,
 .restricted-html-document td {
   min-width: 88px;
-  padding: 8px 10px;
+  padding: var(--yb-space-8px) var(--yb-space-10px);
   text-align: left;
   vertical-align: top;
   border: 1px solid var(--yb-border-soft);
@@ -162,7 +162,7 @@
 
 .restricted-html-document aside {
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
 }
 
 .restricted-html-empty {
@@ -175,13 +175,13 @@
 
 .restricted-html-issues {
   display: grid;
-  gap: 4px;
+  gap: var(--yb-space-4px);
   max-height: 132px;
-  padding: 10px 16px;
+  padding: var(--yb-space-10px) var(--yb-space-16px);
   margin: 0;
   overflow: auto;
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   list-style: none;
   background: rgba(249,250,250,0.92);
   border-top: 1px solid var(--yb-border-soft);
@@ -194,7 +194,7 @@
 @media (max-width: 720px) {
   .restricted-html-editable,
   .restricted-html-preview {
-    padding: 20px 18px 28px;
+    padding: var(--yb-space-20px) var(--yb-space-18px) var(--yb-space-28px);
   }
 
   .restricted-html-status {
@@ -386,7 +386,7 @@
 
 .content-template-restricted-preview .restricted-html-document figure,
 .content-template-restricted-preview .restricted-html-document table {
-  margin-bottom: 20px;
+  margin-bottom: var(--yb-space-20px);
 }
 
 .content-template-restricted-preview .restricted-html-document table {
@@ -397,7 +397,7 @@
 }
 
 .content-template-restricted-preview .restricted-html-document caption {
-  padding: 0 0 9px;
+  padding: 0 0 var(--yb-space-9px);
   color: var(--yb-text-soft);
   font-family: var(--ef-table-caption-font, var(--ef-body-font, inherit));
   font-size: var(--ef-table-caption-size, var(--ef-body-size, 12pt));
@@ -502,7 +502,7 @@
   width: 100%;
   aspect-ratio: var(--yb-figure-ratio);
   place-items: center;
-  padding: 20px;
+  padding: var(--yb-space-20px);
   content: '图片占位';
   font-weight: 800;
   text-align: center;
@@ -541,7 +541,7 @@
 
 .content-template-restricted-preview .restricted-html-document figcaption {
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--yb-space-8px) var(--yb-space-10px);
   color: var(--yb-text-soft);
   font-family: var(--ef-image-caption-font, inherit);
   font-size: var(--ef-image-caption-size, 9pt);
@@ -559,6 +559,6 @@
 
 .content-template-restricted-preview .restricted-html-document table[data-yb-preset='threeImages'] figure::before,
 .content-template-restricted-preview .restricted-html-document table[data-yb-preset='fourImages'] figure::before {
-  padding: 10px;
-  font-size: 12px;
+  padding: var(--yb-space-10px);
+  font-size: var(--yb-font-sm);
 }

@@ -4,7 +4,7 @@ import { trackConfigUsage } from '../../../shared/analytics/analytics';
 import { AppDialog, AppSwitch, DetailHelpLink, FloatingToolbar, InlineSpinner, InputWithAction, useAutoAnswer, useToast } from '../../../shared/ui';
 import { showUpdateReadyToast } from '../../../shared/updateToast';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
-import type { AgentSelfCheckResult, AgentSelfCheckStepStatus, AiRequestMode, ClientConfig, ComponentsConfig, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelRatio, ImageModelSize, ImageModelStatus, LicenseRuntimeStatus, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateChannel } from '../../../shared/types';
+import type { AgentSelfCheckResult, AgentSelfCheckStepStatus, AiRequestMode, ClientConfig, ComponentsConfig, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelRatio, ImageModelSize, ImageModelStatus, LicenseRuntimeStatus, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateChannel, UiDensity } from '../../../shared/types';
 import type { SettingsPageRequest, SettingsPageState, SettingsTab } from '../types';
 import ChangelogDialog from '../../changelog/components/ChangelogDialog';
 import { useChangelogUnread } from '../../changelog/hooks/useChangelogUnread';
@@ -52,6 +52,11 @@ function normalizeUpdateChannel(value?: string): UpdateChannel {
     return value;
   }
   return 'github';
+}
+
+/** 界面密度归一化：未知值一律回退 standard。 */
+function normalizeUiDensity(value?: string): UiDensity {
+  return value === 'compact' ? 'compact' : 'standard';
 }
 
 function getLicenseSourceLabel(status: LicenseRuntimeStatus | null) {
@@ -656,6 +661,7 @@ const initialState: SettingsPageState = {
   imageModelProfiles: createDefaultImageModelProfiles(),
   components: normalizeComponentsState(),
   general: {
+    ui_density: 'standard' as UiDensity,
     developer_mode: false,
     developer_token_stats_auto_open: false,
     developer_agent_monitor_auto_open: false,
@@ -854,6 +860,7 @@ function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, regist
         imageModelProfiles,
         components: normalizeComponentsState(config.components),
         general: {
+          ui_density: normalizeUiDensity(config.ui_density),
           developer_mode: Boolean(config.developer_mode),
           developer_token_stats_auto_open: Boolean(config.developer_token_stats_auto_open),
           developer_agent_monitor_auto_open: Boolean(config.developer_agent_monitor_auto_open),
@@ -909,6 +916,7 @@ function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, regist
         ? { agent_auto_answer_enabled: agentAutoAnswerDraft }
         : savedConfig ? { agent_auto_answer_enabled: Boolean(savedConfig.agent_auto_answer_enabled) } : {}),
       update_channel: state.general.update_channel,
+      ui_density: state.general.ui_density,
       gpu_hardware_acceleration_enabled: state.general.gpu_hardware_acceleration_enabled,
       gpu_hardware_acceleration_configured: state.general.gpu_hardware_acceleration_configured,
       developer_mode: state.general.developer_mode,
@@ -1055,6 +1063,15 @@ function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, regist
     setState((prev) => ({
       ...prev,
       general: { ...prev.general, update_channel: updateChannel },
+    }));
+  };
+
+  /** 界面密度即时生效（写 html[data-density]），配置在保存时一并落盘。 */
+  const updateUiDensity = (density: UiDensity) => {
+    document.documentElement.dataset.density = density === 'compact' ? 'compact' : 'standard';
+    setState((prev) => ({
+      ...prev,
+      general: { ...prev.general, ui_density: density },
     }));
   };
 
@@ -1795,6 +1812,22 @@ function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, regist
                 <option value="system">跟随系统</option>
               </select>
             </div>
+            <label className="settings-row">
+              <div className="settings-row-copy">
+                <strong>界面密度</strong>
+                <span>
+                  紧凑档会把字号、间距与控件高度统一下调约 8%，适合小屏或一屏显示更多内容；选择后立即生效，
+                  点保存写入配置。
+                </span>
+              </div>
+              <select
+                value={state.general.ui_density}
+                onChange={(event) => updateUiDensity(normalizeUiDensity(event.target.value))}
+              >
+                <option value="standard">标准</option>
+                <option value="compact">紧凑</option>
+              </select>
+            </label>
             <div className="settings-row">
               <div className="settings-row-copy">
                 <strong>侧边栏布局</strong>
