@@ -99,8 +99,8 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
           <img src={logoUrl} alt="" />
         </div>
         <div className="brand-copy">
-          <span>易标</span>
-          <strong>投标工具箱</strong>
+          <span>蚁创云</span>
+          <strong>智慧标书系统</strong>
         </div>
       </div>
 
