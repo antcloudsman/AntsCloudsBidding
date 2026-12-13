@@ -1,7 +1,60 @@
 # 批量 / 静默导出 Word —— 技术方案
 
 > 目标：让「整本导出 Word」从必须人工点「另存为」变成可程序化指定输出路径，进而支持批量导出与后台静默导出。
-> 状态：**阶段 A（单文件静默导出）已实现并实测通过**；阶段 B/C 仍为方案。
+> 状态：**阶段 A（单文件静默导出）+ 阶段 B（批量调度器）已实现并实测通过**；阶段 C 仍为方案。
+
+---
+
+## 0.1 阶段 B 实施记录（2026-12-13 已完成）
+
+新增 `client/electron/services/batchExportService.cjs`，通道 `export:word-batch`，
+进度事件 `export:word-batch-progress`，桥方法 `window.yibiao.export.exportWordBatch(request)`。
+
+```js
+await window.yibiao.export.exportWordBatch({
+  batchId: 'b1',
+  overwrite: false,                      // 整批默认覆盖策略
+  tasks: [
+    { source: 'technical-plan', output_path: 'D:\\out\\A.docx', label: 'A 项目' },
+    { source: 'technical-plan', output_path: 'D:\\out\\B.docx', export_format: {...} },
+    { source: 'payload', output_path: 'D:\\out\\C.docx', payload: { outline: [...], export_format: {...} } },
+  ],
+})
+// → { success, total, successCount, failedCount, successItems[], failedItems[] }
+```
+
+实现要点：
+
+| 要点 | 处理 |
+| --- | --- |
+| 互斥 | 导出会占用 `technicalExport.beginExport()` 锁，因此**串行**执行；服务自带 `isRunning` 防重入 |
+| 失败隔离 | 每项独立 try/catch，失败只进 `failedItems`，不中断整批 |
+| 失败分类 | `phase: 'validate' | 'conflict' | 'export'`，便于调用方区分「参数错 / 文件已存在 / 导出出错」 |
+| 进度聚合 | `started → item-started → item-success/item-failed → done`，带 `done/total` |
+| 规模上限 | 单批最多 100 项 |
+| 任务形态 | `technical-plan`（读当前工作区）或 `payload`（调用方自带快照，不读工作区） |
+
+### 实测（打包产物 + CDP）
+
+```
+三项批量（1 正常 + 1 同路径冲突 + 1 空路径）：
+  结果: success=false, 成功 1 项 / 失败 2 项
+  failed[0]: 冲突项  phase=conflict  「目标文件已存在，未覆盖…」
+  failed[1]: 第 3 项 phase=validate  「缺少 output_path」
+  进度: started 0/3 → item-started 0/3 → item-success 1/3 → item-started 1/3
+        → item-failed 2/3 → item-failed 3/3 → done 3/3
+  产物: 74 KB，python-docx 读出 567 段落 / 4 表格  ← 前两项失败未影响第一项
+
+overwrite:true 重跑：两项全部成功（覆盖 + 新建）
+空任务：{"success":false,"message":"没有要导出的任务"}  ← 守卫生效
+```
+
+### 已知边界
+
+`technical-plan` 任务的 `prepare()` 读的是**当前**工作区状态，因此一批 `technical-plan` 任务
+实际是**同一项目**的多次导出（换模板 / 换路径 / 换格式）。**跨项目批量导出**需要「存档槽位」
+能力（`docs/INTEGRATION_PLAN.md` §4.4），尚未实现；在它落地前，跨项目请用 `source: 'payload'`
+由调用方自带快照，或逐个项目切换后各跑一批。
 
 ---
 

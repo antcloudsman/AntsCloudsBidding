@@ -46,6 +46,7 @@ const { createDuplicateCheckStore } = require('../services/duplicateCheckStore.c
 const { createBlindCheckStore } = require('../services/blindCheckStore.cjs');
 const { createCheckResultExportService } = require('../services/checkResultExportService.cjs');
 const { createExportService } = require('../services/exportService.cjs');
+const { createBatchExportService } = require('../services/batchExportService.cjs');
 const { createFileService } = require('../services/fileService.cjs');
 const { createKnowledgeBaseService } = require('../services/knowledgeBaseService.cjs');
 const { createKnowledgeBaseStore } = require('../services/knowledgeBaseStore.cjs');
@@ -432,6 +433,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
   let technicalPlanExport;
   let duplicateCheckService;
   const exportService = createExportService({ openXmlHelperService, getTechnicalPlanExport: () => technicalPlanExport });
+  const batchExportService = createBatchExportService({ exportService });
   const systemFontService = createSystemFontService();
   const dependencyService = createDependencyService({
     app,
@@ -550,7 +552,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
   registerAgentIpc({ agentService });
   registerAutoConfirmationIpc({ autoConfirmationService });
   registerFileIpc({ fileService });
-  registerExportIpc({ exportService });
+  registerExportIpc({ exportService, batchExportService });
   registerSystemFontIpc({ systemFontService });
   registerDependencyIpc({ dependencyService });
   registerDualLayerPdfIpc({ dualLayerPdfService });
