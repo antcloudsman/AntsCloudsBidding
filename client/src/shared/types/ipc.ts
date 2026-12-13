@@ -670,6 +670,8 @@ export interface YibiaoBridge {
     getMeta: () => Promise<BidMonitorMeta>;
     getCollectionStatus: () => Promise<BidMonitorCollectionStatus>;
     openOriginal: (url: string) => Promise<{ success: boolean; message?: string }>;
+    /** 打开引擎自带工作台（采集/来源/订阅/预警），已由 Main 侧注入会话。 */
+    openWorkbench: () => Promise<{ success: boolean; reused?: boolean; port?: number; message?: string }>;
     onStatus: (callback: (status: BidMonitorEngineStatus) => void) => () => void;
   };
   /** 投标项目主档（bid_project）。 */

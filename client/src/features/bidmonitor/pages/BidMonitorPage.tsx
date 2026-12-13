@@ -193,6 +193,12 @@ function BidMonitorPage() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const items = result?.items ?? [];
 
+  const handleOpenWorkbench = async () => {
+    if (!bridge) return;
+    const outcome = await bridge.openWorkbench();
+    if (!outcome.success) showToast(outcome.message || '打开监测工作台失败', 'error');
+  };
+
   return (
     <div className="bm-page">
       <header className="bm-header">
@@ -212,6 +218,11 @@ function BidMonitorPage() {
             </button>
           )}
           {starting && <span className="bm-engine-text">启动中…</span>}
+          {ready && (
+            <button type="button" className="text-button" onClick={() => void handleOpenWorkbench()}>
+              监测工作台
+            </button>
+          )}
           {status?.logTail ? (
             <button type="button" className="text-button" onClick={() => setShowEngineDetail((prev) => !prev)}>
               {showEngineDetail ? '收起日志' : '查看日志'}
