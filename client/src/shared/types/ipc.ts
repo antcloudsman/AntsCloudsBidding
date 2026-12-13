@@ -140,8 +140,28 @@ export interface WordExportBatchFailure {
   conflict?: boolean;
 }
 
-export interface WordExportBatchResult {
+/** 投标项目存档槽位的元信息。 */
+export interface WorkspaceSlotManifest {
+  slotId: string;
+  name: string;
+  savedAt: string;
+  tables: number;
+  hasTechnicalPlanFiles: boolean;
+  hasAgentTaskFiles: boolean;
+  bytes: number;
+  note: string;
+}
+
+export interface WorkspaceSlotListResult {
+  slots: WorkspaceSlotManifest[];
+}
+
+export interface WorkspaceSlotMutationResult {
   success: boolean;
+  slot: WorkspaceSlotManifest;
+}
+
+export interface WordExportBatchResult {  success: boolean;
   busy?: boolean;
   message: string;
   total?: number;
@@ -1052,6 +1072,13 @@ export interface YibiaoBridge {
     openFile: (filePath: string) => Promise<{ success: boolean }>;
     onWordExportProgress: (callback: (event: WordExportProgressEvent) => void) => () => void;
     onWordBatchProgress: (callback: (event: WordExportBatchProgressEvent) => void) => () => void;
+  };
+  /** 投标项目存档槽位：整体保存/恢复当前工作区。 */
+  workspaceSlots: {
+    list: () => Promise<WorkspaceSlotListResult>;
+    save: (payload: { slotId: string; name?: string; note?: string }) => Promise<WorkspaceSlotMutationResult>;
+    load: (slotId: string) => Promise<WorkspaceSlotMutationResult>;
+    remove: (slotId: string) => Promise<{ success: boolean }>;
   };
   systemFonts: {
     list: () => Promise<string[]>;

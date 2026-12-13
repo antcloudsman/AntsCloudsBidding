@@ -4,6 +4,7 @@ const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerAutoConfirmationIpc } = require('./autoConfirmationIpc.cjs');
 const { registerBidMonitorIpc } = require('./bidMonitorIpc.cjs');
 const { registerBidProjectIpc } = require('./bidProjectIpc.cjs');
+const { registerWorkspaceSlotIpc } = require('./workspaceSlotIpc.cjs');
 const { registerConfigIpc } = require('./configIpc.cjs');
 const { registerCredentialLibraryIpc } = require('./credentialLibraryIpc.cjs');
 const { registerDeveloperIpc } = require('./developerIpc.cjs');
@@ -36,6 +37,7 @@ const { createAiService } = require('../services/aiService.cjs');
 const { createAutoConfirmationService } = require('../services/autoConfirmationService.cjs');
 const { createBidMonitorSidecar } = require('../services/bidMonitorSidecar.cjs');
 const { createBidProjectStore } = require('../services/bidProjectStore.cjs');
+const { createWorkspaceSlotStore } = require('../services/workspaceSlotStore.cjs');
 const { createConfigStore } = require('../services/configStore.cjs');
 const { createCredentialLibraryService } = require('../services/credentialLibraryService.cjs');
 const { createDeveloperExpansionReplaceTestService } = require('../services/developerExpansionReplaceTest.cjs');
@@ -347,6 +349,8 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   const duplicateCheckStore = createDuplicateCheckStore({ app, db: sqliteDatabase.db, taskLogStore });
   // 投标项目主档：自建表（不改上游 schema / user_version），见 bidProjectStore.cjs 顶部说明。
   const bidProjectStore = createBidProjectStore({ db: sqliteDatabase.db });
+  // 投标项目存档槽位：整体快照/恢复 technical_plan_* 表与相关文件目录。
+  const workspaceSlotStore = createWorkspaceSlotStore({ app, db: sqliteDatabase.db });
   const rejectionCheckStore = createRejectionCheckStore({ app, db: sqliteDatabase.db, fileService, technicalPlanStore, taskLogStore });
   const blindCheckStore = createBlindCheckStore({ app, db: sqliteDatabase.db, taskLogStore, credentialLibraryService, fileService, technicalPlanStore });
   const duplicateCheckService = createDuplicateCheckService({ app, configStore, workspaceStore: duplicateCheckStore });
@@ -379,6 +383,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   registerRejectionCheckIpc({ rejectionCheckStore, taskService, checkResultExportService });
   registerBlindCheckIpc({ blindCheckStore, taskService, checkResultExportService });
   registerBidProjectIpc({ bidProjectStore });
+  registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
   registerTemplateIpc({ templateStore, openXmlHelperService });
   registerOfficialInvoiceIpc({ officialInvoiceStore: createOfficialInvoiceStore({ db: sqliteDatabase.db }) });
   registerTaskIpc({ taskService });

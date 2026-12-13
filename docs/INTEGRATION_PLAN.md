@@ -195,6 +195,12 @@ bid_project_model_config （本项目绑定的模型配置快照，客户自带 
 
 ### 4.4 单例表 → 多项目（最关键的便宜解法）
 
+> **【已实现 2026-12-13】** 见 `client/electron/services/workspaceSlotStore.cjs`。
+> 落地形态：**存档槽位**——把 `technical_plan_*` 九张表的行 + 招标/模板文件目录 + 正文工作区目录
+> 整体快照到 `<userData>/workspace-slots/<slotId>/`，恢复时整体替换回工作区。
+> 实测：保存 → 清空（30 节点/23 节/259 字归零）→ 恢复（全部回来）→ 恢复后仍可正常导出 Word。
+> 因此「跨项目批量导出」现在可用：切槽位 → `exportWordBatch` → 切回。
+
 【已核】OpenBidKit `sql/workspace_schema.sql` 大量 `id INTEGER PRIMARY KEY CHECK (id = 1)`（`technical_plan_meta`、`technical_plan_generation_config`、`duplicate_check_meta`、`rejection_check_meta`、`blind_check_meta`…），即"同一时间一个标书工作区"。
 
 单机自用需多个项目但**可串行**时，用"**存档槽位**"而非"全表加 project_id"：
