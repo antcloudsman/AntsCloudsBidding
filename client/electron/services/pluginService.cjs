@@ -4,8 +4,11 @@ const https = require('https');
 const AdmZip = require('adm-zip');
 const { createPluginContext } = require('./pluginContext.cjs');
 
-const PLUGIN_MARKET_URL = 'https://analytics.agnet.top/plugins';
-const PLUGIN_DOWNLOAD_URL = `${PLUGIN_MARKET_URL}/download`;
+// 【整合差异】插件市场服务器已下线（保留前端模块与本地插件管理，仅停用远程市场）。
+// 后期替换为本产品独立的插件服务器后，把下面两个 URL 改回自身端点即可恢复。
+// 原值：https://analytics.agnet.top/plugins
+const PLUGIN_MARKET_URL = '';
+const PLUGIN_DOWNLOAD_URL = PLUGIN_MARKET_URL ? `${PLUGIN_MARKET_URL}/download` : '';
 const PLUGIN_STATE_FILE = 'plugin-states.json';
 
 /** 比较正式版版本号，返回值大于 0 表示前者版本更高。 */
@@ -188,6 +191,10 @@ class PluginService {
    * 从服务器获取可用插件列表
    */
   async fetchAvailablePlugins() {
+    // 【整合差异】市场服务器已下线，返回空列表（本地插件管理不受影响）。
+    if (!PLUGIN_MARKET_URL) {
+      return [];
+    }
     // 使用缓存，5分钟内不重复请求
     const now = Date.now();
     if (this.marketCache.length > 0 && now - this.marketCacheTime < 5 * 60 * 1000) {
@@ -350,6 +357,10 @@ class PluginService {
    * 静默记录一次成功的插件下载
    */
   recordPluginDownload(pluginId) {
+    // 【整合差异】市场服务器已下线，跳过下载上报。
+    if (!PLUGIN_DOWNLOAD_URL) {
+      return;
+    }
     const body = JSON.stringify({ id: pluginId });
     const request = https.request(PLUGIN_DOWNLOAD_URL, {
       method: 'POST',

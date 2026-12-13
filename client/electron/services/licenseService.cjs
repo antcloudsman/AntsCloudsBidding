@@ -9,7 +9,8 @@ const { getOsMachineId } = require('../utils/machineIdentity.cjs');
 
 const packageJson = require('../../package.json');
 
-const LICENSE_ENDPOINT = process.env.YIBIAO_LICENSE_ENDPOINT || 'https://analytics.agnet.top/license/activate';
+// 【整合差异】授权服务停用：本产品为开源免费版，不联网激活/刷新授权。
+const LICENSE_ENDPOINT = '';
 const PROJECT_NAME = packageJson.name || 'yibiao-client';
 const APP_ID = packageJson.build?.appId || 'com.yibiao.openbidkit';
 const PRODUCT_NAME = packageJson.build?.productName || '易标投标工具箱';
@@ -389,6 +390,11 @@ function createLicenseService({ app, configStore }) {
   }
 
   async function refreshLicense() {
+    // 【整合差异】授权刷新停用：不再联网，仅做本地评估。
+    return evaluateLocalLicense();
+  }
+
+  async function refreshLicenseLegacy() {
     if (debugLicenseDisabled) {
       return evaluateLocalLicense();
     }

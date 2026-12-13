@@ -550,7 +550,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
   registerAgentIpc({ agentService });
   registerAutoConfirmationIpc({ autoConfirmationService });
   registerFileIpc({ fileService });
-  registerExportIpc({ exportService, donationService });
+  registerExportIpc({ exportService });
   registerSystemFontIpc({ systemFontService });
   registerDependencyIpc({ dependencyService });
   registerDualLayerPdfIpc({ dualLayerPdfService });

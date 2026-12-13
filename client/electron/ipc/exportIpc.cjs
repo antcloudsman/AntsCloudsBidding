@@ -1,10 +1,9 @@
 const { ipcMain, shell } = require('electron');
 
-// 每次导出操作记录一次计数；转入正文修复也结束本次导出并显示原有提醒。
-function registerExportIpc({ exportService, donationService }) {
+// 【整合差异】移除打赏：原在每次导出后记录计数并弹出打赏提示，现已整体停用。
+function registerExportIpc({ exportService }) {
   ipcMain.handle('export:word', async (event, payload = {}) => {
     const requestId = payload.requestId || payload.request_id;
-    const donationPrompt = donationService.recordWordExport({ deferPrompt: true });
     const sendProgress = (progress) => {
       event.sender.send('export:word-progress', { requestId, ...progress });
     };
@@ -18,8 +17,6 @@ function registerExportIpc({ exportService, donationService }) {
         message: error.message || '导出 Word 失败',
       });
       throw error;
-    } finally {
-      donationService.showPrompt(donationPrompt);
     }
   });
 
