@@ -41,17 +41,17 @@ const agentDiagnosticStatusMeta: Record<AgentSelfCheckStepStatus, { label: strin
   skipped: { label: '已跳过', description: '因前置条件不足或无需执行而跳过。' },
 };
 
+// 【整合差异】只保留本产品自己的 GitHub Release；上游 Cloudflare / AtomGit 镜像已停用，
+// 对应服务端常量已置空，UI 不再提供这两个选项（避免选中后被静默钳制）。
 const updateChannelOptions: Array<{ value: UpdateChannel; label: string; description: string }> = [
   { value: 'github', label: 'GitHub', description: '使用 GitHub Release 检查和下载更新' },
-  { value: 'cloudflare', label: 'Cloudflare', description: '使用 Cloudflare R2 镜像检查和下载更新' },
-  { value: 'atomgit', label: 'AtomGit', description: '使用 AtomGit Release 检查和下载更新' },
 ];
 
 function normalizeUpdateChannel(value?: string): UpdateChannel {
-  if (value === 'github' || value === 'cloudflare' || value === 'atomgit') {
+  if (value === 'github') {
     return value;
   }
-  return 'atomgit';
+  return 'github';
 }
 
 function getLicenseSourceLabel(status: LicenseRuntimeStatus | null) {
@@ -659,7 +659,7 @@ const initialState: SettingsPageState = {
     developer_mode: false,
     developer_token_stats_auto_open: false,
     developer_agent_monitor_auto_open: false,
-    update_channel: 'atomgit',
+    update_channel: 'github',
     gpu_hardware_acceleration_enabled: true,
     gpu_hardware_acceleration_configured: true,
   },
@@ -2727,11 +2727,11 @@ function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, regist
                   <span className="about-links-label">GitHub 仓库</span>
                   <a
                     className="about-links-value is-link"
-                    href="https://github.com/FB208/OpenBidKit_Yibiao"
+                    href="https://github.com/antcloudsman/AntsCloudsBidding"
                     target="_blank"
                     rel="noreferrer"
                   >
-                    FB208/OpenBidKit_Yibiao
+                    antcloudsman/AntsCloudsBidding
                   </a>
                 </li>
                 <li className="about-links-item">
