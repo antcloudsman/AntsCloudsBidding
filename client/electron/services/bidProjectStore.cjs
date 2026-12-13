@@ -81,6 +81,20 @@ function createBidProjectStore({ db }) {
       );
       CREATE INDEX IF NOT EXISTS idx_bid_project_event_project
         ON bid_project_event(project_id, id DESC);
+      /* 招标文件版本链：每次人工上传记一条，bid_project.tender_version_id 指向最新。 */
+      CREATE TABLE IF NOT EXISTS bid_project_tender_version (
+        version_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        file_name TEXT NOT NULL DEFAULT '',
+        file_names_json TEXT NOT NULL DEFAULT '[]',
+        content_hash TEXT NOT NULL DEFAULT '',
+        markdown_chars INTEGER NOT NULL DEFAULT 0,
+        source TEXT NOT NULL DEFAULT 'manual-upload',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bid_project_tender_version_project
+        ON bid_project_tender_version(project_id, created_at DESC);
     `);
   }
 
@@ -225,7 +239,75 @@ function createBidProjectStore({ db }) {
       .map((row) => ({ id: row.id, action: row.action, detail: row.detail, createdAt: row.created_at }));
   }
 
-  return { createFromNotice, list, get, setStage, remove, stats, events, STAGES, STAGE_LABELS };
+  /**
+   * 记录一次招标文件上传（版本链 + 主档指向最新）。
+   * 上传成功同时把阶段推进到 tender_uploaded，避免用户再手动改一次。
+   */
+  function recordTenderVersion(projectId, payload = {}) {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    const versionId = crypto.randomUUID();
+    const fileNames = Array.isArray(payload.fileNames) ? payload.fileNames.map(String) : [];
+    const timestamp = now();
+    db.prepare(`
+      INSERT INTO bid_project_tender_version (
+        version_id, project_id, file_name, file_names_json, content_hash,
+        markdown_chars, source, note, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      versionId,
+      projectId,
+      fileNames[0] || String(payload.fileName || ''),
+      JSON.stringify(fileNames),
+      String(payload.contentHash || ''),
+      Math.max(0, Math.floor(Number(payload.markdownChars) || 0)),
+      String(payload.source || 'manual-upload'),
+      String(payload.note || ''),
+      timestamp,
+    );
+    db.prepare('UPDATE bid_project SET tender_version_id = ?, stage = ?, updated_at = ? WHERE project_id = ?')
+      .run(versionId, 'tender_uploaded', timestamp, projectId);
+    recordEvent(projectId, 'tender-upload', fileNames.join(', ') || versionId);
+    return { version: getTenderVersion(versionId), project: get(projectId) };
+  }
+
+  function getTenderVersion(versionId) {
+    const row = db.prepare('SELECT * FROM bid_project_tender_version WHERE version_id = ?').get(versionId);
+    return mapTenderVersion(row);
+  }
+
+  function listTenderVersions(projectId) {
+    return db.prepare('SELECT * FROM bid_project_tender_version WHERE project_id = ? ORDER BY created_at DESC')
+      .all(projectId)
+      .map(mapTenderVersion);
+  }
+
+  function mapTenderVersion(row) {
+    if (!row) return null;
+    let fileNames = [];
+    try {
+      fileNames = JSON.parse(row.file_names_json || '[]');
+    } catch {
+      fileNames = [];
+    }
+    return {
+      versionId: row.version_id,
+      projectId: row.project_id,
+      fileName: row.file_name,
+      fileNames,
+      contentHash: row.content_hash,
+      markdownChars: row.markdown_chars,
+      source: row.source,
+      note: row.note,
+      createdAt: row.created_at,
+    };
+  }
+
+  return {
+    createFromNotice, list, get, setStage, remove, stats, events,
+    recordTenderVersion, listTenderVersions, getTenderVersion,
+    STAGES, STAGE_LABELS,
+  };
 }
 
 module.exports = { createBidProjectStore, STAGES, STAGE_LABELS };

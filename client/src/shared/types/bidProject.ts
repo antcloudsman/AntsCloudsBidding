@@ -58,3 +58,24 @@ export interface BidProjectCreateResult {
   project: BidProject;
   created: boolean;
 }
+
+/** 招标文件版本链中的一条（每次人工上传记一条）。 */
+export interface BidProjectTenderVersion {
+  versionId: string;
+  projectId: string;
+  fileName: string;
+  fileNames: string[];
+  contentHash: string;
+  markdownChars: number;
+  source: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface BidProjectTenderUploadResult {
+  success: boolean;
+  canceled?: boolean;
+  message: string;
+  version?: BidProjectTenderVersion;
+  project?: BidProject;
+}

@@ -382,7 +382,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   registerDuplicateCheckIpc({ duplicateCheckStore, taskService, checkResultExportService });
   registerRejectionCheckIpc({ rejectionCheckStore, taskService, checkResultExportService });
   registerBlindCheckIpc({ blindCheckStore, taskService, checkResultExportService });
-  registerBidProjectIpc({ bidProjectStore });
+  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore });
   registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
   registerTemplateIpc({ templateStore, openXmlHelperService });
   registerOfficialInvoiceIpc({ officialInvoiceStore: createOfficialInvoiceStore({ db: sqliteDatabase.db }) });

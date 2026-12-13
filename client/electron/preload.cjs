@@ -50,6 +50,8 @@ const bridge = {
     stats: () => ipcRenderer.invoke('bidproject:stats'),
     events: (projectId) => ipcRenderer.invoke('bidproject:events', projectId),
     stages: () => ipcRenderer.invoke('bidproject:stages'),
+    listTenderVersions: (projectId) => ipcRenderer.invoke('bidproject:tender-versions', projectId),
+    uploadTender: (payload) => ipcRenderer.invoke('bidproject:upload-tender', payload),
   },
   donation: {
     getConfig: () => ipcRenderer.invoke('donation:get-config'),
