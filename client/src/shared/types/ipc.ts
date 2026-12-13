@@ -890,6 +890,8 @@ export interface YibiaoBridge {
     /** 暗标合规检查只接受单个 .docx。 */
     selectBlindCheckFile: (options?: { filePaths?: string[] }) => Promise<FileSelectionResult>;
     selectBlindCheckTenderFile: () => Promise<FileSelectionResult>;
+    /** 选择输出目录（批量导出用）。取消时返回 canceled:true。 */
+    selectDirectory: (options?: { title?: string; defaultPath?: string }) => Promise<{ success: boolean; path?: string; canceled?: boolean; message?: string }>;
     /** 把拖拽进来的 File 对象换成本地绝对路径，供各上传区拖拽导入使用 */
     getPathForFile: (file: File) => string;
   };

@@ -20,6 +20,7 @@ import SettingsPage from '../features/settings/pages/SettingsPage';
 import TechnicalPlanHome from '../features/technical-plan/pages/TechnicalPlanHome';
 import FeasibilityReportHome from '../features/feasibility-report/pages/FeasibilityReportHome';
 import BidMonitorPage from '../features/bidmonitor/pages/BidMonitorPage';
+import ProjectArchivePage from '../features/project-archive/pages/ProjectArchivePage';
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 
 interface AppRouterProps {
@@ -46,6 +47,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
   switch (activeSection) {
     case 'bid-monitor':
       return <BidMonitorPage />;
+    case 'project-archive':
+      return <ProjectArchivePage />;
     case 'technical-plan':
       return <TechnicalPlanHome registerLeaveGuard={registerLeaveGuard} />;
     case 'feasibility-report':

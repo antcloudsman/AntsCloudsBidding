@@ -19,6 +19,12 @@ export const appMenuItems: AppMenuItem[] = [
         icon: 'document',
       },
       {
+        id: 'project-archive',
+        label: '项目档',
+        description: '把当前投标项目另存为档案、载入其他项目，并支持按项目批量导出 Word',
+        icon: 'briefcase',
+      },
+      {
         id: 'feasibility-report',
         label: '可行性研究报告',
         description: '根据项目资料编制可行性研究报告',

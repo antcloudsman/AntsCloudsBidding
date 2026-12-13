@@ -862,6 +862,23 @@ const config = configStore ? configStore.load() : { components: { file_parser: {
       }
       return { success: true, message: '已选择 1 个文件', files: [await createLocalFileSelection(selectedPaths[0])] };
     },
+
+    /**
+     * 选择输出目录（批量导出用）。允许用户新建目录。
+     * 返回 { success, path }；取消时 success:false 且 canceled:true。
+     */
+    async selectDirectory(options = {}) {
+      const title = String(options.title || '选择输出目录').trim() || '选择输出目录';
+      const result = await dialog.showOpenDialog({
+        title,
+        ...(options.defaultPath ? { defaultPath: String(options.defaultPath) } : {}),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (result.canceled || result.filePaths.length === 0) {
+        return { success: false, canceled: true, message: '已取消选择' };
+      }
+      return { success: true, path: result.filePaths[0] };
+    },
   };
 }
 
