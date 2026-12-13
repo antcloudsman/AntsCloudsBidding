@@ -478,6 +478,16 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return request('GET', '/api/collection/status');
   }
 
+  /**
+   * 供 Main 侧打开引擎自带工作台界面使用（含采集/来源/订阅/预警/审计）。
+   * 只返回端口与会话 Cookie，不向 Renderer 暴露；调用前确保引擎已就绪。
+   */
+  async function getSession() {
+    await start();
+    if (!cookie) throw new Error('监测引擎会话尚未建立');
+    return { port: state.port, cookie, version: state.version };
+  }
+
   async function close() {
     closed = true;
     const proc = child;
@@ -506,6 +516,7 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     searchNotices,
     getMeta,
     getCollectionStatus,
+    getSession,
   };
 }
 

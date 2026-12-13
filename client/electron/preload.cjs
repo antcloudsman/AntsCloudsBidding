@@ -33,6 +33,7 @@ const bridge = {
     getMeta: () => ipcRenderer.invoke('bidmonitor:get-meta'),
     getCollectionStatus: () => ipcRenderer.invoke('bidmonitor:get-collection-status'),
     openOriginal: (url) => ipcRenderer.invoke('bidmonitor:open-original', url),
+    openWorkbench: () => ipcRenderer.invoke('bidmonitor:open-workbench'),
     onStatus: (callback) => {
       const listener = (_event, payload) => callback(payload);
       ipcRenderer.on('bidmonitor:status', listener);
