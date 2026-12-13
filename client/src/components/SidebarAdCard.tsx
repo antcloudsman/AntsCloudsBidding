@@ -31,28 +31,10 @@ function SidebarAdCard({ collapsed }: SidebarAdCardProps) {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    let active = true;
-
-    void fetch(ADS_ENDPOINT)
-      .then((response) => (response.ok ? response.json() : null))
-      .then(async (data) => {
-        const raw: Array<Partial<SidebarAd>> = Array.isArray(data?.ads) ? data.ads : [];
-        const list: SidebarAd[] = raw
-          .map((ad) => ({
-            id: String(ad?.id || ''),
-            linkUrl: String(ad?.linkUrl || ''),
-            imageUrl: String(ad?.imageUrl || ''),
-          }))
-          .filter((ad) => Boolean(ad.id && ad.linkUrl && ad.imageUrl));
-
-        const loaded = await Promise.all(
-          list.map(async (ad) => ((await preloadImage(ad.imageUrl)) ? ad : null)),
-        );
-        if (active) setAds(loaded.filter((ad): ad is SidebarAd => Boolean(ad)));
-      })
-      .catch(() => undefined);
-
-    return () => { active = false; };
+    // 【整合差异】侧边栏广告来自上游 analytics.agnet.top，本产品不再拉取，直接保持空列表。
+    setAds([]);
+    setDismissed(true);
+    return undefined;
   }, []);
 
   useEffect(() => {

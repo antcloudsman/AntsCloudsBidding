@@ -37,29 +37,15 @@ async function requestJson<T>(path = '') {
 }
 
 // 读取全部更新日志，服务端已按版本号倒序；失败时抛错，由弹窗展示重试。
-export async function fetchChangelogs() {
-  const data = await requestJson<ChangelogListResponse>();
-  if (data?.code !== 0 || !Array.isArray(data.changelogs)) {
-    throw new Error('更新日志响应无效');
-  }
-
-  return data.changelogs.map((item) => ({
-    version: String(item.version || ''),
-    content: String(item.content || ''),
-    publishedAt: String(item.publishedAt || ''),
-  }));
+export async function fetchChangelogs(): Promise<ChangelogEntry[]> {
+  // 【整合差异】上游更新日志服务（analytics.agnet.top/changelogs）已停用，不再联网。
+  return [];
 }
 
 // 读取最新一条日志的发布时间，供红点轮询；失败返回 null，保持原红点状态。
-export async function fetchLatestChangelogPublishedAt() {
-  try {
-    const data = await requestJson<ChangelogLatestResponse>('/latest');
-    if (data?.code !== 0) return null;
-    return String(data.latestPublishedAt || '');
-  } catch (error) {
-    console.info(LOG_PREFIX, 'latest check failed', error);
-    return null;
-  }
+export async function fetchLatestChangelogPublishedAt(): Promise<string | null> {
+  // 【整合差异】上游更新日志服务已停用：红点恒为无更新。
+  return null;
 }
 
 export function readSeenChangelogPublishedAt() {

@@ -1,7 +1,15 @@
 import type { ClientConfig } from '../types/config';
 
-const ANALYTICS_ENDPOINT = 'https://analytics.agnet.top/track';
-const PROJECT_NAME = 'yibiao-client';
+/**
+ * 【整合差异】本产品不再向任何上游服务上报匿名使用统计。
+ *
+ * 原实现会把 app_open / page_view / config_usage / resource_click / ad_click 等事件，
+ * 连同 client_id、版本、平台、许可状态与模型使用情况 POST 到上游 analytics.agnet.top。
+ * 按产品方要求整体停用：保留函数签名与调用点（避免大范围改动），只让发送逻辑直接返回。
+ * 若将来需要统计，应改为发往自建端点并重新评估告知与同意流程。
+ */
+const ANALYTICS_ENDPOINT = '';
+const PROJECT_NAME = 'antsclouds-bidding';
 const LEGACY_CLIENT_ID_KEY = 'analytics_client_id';
 
 type AnalyticsEvent = 'app_open' | 'page_view' | 'config_usage' | 'resource_click' | 'ad_click';
@@ -213,30 +221,11 @@ function configUsageValueText(value: unknown) {
 }
 
 function sendAnalytics(event: AnalyticsEvent, page = '', payload: Record<string, unknown> = {}) {
-  void Promise.all([getVersion(), getAnalyticsIdentity(), getAnalyticsLicenseSnapshot()]).then(([version, identity, license]) => {
-    fetch(ANALYTICS_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        projectName: PROJECT_NAME,
-        event,
-        page,
-        version,
-        platform: getPlatform(),
-        arch: '',
-        client_id: identity.clientId,
-        client_created_at: identity.clientCreatedAt,
-        license_status: license.licenseStatus,
-        license_plan: license.licensePlan,
-        license_expires_at: license.licenseExpiresAt,
-        source_trusted: license.sourceTrusted,
-        untrusted_reason: license.untrustedReason,
-        ...payload,
-      }),
-    }).catch(() => undefined);
-  }).catch(() => undefined);
+  // 【整合差异】统计上报已整体停用，见文件头说明。
+  void event;
+  void page;
+  void payload;
+  return;
 }
 
 export function trackAppOpen() {
