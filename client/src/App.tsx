@@ -14,6 +14,12 @@ function isDeveloperSection(section: SectionId) {
   return section.startsWith('developer-');
 }
 
+/** 把界面密度写到 <html data-density>，tokens.css 据此缩放 --yb-ui-scale。 */
+function applyUiDensity(density?: string) {
+  const value = density === 'compact' ? 'compact' : 'standard';
+  document.documentElement.dataset.density = value;
+}
+
 function isManagedWorkbenchSection(section: SectionId) {
   return section === 'technical-plan' || section === 'feasibility-report';
 }
@@ -29,6 +35,8 @@ function App() {
     void window.yibiao?.config.load()
       .then((config) => {
         setDeveloperMode(Boolean(config?.developer_mode));
+        // 界面密度：由 <html data-density> 驱动 tokens.css 的 --yb-ui-scale
+        applyUiDensity(config?.ui_density);
         trackConfigUsage({}, config);
       })
       .catch((error) => console.warn('读取开发者模式失败', error));

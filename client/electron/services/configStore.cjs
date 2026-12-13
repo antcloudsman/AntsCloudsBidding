@@ -237,6 +237,8 @@ const defaultConfig = {
   storage_cleanup_version: 0,
   analytics_client_id: '',
   analytics_created_at: '',
+  // 界面密度：standard 默认 / compact 紧凑（字号、间距、控件高度同步收紧）
+  ui_density: 'standard',
 };
 
 function createAnalyticsCreatedAt() {
@@ -565,6 +567,7 @@ function normalizeConfig(config) {
       : defaultConfig.storage_cleanup_version,
     analytics_client_id: source.analytics_client_id || defaultConfig.analytics_client_id,
     analytics_created_at: source.analytics_created_at || defaultConfig.analytics_created_at,
+    ui_density: source.ui_density === 'compact' ? 'compact' : 'standard',
   };
 }
 

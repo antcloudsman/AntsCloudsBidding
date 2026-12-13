@@ -8,7 +8,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 0 4px 0 0;
+  padding: 0 var(--yb-space-4px) 0 0;
   color: #243048;
   line-height: 1.72;
 }
@@ -31,17 +31,17 @@
 }
 
 .changelog-content h1 {
-  font-size: 20px;
+  font-size: var(--yb-font-3xl);
 }
 
 .changelog-content h2 {
-  padding-bottom: 8px;
-  font-size: 18px;
+  padding-bottom: var(--yb-space-8px);
+  font-size: var(--yb-font-2xl);
   border-bottom: 1px solid var(--yb-border-soft);
 }
 
 .changelog-content h3 {
-  font-size: 16px;
+  font-size: var(--yb-font-xl);
 }
 
 .changelog-content p,
@@ -50,7 +50,7 @@
 .changelog-content blockquote,
 .changelog-content table,
 .changelog-content pre {
-  margin: 0 0 14px;
+  margin: 0 0 var(--yb-space-14px);
 }
 
 .changelog-content ul,
@@ -59,7 +59,7 @@
 }
 
 .changelog-content blockquote {
-  padding: 10px 14px;
+  padding: var(--yb-space-10px) var(--yb-space-14px);
   color: var(--yb-text-soft);
   background: rgba(14,89,100,0.06);
   border-left: 4px solid var(--yb-primary);
@@ -70,12 +70,12 @@
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 12px 0;
+  margin: var(--yb-space-12px) 0;
   border-radius: var(--yb-radius-md);
 }
 
 .changelog-content code {
-  padding: 2px 6px;
+  padding: 2px var(--yb-space-6px);
   color: var(--yb-primary-deep);
   background: rgba(14,89,100,0.08);
   border-radius: var(--yb-radius-sm);
@@ -83,7 +83,7 @@
 
 .changelog-content pre {
   overflow: auto;
-  padding: 14px;
+  padding: var(--yb-space-14px);
   background: #101828;
   border-radius: var(--yb-radius-md);
 }

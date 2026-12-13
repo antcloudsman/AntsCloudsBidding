@@ -10,10 +10,10 @@
 .settings-page-scroll {
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: var(--yb-space-12px);
   width: 100%;
   overflow: visible;
-  padding-bottom: 24px;
+  padding-bottom: var(--yb-space-24px);
 }
 
 .settings-page-section {
@@ -29,8 +29,8 @@
   width: max-content;
   max-width: 100%;
   justify-self: center;
-  gap: 8px;
-  padding: 10px;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-10px);
   overflow-x: auto;
   background: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(230,234,234,0.8);
@@ -40,7 +40,7 @@
 
 .settings-tab {
   min-width: 92px;
-  padding: 14px 18px;
+  padding: var(--yb-space-14px) var(--yb-space-18px);
   color: var(--yb-text);
   font-weight: 800;
   background: transparent;
@@ -70,10 +70,10 @@
 .settings-group-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 24px 6px;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-10px) var(--yb-space-24px) var(--yb-space-6px);
   color: var(--yb-text-muted);
-  font-size: 11px;
+  font-size: var(--yb-font-xs);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -89,8 +89,8 @@
 
 .settings-group-action {
   min-height: 30px;
-  padding: 0 12px;
-  font-size: 12px;
+  padding: 0 var(--yb-space-12px);
+  font-size: var(--yb-font-sm);
   letter-spacing: normal;
   text-transform: none;
 }
@@ -112,8 +112,8 @@ fieldset.settings-list {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(320px, 420px);
   align-items: center;
-  gap: 20px;
-  padding: 14px 24px;
+  gap: var(--yb-space-20px);
+  padding: var(--yb-space-14px) var(--yb-space-24px);
 }
 
 .settings-row + .settings-row {
@@ -122,18 +122,18 @@ fieldset.settings-list {
 
 .settings-row-copy {
   display: grid;
-  gap: 4px;
+  gap: var(--yb-space-4px);
 }
 
 .settings-row-copy strong {
   color: var(--yb-text);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   font-weight: 700;
 }
 
 .settings-row-copy span {
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.55;
 }
 
@@ -159,13 +159,13 @@ fieldset.settings-list {
 }
 
 .settings-row select {
-  padding-right: 42px;
+  padding-right: var(--yb-space-42px);
 }
 
 .settings-row textarea {
   min-height: 132px;
   font-family: Consolas, 'Courier New', monospace;
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.5;
   resize: vertical;
 }
@@ -174,7 +174,7 @@ fieldset.settings-list {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 52px;
   align-items: center;
-  gap: 16px;
+  gap: var(--yb-space-16px);
 }
 
 .settings-row .settings-temperature-slider {
@@ -201,7 +201,7 @@ fieldset.settings-list {
 
 .settings-temperature-control output {
   color: var(--yb-primary);
-  font-size: 16px;
+  font-size: var(--yb-font-xl);
   font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -215,7 +215,7 @@ fieldset.settings-list {
 .export-bullet-library {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 44px));
-  gap: 8px;
+  gap: var(--yb-space-8px);
   justify-content: end;
 }
 
@@ -233,7 +233,7 @@ fieldset.settings-list {
 }
 
 .export-bullet-option span {
-  font-size: 22px;
+  font-size: var(--yb-font-title);
   line-height: 1;
 }
 
@@ -289,7 +289,7 @@ fieldset.settings-list {
 
 .input-with-action-button {
   min-height: 34px;
-  padding: 0 14px;
+  padding: 0 var(--yb-space-14px);
   color: var(--yb-primary);
   font-weight: 800;
   white-space: nowrap;
@@ -350,7 +350,7 @@ fieldset.settings-list {
 .settings-control-with-action {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 10px;
+  gap: var(--yb-space-10px);
 }
 
 .settings-control-with-action.is-single-action {
@@ -377,7 +377,7 @@ fieldset.settings-list {
 
 .official-api-account {
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   line-height: 1.65;
   word-break: break-all;
   user-select: text;
@@ -386,7 +386,7 @@ fieldset.settings-list {
 .official-api-account-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 .official-api-account-row .official-api-account {
@@ -400,23 +400,23 @@ fieldset.settings-list {
 
 .official-account-form {
   display: grid;
-  gap: 10px;
+  gap: var(--yb-space-10px);
   min-height: 0;
   overflow-y: auto;
 }
 
 .official-account-form label {
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
 }
 
 .official-account-form input {
   width: 100%;
   min-height: 38px;
-  padding: 8px 12px;
+  padding: var(--yb-space-8px) var(--yb-space-12px);
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   background: var(--yb-bg);
   border: 1px solid var(--yb-border);
   border-radius: var(--yb-radius-md);
@@ -440,12 +440,12 @@ fieldset.settings-list {
 
 .official-model-setup-dialog {
   width: min(488px, calc(100vw - 32px));
-  padding: clamp(20px, 5vw, 32px);
+  padding: clamp(var(--yb-space-20px), 5vw, var(--yb-space-32px));
 }
 
 .official-model-setup-choices {
   display: grid;
-  gap: 10px;
+  gap: var(--yb-space-10px);
   min-height: 0;
   overflow: auto;
 }
@@ -455,14 +455,14 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yb-space-12px);
   text-align: left;
   cursor: pointer;
 }
 
 .official-model-setup-official {
   min-height: 126px;
-  padding: clamp(14px, 4vw, 22px);
+  padding: clamp(var(--yb-space-14px), 4vw, var(--yb-space-22px));
   color: var(--yb-surface);
   background: linear-gradient(120deg, var(--yb-primary-deep), var(--yb-violet));
   border: 0;
@@ -477,9 +477,9 @@ fieldset.settings-list {
 
 .official-model-setup-official small {
   display: block;
-  margin-top: 6px;
+  margin-top: var(--yb-space-6px);
   color: color-mix(in srgb, var(--yb-surface) 90%, transparent);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .official-model-setup-arrow {
@@ -496,12 +496,12 @@ fieldset.settings-list {
 }
 
 .official-model-setup-custom {
-  padding: 13px 16px;
+  padding: var(--yb-space-13px) var(--yb-space-16px);
   color: var(--yb-text);
   background: var(--yb-bg);
   border: 1px solid var(--yb-border);
   border-radius: var(--yb-radius-md);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   font-weight: 600;
 }
 
@@ -533,8 +533,8 @@ fieldset.settings-list {
 /* 支付完成独立庆祝面板：一次性光环进场，不影响后台订单确认。 */
 .official-recharge-dialog.is-success {
   width: min(480px, calc(100vw - 32px));
-  gap: 24px;
-  padding: 28px;
+  gap: var(--yb-space-24px);
+  padding: var(--yb-space-28px);
   background: radial-gradient(ellipse at 50% 36%, #ffedc6 0%, #fff8eb 38%, #fff 76%);
   border-color: #f2dec0;
 }
@@ -563,7 +563,7 @@ fieldset.settings-list {
 
 .official-recharge-success {
   display: grid;
-  gap: 24px;
+  gap: var(--yb-space-24px);
   text-align: center;
 }
 
@@ -616,7 +616,7 @@ fieldset.settings-list {
 
 .official-recharge-success-credit {
   color: #946e42;
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   animation: official-recharge-celebrate 450ms 200ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
@@ -625,8 +625,8 @@ fieldset.settings-list {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: center;
-  gap: 8px;
-  margin: 8px 0 0;
+  gap: var(--yb-space-8px);
+  margin: var(--yb-space-8px) 0 0;
   color: #9c5014;
 }
 
@@ -643,10 +643,10 @@ fieldset.settings-list {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px 16px;
-  padding: 16px 0 0;
+  gap: var(--yb-space-8px) var(--yb-space-16px);
+  padding: var(--yb-space-16px) 0 0;
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   border-top: 1px dashed #e6d4b9;
   overflow-wrap: anywhere;
 }
@@ -671,17 +671,17 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--yb-space-8px);
   min-height: 180px;
   color: var(--yb-text-soft);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
 }
 
 .official-recharge-products {
   display: grid;
   min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-  gap: 8px;
+  gap: var(--yb-space-8px);
   margin: 0;
   padding: 0;
   border: 0;
@@ -691,14 +691,14 @@ fieldset.settings-list {
 .official-recharge-product {
   min-width: 0;
   min-height: 128px;
-  padding: 16px 8px;
+  padding: var(--yb-space-16px) var(--yb-space-8px);
   overflow-wrap: anywhere;
 }
 
 .official-recharge-name {
-  margin: 0 0 4px;
+  margin: 0 0 var(--yb-space-4px);
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.4;
   font-weight: 600;
 }
@@ -710,14 +710,14 @@ fieldset.settings-list {
 }
 
 .official-recharge-price strong {
-  font-size: 24px;
+  font-size: var(--yb-font-title-lg);
   line-height: 1.2;
 }
 
 .official-recharge-points {
   margin: 0;
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -729,16 +729,16 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: var(--yb-space-12px);
+  padding: var(--yb-space-10px) var(--yb-space-14px);
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .official-orders-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yb-space-8px);
   min-width: 0;
 }
 
@@ -746,9 +746,9 @@ fieldset.settings-list {
   min-width: 0;
   max-width: 280px;
   min-height: 32px;
-  padding: 4px 32px 4px 10px;
+  padding: var(--yb-space-4px) var(--yb-space-32px) var(--yb-space-4px) var(--yb-space-10px);
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   background-color: var(--yb-bg);
   border: 1px solid var(--yb-border);
   border-radius: var(--yb-radius-md);
@@ -766,14 +766,14 @@ fieldset.settings-list {
 }
 
 .official-orders-table .inline-action {
-  padding: 0 10px;
+  padding: 0 var(--yb-space-10px);
   white-space: nowrap;
 }
 
 .official-orders-table td {
-  padding: 12px 14px;
+  padding: var(--yb-space-12px) var(--yb-space-14px);
   border-bottom: 1px solid var(--yb-border-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -817,11 +817,11 @@ fieldset.settings-list {
 .official-order-detail {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 14px 20px;
+  gap: var(--yb-space-14px) var(--yb-space-20px);
   min-height: 0;
   margin: 0;
   overflow-y: auto;
-  font-size: 14px;
+  font-size: var(--yb-font-base);
 }
 
 .official-order-detail dt {
@@ -838,7 +838,7 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 .official-api-balance-row {
@@ -848,7 +848,7 @@ fieldset.settings-list {
 .official-api-balance {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--yb-space-4px);
   max-width: 100%;
   color: var(--yb-primary-deep);
   user-select: text;
@@ -856,7 +856,7 @@ fieldset.settings-list {
 
 .official-api-balance-value {
   min-width: 0;
-  font-size: 24px;
+  font-size: var(--yb-font-title-lg);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -866,14 +866,14 @@ fieldset.settings-list {
 .official-api-balance small {
   flex: 0 0 auto;
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 500;
   line-height: 1;
 }
 
 .official-api-details {
   min-width: 0;
-  margin: 12px 24px 24px;
+  margin: var(--yb-space-12px) var(--yb-space-24px) var(--yb-space-24px);
   overflow: hidden;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -890,9 +890,9 @@ fieldset.settings-list {
   flex: 0 0 auto;
   min-width: 80px;
   min-height: 44px;
-  padding: 10px 20px;
+  padding: var(--yb-space-10px) var(--yb-space-20px);
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
   background: transparent;
   border: 0;
@@ -927,9 +927,9 @@ fieldset.settings-list {
 
 .official-api-empty {
   margin: 0;
-  padding: 24px;
+  padding: var(--yb-space-24px);
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   text-align: center;
 }
 
@@ -948,9 +948,9 @@ fieldset.settings-list {
 
 .official-api-table th {
   height: 44px;
-  padding: 10px 14px;
+  padding: var(--yb-space-10px) var(--yb-space-14px);
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 700;
   text-align: left;
   border-bottom: 1px solid var(--yb-border-soft);
@@ -965,7 +965,7 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--yb-space-10px);
   min-height: 192px;
   color: var(--yb-text-soft);
 }
@@ -973,12 +973,12 @@ fieldset.settings-list {
 @container (max-width: 540px) {
   .settings-official-api .settings-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 14px 16px;
+    gap: var(--yb-space-10px);
+    padding: var(--yb-space-14px) var(--yb-space-16px);
   }
 
   .official-api-details {
-    margin: 12px 16px 20px;
+    margin: var(--yb-space-12px) var(--yb-space-16px) var(--yb-space-20px);
   }
 }
 
@@ -987,10 +987,10 @@ fieldset.settings-list {
   min-height: var(--yb-control-height-lg);
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 14px;
+  gap: var(--yb-space-6px);
+  padding: 0 var(--yb-space-14px);
   color: var(--yb-primary);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 800;
   background: rgba(14,89,100,0.1);
   border: 1px solid rgba(14,89,100,0.16);
@@ -1006,9 +1006,9 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin: 16px 24px 12px;
-  padding: 12px 16px;
+  gap: var(--yb-space-14px);
+  margin: var(--yb-space-16px) var(--yb-space-24px) var(--yb-space-12px);
+  padding: var(--yb-space-12px) var(--yb-space-16px);
   background: #ffffff;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1018,12 +1018,12 @@ fieldset.settings-list {
 .image-model-status div {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: var(--yb-space-6px);
 }
 
 .image-model-status strong {
   color: var(--yb-text);
-  font-size: 16px;
+  font-size: var(--yb-font-xl);
 }
 
 .image-model-status span,
@@ -1034,7 +1034,7 @@ fieldset.settings-list {
 
 .image-model-status em {
   flex: 0 0 auto;
-  padding: 8px 12px;
+  padding: var(--yb-space-8px) var(--yb-space-12px);
   font-style: normal;
   font-weight: 900;
   border-radius: var(--yb-radius-pill);
@@ -1059,9 +1059,9 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin: 0 24px 12px;
-  padding: 12px 16px;
+  gap: var(--yb-space-14px);
+  margin: 0 var(--yb-space-24px) var(--yb-space-12px);
+  padding: var(--yb-space-12px) var(--yb-space-16px);
   background: #ffffff;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1071,12 +1071,12 @@ fieldset.settings-list {
 .agent-self-check-status div {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: var(--yb-space-6px);
 }
 
 .agent-self-check-status strong {
   color: var(--yb-text);
-  font-size: 16px;
+  font-size: var(--yb-font-xl);
 }
 
 .agent-self-check-status span {
@@ -1086,7 +1086,7 @@ fieldset.settings-list {
 
 .agent-self-check-status em {
   flex: 0 0 auto;
-  padding: 8px 12px;
+  padding: var(--yb-space-8px) var(--yb-space-12px);
   font-style: normal;
   font-weight: 900;
   border-radius: var(--yb-radius-pill);
@@ -1119,9 +1119,9 @@ fieldset.settings-list {
 
 .agent-self-check-result {
   display: grid;
-  gap: 14px;
-  margin: 12px 24px 20px;
-  padding: 16px;
+  gap: var(--yb-space-14px);
+  margin: var(--yb-space-12px) var(--yb-space-24px) var(--yb-space-20px);
+  padding: var(--yb-space-16px);
   background: #ffffff;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1144,18 +1144,18 @@ fieldset.settings-list {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--yb-space-16px);
 }
 
 .agent-self-check-result-head div {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: var(--yb-space-6px);
 }
 
 .agent-self-check-result-head strong {
   color: var(--yb-text);
-  font-size: 18px;
+  font-size: var(--yb-font-2xl);
 }
 
 .agent-self-check-result-head span,
@@ -1169,20 +1169,20 @@ fieldset.settings-list {
   flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 .agent-self-check-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--yb-space-10px);
 }
 
 .agent-self-check-step {
   display: grid;
-  gap: 6px;
+  gap: var(--yb-space-6px);
   min-width: 0;
-  padding: 12px;
+  padding: var(--yb-space-12px);
   background: rgba(249,250,250,0.84);
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1191,13 +1191,13 @@ fieldset.settings-list {
 
 .agent-self-check-step strong {
   color: var(--yb-text);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
 }
 
 .agent-self-check-step span {
   overflow: hidden;
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1225,8 +1225,8 @@ fieldset.settings-list {
 
 .agent-diagnostic-section {
   display: grid;
-  gap: 12px;
-  padding: 14px;
+  gap: var(--yb-space-12px);
+  padding: var(--yb-space-14px);
   background: rgba(249,250,250,0.84);
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1256,29 +1256,29 @@ fieldset.settings-list {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 .agent-diagnostic-section-head > div {
   display: grid;
-  gap: 4px;
+  gap: var(--yb-space-4px);
 }
 
 .agent-diagnostic-section-head strong {
   color: var(--yb-text);
-  font-size: 15px;
+  font-size: var(--yb-font-lg);
 }
 
 .agent-diagnostic-section-head span {
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.45;
 }
 
 .agent-diagnostic-section-head em {
   flex: 0 0 auto;
-  padding: 3px 8px;
-  font-size: 11px;
+  padding: var(--yb-space-3px) var(--yb-space-8px);
+  font-size: var(--yb-font-xs);
   font-style: normal;
   font-weight: 900;
   border-radius: var(--yb-radius-pill);
@@ -1312,14 +1312,14 @@ fieldset.settings-list {
 .agent-diagnostic-detail-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .agent-diagnostic-detail-grid > div {
   display: grid;
   min-width: 0;
-  gap: 4px;
-  padding: 10px;
+  gap: var(--yb-space-4px);
+  padding: var(--yb-space-10px);
   background: #ffffff;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-md);
@@ -1327,13 +1327,13 @@ fieldset.settings-list {
 
 .agent-diagnostic-detail-grid span {
   color: var(--yb-text-soft);
-  font-size: 11px;
+  font-size: var(--yb-font-xs);
 }
 
 .agent-diagnostic-detail-grid strong {
   overflow: hidden;
   color: var(--yb-text);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1342,14 +1342,14 @@ fieldset.settings-list {
 .agent-tool-check-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--yb-space-10px);
 }
 
 .agent-tool-check-item {
   display: grid;
-  gap: 6px;
+  gap: var(--yb-space-6px);
   min-width: 0;
-  padding: 12px;
+  padding: var(--yb-space-12px);
   background: rgba(249,250,250,0.84);
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1359,7 +1359,7 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--yb-space-8px);
   min-width: 0;
 }
 
@@ -1367,15 +1367,15 @@ fieldset.settings-list {
   min-width: 0;
   overflow: hidden;
   color: var(--yb-text);
-  font-size: 14px;
+  font-size: var(--yb-font-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .agent-tool-check-item em {
   flex: 0 0 auto;
-  padding: 3px 7px;
-  font-size: 11px;
+  padding: var(--yb-space-3px) var(--yb-space-7px);
+  font-size: var(--yb-font-xs);
   font-style: normal;
   font-weight: 900;
   border-radius: var(--yb-radius-pill);
@@ -1385,7 +1385,7 @@ fieldset.settings-list {
 .agent-tool-check-item small {
   overflow: hidden;
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1427,10 +1427,10 @@ fieldset.settings-list {
 .agent-self-check-result pre {
   max-height: 360px;
   margin: 0;
-  padding: 16px;
+  padding: var(--yb-space-16px);
   overflow: auto;
   color: #243047;
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1443,9 +1443,9 @@ fieldset.settings-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(160px, 260px);
   align-items: center;
-  gap: 14px;
-  margin: 0 24px 20px;
-  padding: 14px;
+  gap: var(--yb-space-14px);
+  margin: 0 var(--yb-space-24px) var(--yb-space-20px);
+  padding: var(--yb-space-14px);
   background: rgba(249,250,250,0.86);
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1453,7 +1453,7 @@ fieldset.settings-list {
 
 .image-test-preview div {
   display: grid;
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .image-test-preview strong {
@@ -1484,14 +1484,14 @@ fieldset.settings-list {
 
 .parser-help-dialog {
   display: grid;
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 .parser-help-note {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--yb-space-10px) var(--yb-space-12px);
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   line-height: 1.55;
   background: rgba(14,89,100,0.06);
   border: 1px solid rgba(14,89,100,0.12);
@@ -1514,10 +1514,10 @@ fieldset.settings-list {
 
 .parser-help-table th,
 .parser-help-table td {
-  padding: 8px 10px;
+  padding: var(--yb-space-8px) var(--yb-space-10px);
   vertical-align: top;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.45;
   border-bottom: 1px solid var(--yb-border-soft);
   border-right: 1px solid var(--yb-border-soft);
@@ -1545,17 +1545,17 @@ fieldset.settings-list {
 
 .parser-help-table thead th strong {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: var(--yb-space-4px);
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   letter-spacing: -0.01em;
 }
 
 .parser-help-table thead th span {
   display: inline-block;
-  padding: 2px 7px;
+  padding: 2px var(--yb-space-7px);
   color: var(--yb-primary);
-  font-size: 11px;
+  font-size: var(--yb-font-xs);
   font-weight: 800;
   background: rgba(14,89,100,0.1);
   border: 1px solid rgba(14,89,100,0.14);
@@ -1593,16 +1593,16 @@ fieldset.settings-list {
 .about-overview {
   display: grid;
   grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.4fr);
-  gap: 14px;
-  padding: 0 24px 24px;
+  gap: var(--yb-space-14px);
+  padding: 0 var(--yb-space-24px) var(--yb-space-24px);
 }
 
 .about-update-card,
 .about-info-card {
   display: grid;
-  gap: 12px;
+  gap: var(--yb-space-12px);
   min-width: 0;
-  padding: 18px;
+  padding: var(--yb-space-18px);
   color: var(--yb-text);
   text-decoration: none;
   background: var(--yb-bg);
@@ -1625,15 +1625,15 @@ fieldset.settings-list {
 
 .about-card-head {
   display: grid;
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .about-card-head span,
 .about-info-card > span {
   width: fit-content;
-  padding: 4px 10px;
+  padding: var(--yb-space-4px) var(--yb-space-10px);
   color: var(--yb-primary);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
   background: rgba(14,89,100,0.08);
   border: 1px solid rgba(14,89,100,0.12);
@@ -1651,7 +1651,7 @@ fieldset.settings-list {
 .about-info-card p {
   margin: 0;
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   line-height: 1.7;
 }
 
@@ -1667,8 +1667,8 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
+  gap: var(--yb-space-16px);
+  padding: var(--yb-space-12px) 0;
   border-bottom: 1px solid var(--yb-border-soft);
 }
 
@@ -1679,13 +1679,13 @@ fieldset.settings-list {
 .about-links-label {
   flex-shrink: 0;
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .about-links-value {
   min-width: 0;
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 600;
   text-align: right;
 }
@@ -1709,10 +1709,10 @@ fieldset.settings-list {
 
 .about-links-activate {
   width: fit-content;
-  margin-top: 4px;
-  padding: 8px 18px;
+  margin-top: var(--yb-space-4px);
+  padding: var(--yb-space-8px) var(--yb-space-18px);
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
   background: var(--yb-bg);
   border: 1px solid var(--yb-border-soft);
@@ -1728,10 +1728,10 @@ fieldset.settings-list {
 
 .about-update-card .update-button {
   width: fit-content;
-  margin-top: 4px;
-  padding: 8px 18px;
+  margin-top: var(--yb-space-4px);
+  padding: var(--yb-space-8px) var(--yb-space-18px);
   color: #ffffff;
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
   background: var(--yb-primary);
   border: none;
@@ -1755,8 +1755,8 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 18px;
-  margin-top: 4px;
+  gap: var(--yb-space-18px);
+  margin-top: var(--yb-space-4px);
 }
 
 .about-update-actions .update-button {
@@ -1766,10 +1766,10 @@ fieldset.settings-list {
 .about-changelog-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--yb-space-6px);
   padding: 0;
   color: var(--yb-primary);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 600;
   background: none;
   border: 0;
@@ -1790,9 +1790,9 @@ fieldset.settings-list {
 
 .privacy-statement {
   display: grid;
-  gap: 14px;
-  margin: 0 24px 24px;
-  padding: 18px;
+  gap: var(--yb-space-14px);
+  margin: 0 var(--yb-space-24px) var(--yb-space-24px);
+  padding: var(--yb-space-18px);
   color: var(--yb-text-soft);
   background:
     radial-gradient(circle at top left, rgba(14,89,100,0.14), transparent 36%),
@@ -1804,14 +1804,14 @@ fieldset.settings-list {
 
 .privacy-statement-head {
   display: grid;
-  gap: 8px;
+  gap: var(--yb-space-8px);
 }
 
 .privacy-statement-head span {
   width: fit-content;
-  padding: 4px 10px;
+  padding: var(--yb-space-4px) var(--yb-space-10px);
   color: var(--yb-primary);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1822,7 +1822,7 @@ fieldset.settings-list {
 
 .privacy-statement-head strong {
   color: var(--yb-text);
-  font-size: 18px;
+  font-size: var(--yb-font-2xl);
 }
 
 .privacy-statement-head p,
@@ -1834,14 +1834,14 @@ fieldset.settings-list {
 .privacy-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--yb-space-14px);
 }
 
 .privacy-item {
   display: grid;
   align-content: start;
-  gap: 10px;
-  padding: 16px;
+  gap: var(--yb-space-10px);
+  padding: var(--yb-space-16px);
   background: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(14,89,100,0.12);
   border-radius: var(--yb-radius-lg);
@@ -1849,9 +1849,9 @@ fieldset.settings-list {
 
 .privacy-item > span {
   width: fit-content;
-  padding: 4px 9px;
+  padding: var(--yb-space-4px) var(--yb-space-9px);
   color: #ffffff;
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   font-weight: 800;
   background: var(--yb-primary);
   border-radius: var(--yb-radius-pill);
@@ -1859,7 +1859,7 @@ fieldset.settings-list {
 
 .privacy-item strong {
   color: var(--yb-text);
-  font-size: 15px;
+  font-size: var(--yb-font-lg);
 }
 
 /* 存储空间弹窗：三组占用依次排列，组内明细在弹窗内滚动。 */
@@ -1869,7 +1869,7 @@ fieldset.settings-list {
 
 .storage-space-body {
   display: grid;
-  gap: 12px;
+  gap: var(--yb-space-12px);
   min-height: 0;
   overflow-y: auto;
 }
@@ -1878,16 +1878,16 @@ fieldset.settings-list {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--yb-space-8px);
   min-height: 160px;
   color: var(--yb-text-soft);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .storage-space-group {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--yb-space-10px);
+  padding: var(--yb-space-14px) var(--yb-space-16px);
   background: #fbfcff;
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
@@ -1897,7 +1897,7 @@ fieldset.settings-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: var(--yb-space-12px);
 }
 
 /* 整个标题行（箭头、说明、大小）都可点击展开，删除按钮在行外，点击不影响折叠状态。 */
@@ -1905,7 +1905,7 @@ fieldset.settings-list {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--yb-space-10px);
   min-width: 0;
   padding: 0;
   color: inherit;
@@ -1942,26 +1942,26 @@ fieldset.settings-list {
 
 .storage-space-group-copy strong {
   color: var(--yb-text);
-  font-size: 15px;
+  font-size: var(--yb-font-lg);
 }
 
 .storage-space-group-copy span,
 .storage-space-item-copy small {
   color: var(--yb-text-soft);
-  font-size: 12px;
+  font-size: var(--yb-font-sm);
   line-height: 1.6;
 }
 
 .storage-space-size {
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .storage-space-group-head .storage-space-size {
-  font-size: 15px;
+  font-size: var(--yb-font-lg);
 }
 
 .storage-space-group-head .danger-action {
@@ -1980,8 +1980,8 @@ fieldset.settings-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 8px 0;
+  gap: var(--yb-space-12px);
+  padding: var(--yb-space-8px) 0;
   border-top: 1px solid var(--yb-border-soft);
 }
 
@@ -1993,7 +1993,7 @@ fieldset.settings-list {
 
 .storage-space-item-copy span {
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-md);
 }
 
 .storage-space-items .storage-space-size {

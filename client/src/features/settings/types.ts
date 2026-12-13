@@ -1,4 +1,4 @@
-import type { ClientConfig, ComponentsConfig, ImageModelConfig, ImageModelProfiles, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateChannel } from '../../shared/types';
+import type { ClientConfig, ComponentsConfig, ImageModelConfig, ImageModelProfiles, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateChannel, UiDensity } from '../../shared/types';
 
 export type SettingsTab = 'general' | 'text-model' | 'image-model' | 'components' | 'agent' | 'about';
 
@@ -28,6 +28,8 @@ export interface SettingsPageState {
     coding_image_concurrency_limit: number | '';
   };
   general: {
+    /** 界面密度（字号档位）：standard 默认 / compact 紧凑。 */
+    ui_density: UiDensity;
     developer_mode: boolean;
     developer_token_stats_auto_open: boolean;
     developer_agent_monitor_auto_open: boolean;

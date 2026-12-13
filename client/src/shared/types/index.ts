@@ -60,6 +60,7 @@ export type {
   TextModelConfig,
   TextModelProvider,
   TextModelProfiles,
+  UiDensity,
   UpdateChannel,
 } from './config';
 export type { AppMenuItem, SectionId } from './navigation';
