@@ -71,7 +71,7 @@
 
 .blind-check-preset-picker:focus-within {
   border-color: var(--yb-primary);
-  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.12);
+  box-shadow: 0 0 0 3px rgba(14,89,100,0.12);
 }
 
 .blind-check-preset-picker-label {
@@ -129,7 +129,7 @@
 
 .blind-check-preset-picker-tools button:hover:not(:disabled) {
   color: var(--yb-primary);
-  background: rgba(33, 116, 253, 0.08);
+  background: rgba(14,89,100,0.08);
 }
 
 .blind-check-preset-picker-tools button.is-danger:hover:not(:disabled) {
@@ -162,7 +162,7 @@
   overflow: auto;
   padding: 24px;
   background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(228, 233, 240, 0.88);
+  border: 1px solid rgba(230,234,234,0.88);
   border-radius: var(--yb-radius-xl);
   box-shadow: var(--yb-shadow);
   scrollbar-gutter: stable;
@@ -224,7 +224,7 @@
 
 .blind-check-preset-editor .content-generation-config-row .font-picker-input:disabled {
   color: var(--yb-text-muted);
-  background: rgba(248, 250, 253, 0.9);
+  background: rgba(249,250,250,0.9);
 }
 
 .blind-check-number-control {
@@ -244,7 +244,7 @@
 .blind-check-number-control input:disabled,
 .blind-check-words-field textarea:disabled {
   color: var(--yb-text-muted);
-  background: rgba(248, 250, 253, 0.9);
+  background: rgba(249,250,250,0.9);
 }
 
 .blind-check-number-control em {
@@ -264,7 +264,7 @@
   display: grid;
   gap: 10px;
   padding: 16px;
-  background: rgba(248, 250, 253, 0.82);
+  background: rgba(249,250,250,0.82);
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
 }
@@ -313,8 +313,8 @@
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: rgba(33, 116, 253, 0.06);
-  border: 1px solid rgba(33, 116, 253, 0.14);
+  background: rgba(14,89,100,0.06);
+  border: 1px solid rgba(14,89,100,0.14);
   border-radius: var(--yb-radius-pill);
 }
 
@@ -408,8 +408,8 @@
   color: var(--yb-primary-deep);
   font-size: 13px;
   line-height: 1.6;
-  background: rgba(33, 116, 253, 0.06);
-  border: 1px solid rgba(33, 116, 253, 0.14);
+  background: rgba(14,89,100,0.06);
+  border: 1px solid rgba(14,89,100,0.14);
   border-radius: var(--yb-radius-lg);
 }
 
@@ -491,12 +491,12 @@
 }
 
 .blind-check-group:hover {
-  border-color: rgba(33, 116, 253, 0.22);
+  border-color: rgba(14,89,100,0.22);
 }
 
 .blind-check-group.is-expanded {
-  border-color: rgba(33, 116, 253, 0.26);
-  box-shadow: 0 10px 24px rgba(33, 116, 253, 0.08);
+  border-color: rgba(14,89,100,0.26);
+  box-shadow: 0 10px 24px rgba(14,89,100,0.08);
 }
 
 .blind-check-group-row {
@@ -706,9 +706,9 @@
 }
 
 .blind-check-source-option:hover:not(:disabled) {
-  background: rgba(33, 116, 253, 0.04);
-  border-color: rgba(33, 116, 253, 0.5);
-  box-shadow: 0 6px 18px rgba(33, 116, 253, 0.1);
+  background: rgba(14,89,100,0.04);
+  border-color: rgba(14,89,100,0.5);
+  box-shadow: 0 6px 18px rgba(14,89,100,0.1);
 }
 
 .blind-check-source-option:disabled {
@@ -722,7 +722,7 @@
   height: 42px;
   place-items: center;
   color: var(--yb-primary);
-  background: rgba(33, 116, 253, 0.09);
+  background: rgba(14,89,100,0.09);
   border-radius: 12px;
 }
 
@@ -779,8 +779,8 @@
   padding: 16px 18px;
   font-size: 13px;
   line-height: 1.7;
-  background: rgba(33, 116, 253, 0.05);
-  border: 1px solid rgba(33, 116, 253, 0.18);
+  background: rgba(14,89,100,0.05);
+  border: 1px solid rgba(14,89,100,0.18);
   border-radius: var(--yb-radius-lg);
 }
 

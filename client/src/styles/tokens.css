@@ -1,13 +1,23 @@
 /* [1-25] root vars + universal box-sizing reset */
 :root {
-  --yb-primary: #2174fd;
-  --yb-primary-hover: #4098fc;
-  --yb-primary-deep: #155bd7;
-  --yb-violet: #5b54d3;
-  --yb-bg: #fafcff;
+  --yb-primary: #0e5964;
+  --yb-primary-hover: #1293a8;
+  --yb-primary-deep: #0a4149;
+  /* 品牌强调色（琥珀）：用于唯一强调点，例如文档折角、关键徽标 */
+  --yb-accent: #f5a623;
+  --yb-accent-hover: #ffb84d;
+  --yb-accent-deep: #b9740f;
+  --yb-accent-soft: #fdf3e4;
+  --yb-accent-border: #f2d8ab;
+  /* 历史命名保留为别名：原上游紫色在 24 处渐变里作为「次级色」使用。
+     换品牌后把它指向深青系次级色，这些渐变自动变成 深青→墨青 的单色品牌渐变；
+     琥珀仅用于显式强调点（--yb-accent*），不参与大面积渐变。 */
+  --yb-violet: #0a4149;
+  /* 中性色去蓝调：与深青主色搭配时，偏蓝的灰会让整体显脏 */
+  --yb-bg: #fafbfb;
   --yb-surface: #ffffff;
-  --yb-border: #e6e9f0;
-  --yb-border-soft: #eef2f9;
+  --yb-border: #e6eaea;
+  --yb-border-soft: #eef2f2;
   --yb-text: #1c2536;
   --yb-text-soft: #66707f;
   --yb-text-muted: #98a2b3;
@@ -35,23 +45,28 @@
 
   /* 分层阴影体系：由弱到强，元素层级越高、越需要强调，阴影越重 */
   --yb-shadow-xs: 0 2px 8px rgba(23, 32, 51, 0.04);
-  --yb-shadow-sm: 0 8px 20px rgba(33, 116, 253, 0.05);
-  --yb-shadow: 0 18px 40px rgba(33, 116, 253, 0.07);
-  --yb-shadow-lg: 0 30px 64px rgba(33, 116, 253, 0.11), 0 10px 26px rgba(23, 32, 51, 0.06);
-  --yb-shadow-hover: 0 22px 46px rgba(33, 116, 253, 0.16), 0 8px 18px rgba(23, 32, 51, 0.08);
+  --yb-shadow-sm: 0 8px 20px rgba(14,89,100,0.05);
+  --yb-shadow: 0 18px 40px rgba(14,89,100,0.07);
+  --yb-shadow-lg: 0 30px 64px rgba(14,89,100,0.11), 0 10px 26px rgba(23, 32, 51, 0.06);
+  --yb-shadow-hover: 0 22px 46px rgba(14,89,100,0.16), 0 8px 18px rgba(23, 32, 51, 0.08);
   --yb-shadow-modal: 0 28px 72px rgba(23, 32, 51, 0.16);
 
   /* 统一键盘焦点环 */
-  --yb-focus-ring: 0 0 0 3px rgba(33, 116, 253, 0.22);
+  --yb-focus-ring: 0 0 0 3px rgba(14,89,100,0.22);
 
-  /* 字号阶梯：正文以 14px 为基准，标题只允许在此阶梯内取值，避免各页各自造字号 */
-  --yb-font-2xs: 11px;
-  --yb-font-xs: 12px;
-  --yb-font-sm: 13px;
-  --yb-font-md: 14px;
-  --yb-font-lg: 16px;
-  --yb-font-xl: 18px;
+  /* 字号阶梯：按全仓真实用量分布设计（覆盖约 98% 的字号声明）。
+     新增字号只能取这里的值；确需新值时先加令牌，不要在页面里写裸数字。 */
+  --yb-font-2xs: 10px;
+  --yb-font-xs: 11px;
+  --yb-font-sm: 12px;
+  --yb-font-md: 13px;
+  --yb-font-base: 14px;
+  --yb-font-lg: 15px;
+  --yb-font-xl: 16px;
+  --yb-font-2xl: 18px;
+  --yb-font-3xl: 20px;
   --yb-font-title: 22px;
+  --yb-font-title-lg: 24px;
   --yb-font-display: 28px;
 
   /* 字重：只用这四档 */
@@ -65,14 +80,43 @@
   --yb-leading-snug: 1.45;
   --yb-leading-normal: 1.6;
 
-  /* 间距阶梯（4 的倍数）：padding / gap / margin 统一取自这里 */
-  --yb-space-1: 4px;
-  --yb-space-2: 8px;
-  --yb-space-3: 12px;
-  --yb-space-4: 16px;
-  --yb-space-5: 24px;
-  --yb-space-6: 32px;
-  --yb-space-7: 40px;
+  /* 间距阶梯：2px 步进到 16，其后 4px 步进；覆盖真实用量分布 */
+  --yb-space-2px: 2px;
+  --yb-space-3px: 3px;
+  --yb-space-4px: 4px;
+  --yb-space-5px: 5px;
+  --yb-space-6px: 6px;
+  --yb-space-7px: 7px;
+  --yb-space-8px: 8px;
+  --yb-space-9px: 9px;
+  --yb-space-10px: 10px;
+  --yb-space-11px: 11px;
+  --yb-space-12px: 12px;
+  --yb-space-13px: 13px;
+  --yb-space-14px: 14px;
+  --yb-space-15px: 15px;
+  --yb-space-16px: 16px;
+  --yb-space-18px: 18px;
+  --yb-space-20px: 20px;
+  --yb-space-22px: 22px;
+  --yb-space-24px: 24px;
+  --yb-space-26px: 26px;
+  --yb-space-28px: 28px;
+  --yb-space-30px: 30px;
+  --yb-space-32px: 32px;
+  --yb-space-34px: 34px;
+  --yb-space-36px: 36px;
+  --yb-space-40px: 40px;
+  --yb-space-42px: 42px;
+
+  /* 语义别名（布局节奏优先用这组；值与上面一致） */
+  --yb-space-1: var(--yb-space-4px);
+  --yb-space-2: var(--yb-space-8px);
+  --yb-space-3: var(--yb-space-12px);
+  --yb-space-4: var(--yb-space-16px);
+  --yb-space-5: var(--yb-space-24px);
+  --yb-space-6: var(--yb-space-32px);
+  --yb-space-7: var(--yb-space-40px);
 
   /* 控件高度：输入框与按钮保持同一档，避免同行错位 */
   --yb-control-height-sm: 30px;
@@ -146,13 +190,46 @@ button {
   cursor: pointer;
 }
 
+/* 表单控件统一基线：此前高度/圆角/边框全靠各 feature 自定，导致同屏控件
+ * 出现 36px 与 34.7px、圆角 12px 与 0 混排。这里给出全局默认，
+ * feature 层仍可按需覆盖（CSS 层叠天然支持）。 */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),
+select {
+  height: var(--yb-control-height);
+  padding: 0 var(--yb-space-12px);
+  color: var(--yb-text);
+  font-size: var(--yb-font-md);
+  background-color: var(--yb-surface);
+  border: 1px solid var(--yb-border);
+  border-radius: var(--yb-radius-sm);
+}
+
+textarea {
+  padding: var(--yb-space-8px) var(--yb-space-12px);
+  color: var(--yb-text);
+  font-size: var(--yb-font-md);
+  line-height: var(--yb-leading-normal);
+  background-color: var(--yb-surface);
+  border: 1px solid var(--yb-border);
+  border-radius: var(--yb-radius-sm);
+  resize: vertical;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: var(--yb-text-muted);
+  background-color: var(--yb-bg);
+  cursor: not-allowed;
+}
+
 /* 全局键盘焦点可见性：按钮/链接类控件用 outline 环，文本输入类控件用统一的蓝色焦点环。
  * 仅在 :focus-visible（键盘导航）时出现，鼠标点击不受影响；feature 层可用更高优先级覆盖。 */
 button:focus-visible,
 a:focus-visible,
 [role='button']:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid rgba(33, 116, 253, 0.55);
+  outline: 2px solid rgba(14,89,100,0.55);
   outline-offset: 2px;
 }
 

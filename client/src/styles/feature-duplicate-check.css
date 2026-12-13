@@ -14,7 +14,7 @@
 /* Step01 上传区已迁移到共享 shared-upload.css（shared/ui/UploadBoard.tsx） */
 .duplicate-guide-panel {
   background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(228, 233, 240, 0.88);
+  border: 1px solid rgba(230,234,234,0.88);
   border-radius: var(--yb-radius-xl);
   box-shadow: var(--yb-shadow);
 }
@@ -74,12 +74,12 @@
 
 .duplicate-document-tab.is-active {
   background: #eef4ff;
-  border-color: rgba(33, 116, 253, 0.38);
-  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.08);
+  border-color: rgba(14,89,100,0.38);
+  box-shadow: 0 0 0 3px rgba(14,89,100,0.08);
 }
 
 .duplicate-document-tab:hover:not(.is-active) {
-  border-color: rgba(33, 116, 253, 0.2);
+  border-color: rgba(14,89,100,0.2);
   box-shadow: var(--yb-shadow-sm);
 }
 
@@ -156,7 +156,7 @@
 .duplicate-guide-list li {
   position: relative;
   padding: 14px 16px 14px 42px;
-  background: rgba(248, 250, 253, 0.86);
+  background: rgba(249,250,250,0.86);
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-lg);
 }
@@ -181,7 +181,7 @@
   gap: 18px;
   padding: 24px;
   background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(228, 233, 240, 0.88);
+  border: 1px solid rgba(230,234,234,0.88);
   border-radius: var(--yb-radius-xl);
   box-shadow: var(--yb-shadow);
 }
@@ -209,7 +209,7 @@
   overflow: hidden;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   background: #ffffff;
-  border: 1px solid rgba(27, 50, 92, 0.14);
+  border: 1px solid rgba(20,40,45,0.14);
   border-radius: var(--yb-radius-xl);
 }
 
@@ -221,7 +221,7 @@
   text-align: left;
   background: transparent;
   border: 0;
-  border-right: 1px solid rgba(27, 50, 92, 0.12);
+  border-right: 1px solid rgba(20,40,45,0.12);
   cursor: pointer;
   transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease, box-shadow var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease, transform var(--yb-duration-fast) ease;
 }
@@ -231,11 +231,11 @@
 }
 
 .duplicate-analysis-tab.is-active {
-  background: linear-gradient(180deg, rgba(33, 116, 253, 0.1), rgba(255, 255, 255, 0.95));
+  background: linear-gradient(180deg, rgba(14,89,100,0.1), rgba(255, 255, 255, 0.95));
 }
 
 .duplicate-analysis-tab:hover:not(.is-active) {
-  background: rgba(33, 116, 253, 0.04);
+  background: rgba(14,89,100,0.04);
 }
 
 .duplicate-analysis-tab-main {
@@ -260,7 +260,7 @@
 
 .duplicate-analysis-tab.is-running em {
   color: var(--yb-primary);
-  background: rgba(33, 116, 253, 0.1);
+  background: rgba(14,89,100,0.1);
 }
 
 .duplicate-analysis-tab.is-success em {
@@ -285,7 +285,7 @@
   justify-content: center;
   overflow: auto;
   padding: 34px;
-  background: linear-gradient(180deg, rgba(248, 250, 253, 0.88), rgba(255, 255, 255, 0.98));
+  background: linear-gradient(180deg, rgba(249,250,250,0.88), rgba(255, 255, 255, 0.98));
   border: 1px solid var(--yb-border-soft);
   border-radius: var(--yb-radius-xl);
 }
@@ -502,8 +502,8 @@
 }
 
 .duplicate-outline-files button.is-active {
-  background: rgba(33, 116, 253, 0.1);
-  border-color: rgba(33, 116, 253, 0.24);
+  background: rgba(14,89,100,0.1);
+  border-color: rgba(14,89,100,0.24);
 }
 
 .duplicate-outline-files span {
@@ -732,7 +732,7 @@
 .duplicate-sentence-list article:hover {
   background: #ffffff;
   border-color: rgba(47, 99, 255, 0.26);
-  box-shadow: 0 10px 24px rgba(27, 50, 92, 0.08);
+  box-shadow: 0 10px 24px rgba(20,40,45,0.08);
 }
 
 .duplicate-sentence-list p {
@@ -768,9 +768,9 @@
   font-size: 12px;
   font-weight: 800;
   background: #ffffff;
-  border: 1px solid rgba(27, 50, 92, 0.14);
+  border: 1px solid rgba(20,40,45,0.14);
   border-radius: var(--yb-radius-sm);
-  box-shadow: 0 6px 14px rgba(27, 50, 92, 0.05);
+  box-shadow: 0 6px 14px rgba(20,40,45,0.05);
   transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease, box-shadow var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease, transform var(--yb-duration-fast) ease;
 }
 
@@ -849,7 +849,7 @@
   aspect-ratio: 4 / 3;
   place-items: center;
   background: #ffffff;
-  border: 1px solid rgba(27, 50, 92, 0.08);
+  border: 1px solid rgba(20,40,45,0.08);
   border-radius: var(--yb-radius-md);
 }
 
@@ -875,7 +875,7 @@
   gap: 6px;
   padding: 9px 10px;
   background: #ffffff;
-  border: 1px solid rgba(27, 50, 92, 0.08);
+  border: 1px solid rgba(20,40,45,0.08);
   border-radius: var(--yb-radius-md);
 }
 
