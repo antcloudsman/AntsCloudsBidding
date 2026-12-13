@@ -146,6 +146,10 @@ export interface TenderAttachmentListResult {
   importableCount?: number;
   /** 渲染层诊断（排查「有附件字样但抓不到」时用）。 */
   diagnostics?: Record<string, unknown>;
+  /** 附件需登录才能下载（页面出现 checkLogin / 登录文案 / 密码框）。 */
+  loginRequired?: boolean;
+  /** 需登录的页面证据，用于向用户说明原因。 */
+  loginEvidence?: Record<string, unknown> | null;
 }
 
 export interface TenderAttachmentDownloadResult {

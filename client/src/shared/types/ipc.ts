@@ -795,6 +795,8 @@ export interface YibiaoBridge {
     listAttachments: (payload: { projectId: string }) => Promise<TenderAttachmentListResult>;
     /** 下载选中附件并按既有导入链导入，成功后记版本并推进阶段。 */
     downloadAttachments: (payload: { projectId: string; attachments: TenderAttachment[]; note?: string }) => Promise<TenderAttachmentDownloadResult>;
+    /** 打开内嵌登录窗口（登录态与抓取共用同一 session）。关窗后 resolve。 */
+    openLoginWindow: (payload: { projectId: string; url?: string }) => Promise<{ success: boolean; closed: boolean; message: string }>;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;

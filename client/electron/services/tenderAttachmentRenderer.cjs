@@ -187,17 +187,43 @@ async function renderAndExtractAttachments({ pageUrl, timeoutMs = DEFAULT_TIMEOU
       cookieHeader = '';
     }
 
+    // 检测「需登录」：有些站点的下载入口是 onclick="checkLogin('id')"，
+    // 只有登录后才会真正发起下载。这不是解析失败，要如实告诉用户去登录。
+    const loginProbe = await win.webContents
+      .executeJavaScript(
+        `(() => {
+          const onclickHits = Array.from(document.querySelectorAll('[onclick]'))
+            .map((el) => el.getAttribute('onclick') || '')
+            .filter((s) => /checkLogin|needLogin|\\blogin\\s*\\(/i.test(s));
+          const text = document.body ? document.body.innerText : '';
+          const hasLoginText = /请(先)?登录|登录后(才|方)|登录才能|未登录/.test(text);
+          const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
+          return { onclickHits: onclickHits.slice(0, 3), hasLoginText, hasPasswordInput };
+        })()`,
+        true,
+      )
+      .catch(() => ({ onclickHits: [], hasLoginText: false, hasPasswordInput: false }));
+
+    const loginRequired = attachments.length === 0
+      && (Boolean(loginProbe?.hasLoginText)
+        || Boolean(loginProbe?.hasPasswordInput)
+        || (Array.isArray(loginProbe?.onclickHits) && loginProbe.onclickHits.length > 0));
+
     return {
       ok: true,
       attachments,
       diagnostics,
+      loginRequired,
+      loginEvidence: loginRequired ? loginProbe : null,
       cookieHeader,
       referer: url,
       message: attachments.length
         ? `渲染页面后解析到 ${attachments.length} 个附件`
-        : (diagnostics.hasAttachmentSection
-          ? '渲染页面后：页面有「附件」字样，但未找到可下载链接（可能需登录或为在线预览）'
-          : '渲染页面后：该公告没有附件小节'),
+        : (loginRequired
+          ? '该公告的附件需要登录后才能下载，请先登录再重试'
+          : (diagnostics.hasAttachmentSection
+            ? '渲染页面后：页面有「附件」字样，但未找到可下载链接'
+            : '渲染页面后：该公告没有附件小节')),
     };
   } catch (error) {
     return { ok: false, attachments: [], message: `渲染公告页失败：${error?.message || error}` };

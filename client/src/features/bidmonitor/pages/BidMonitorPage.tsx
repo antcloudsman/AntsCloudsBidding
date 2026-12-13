@@ -61,6 +61,8 @@ function BidMonitorPage() {
   const [attachSelected, setAttachSelected] = useState<Set<string>>(new Set());
   const [attachProjectId, setAttachProjectId] = useState('');
   const [attachMessage, setAttachMessage] = useState('');
+  const [loginRequired, setLoginRequired] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
   const [tenderVersions, setTenderVersions] = useState<Record<string, string>>({});
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -237,9 +239,53 @@ function BidMonitorPage() {
       }
       const list = result.attachments || [];
       setAttachments(list);
+      setLoginRequired(Boolean(result.loginRequired) && list.length === 0);
       // 默认只勾选可解析的附件
       setAttachSelected(new Set(list.filter((item) => item.kind === 'importable' || item.kind === 'unknown').map((item) => item.url)));
       setAttachMessage(list.length ? '' : (result.message || '该公告没有可用附件'));
+    } catch (error) {
+      setAttachMessage(error instanceof Error ? error.message : '读取附件失败');
+    } finally {
+      if (mountedRef.current) setAttachLoading(false);
+    }
+  };
+
+  /**
+   * 打开内嵌登录窗口；用户关窗后自动重试抓取附件。
+   * 登录态与隐藏渲染窗口共用同一 session，因此重试即可拿到附件。
+   */
+  const handleOpenLogin = async () => {
+    if (!projectBridge) return;
+    setLoginBusy(true);
+    try {
+      const result = await projectBridge.openLoginWindow({ projectId: attachProjectId });
+      if (!result?.success) {
+        showToast(result?.message || '打开登录窗口失败', 'error');
+        return;
+      }
+      if (result.closed) {
+        showToast('登录窗口已关闭，正在重试抓取附件…', 'info');
+        await handleOpenAttachmentsById(attachProjectId);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '打开登录窗口失败', 'error');
+    } finally {
+      if (mountedRef.current) setLoginBusy(false);
+    }
+  };
+
+  /** 按项目 id 重新抓取附件（登录后重试用）。 */
+  const handleOpenAttachmentsById = async (projectId: string) => {
+    if (!projectBridge) return;
+    setAttachLoading(true);
+    setAttachMessage('正在重新抓取…');
+    try {
+      const result = await projectBridge.listAttachments({ projectId });
+      const list = result.attachments || [];
+      setAttachments(list);
+      setLoginRequired(Boolean(result.loginRequired) && list.length === 0);
+      setAttachSelected(new Set(list.filter((item) => item.kind === 'importable' || item.kind === 'unknown').map((item) => item.url)));
+      setAttachMessage(result.success ? (list.length ? '' : (result.message || '')) : (result.message || '读取附件失败'));
     } catch (error) {
       setAttachMessage(error instanceof Error ? error.message : '读取附件失败');
     } finally {
@@ -736,6 +782,18 @@ function BidMonitorPage() {
       >
         <div className="bm-attach">
           {attachLoading ? <p className="bm-impact-hint">正在读取附件清单…</p> : null}
+          {loginRequired ? (
+            <div className="bm-login-guide">
+              <strong>该公告的附件需要登录后才能下载</strong>
+              <p>
+                页面上的下载入口点开后会要求登录（已检测到登录门槛）。在下面打开登录窗口完成登录后，
+                关掉窗口会自动重试抓取——登录状态与抓取共用同一会话，不需要再上传一次。
+              </p>
+              <button type="button" className="primary-action" disabled={loginBusy} onClick={() => void handleOpenLogin()}>
+                {loginBusy ? '登录窗口中…' : '打开登录窗口'}
+              </button>
+            </div>
+          ) : null}
           {attachMessage ? <p className="bm-impact-hint">{attachMessage}</p> : null}
           {attachments.length ? (
             <ul className="bm-attach-list">
