@@ -228,7 +228,73 @@ node node_modules\electron-builder\cli.js --win nsis --prepackaged "release\win-
 
 ### 7.5 已知缺口（打包相关）
 
+> **2026-12-13 补充：正式包已产出（带真实 Word 助手与诊断资料），见 §8；构建流程见 [BUILD.md](BUILD.md)。**
+
 1. **未做代码签名**：无证书，`NotSigned`。分发前需购入代码签名证书，否则 Windows 会弹 SmartScreen 警告。
 2. **本次验证构建缺两处资源**：`vendor/openxml-tools/`（.NET Word 助手）与 `vendor/diagnosis-source/` 是构建期产物，我在验证时用空目录占位以绕开 `prepare-*` 脚本；启动日志因此出现
    `[diagnosis-source] 同步诊断资料失败`。正式发布必须跑完整 `npm run dist:win`（它会执行 `prepare-openxml-helper`（需 .NET 10）与 `prepare-diagnosis-source`）。
 3. **`.ico`/`.icns` 仍为上游图标**；换图后需重新打包。
+
+---
+
+## 8. 正式包构建（2026-12-13，含真实依赖）
+
+### 8.1 前置：安装 .NET 10 SDK
+
+`openxmlhelper` 的 `TargetFramework` 是 `net10.0`，本机原先只有 .NET 8 **运行时**、无 SDK：
+
+```
+dotnet --list-sdks → No .NET SDKs were found
+```
+
+用官方脚本装到用户级目录（**无需提权**）：
+
+```powershell
+Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile dotnet-install.ps1
+./dotnet-install.ps1 -Channel 10.0 -InstallDir "$env:USERPROFILE\.dotnet"   # 2.5 分钟，303 MB
+```
+
+结果：`10.0.405 [C:\Users\Administrator\.dotnet\sdk]`。
+
+### 8.2 原样执行 `npm run dist:win` 的结果
+
+前三步全部通过，**唯独最后一步 electron-builder 失败**：
+
+| 步骤 | 结果 |
+| --- | --- |
+| `npm run build` | ✅ exit 0 |
+| `prepare-openxml-helper.cjs --platform win32 --arch x64` | ✅ 产出 `openxmlhelper.exe` **111.8 MB** + pdb |
+| `prepare-diagnosis-source.cjs` | ✅ 产出 `source.zip` **15.9 MB** + `VERSION`（`0.1.0+b556fc7…`） |
+| `electron-builder --win` | ❌ `Cannot create symbolic link … darwin\10.12\lib\libcrypto.dylib`（缓存目录 `456652359`） |
+
+即：**唯一的阻塞就是 winCodeSign 解包需要符号链接权限**，与代码、依赖、网络都无关。
+
+### 8.3 等价流程产出正式包
+
+```powershell
+pwsh -File packaging/win-dist.ps1     # 新增脚本，一条命令走完三步绕法
+```
+
+| 项 | 结果 |
+| --- | --- |
+| 安装包 | `client/release/AntsClouds-0.1.0-win-x64.exe`，**237.1 MB** |
+| 安装后总占用 | **920.2 MB** |
+| `resources\monitor\engine\engine.exe` | ✅ 52.7 MB（含数据文件） |
+| `resources\openxml-tools\win32-x64\openxmlhelper.exe` | ✅ 111.8 MB，直接运行返回「缺少有效的 --workspace 目录」（助手可用） |
+| `resources\diagnosis-source\source.zip` | ✅ 15.9 MB，`VERSION` = `0.1.0+b556fc7cf9b4…` |
+| 静默安装 / 卸载 | ✅ exit 0 / exit 0，安装目录清除、无开始菜单残留 |
+| 启动 | ✅ 进程存活；**stderr 为空**（此前占位导致的 `[diagnosis-source] 同步诊断资料失败` 已消失） |
+| 引擎 | ✅ 日志 `health 200 → login 200 → auth/me → meta → projects` 全 200；UI「监测引擎运行中 · 版本 2.3.1」 |
+
+> 注意：`diagnosis-source` 的 `VERSION` 记录的是**导出时的 HEAD**（`b556fc7`），本次构建脚本相关改动尚未提交，
+> 因此下一次完整构建会更新为新的 commit —— 属预期行为。
+
+### 8.4 交付给团队的构建入口
+
+| 场景 | 命令 |
+| --- | --- |
+| 已提权 / 已开开发者模式 | `npm run dist:win` |
+| 未提权 | `pwsh -File packaging/win-dist.ps1`（`-SkipPrep` 仅重打安装包） |
+| 单独重建监测引擎 | `python packaging/monitor-engine/build.py` |
+
+细节与验收清单见 [BUILD.md](BUILD.md)。
