@@ -1,7 +1,7 @@
 const { ipcMain, app } = require('electron');
 const path = require('node:path');
 const { analyzeTenderImpact } = require('../services/tenderImpactService.cjs');
-const { fetchAttachmentList, downloadAttachments } = require('../services/tenderAttachmentService.cjs');
+const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage } = require('../services/tenderAttachmentService.cjs');
 
 /**
  * 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。
@@ -61,20 +61,42 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     const project = bidProjectStore.get(projectId);
     if (!project) return { success: false, message: '项目不存在' };
     const noticeKey = String(project.sourceKey || '').trim();
-    if (!noticeKey) return { success: false, message: '该项目没有关联的公告标识，无法抓取附件' };
-    try {
-      const sidecar = getBidMonitorSidecar?.();
-      if (!sidecar) return { success: false, message: '监测引擎未初始化，无法读取附件' };
-      const attachments = await fetchAttachmentList({ sidecar, noticeKey });
+    const pageUrl = String(payload.pageUrl || project.url || '').trim();
+
+    // 1) 先问引擎。上游工作台的 detail 接口固定 410（只存标题与链接），
+    //    attachments 通常为空，因此这里拿到空清单属于正常情况。
+    let engineAttachments = [];
+    if (noticeKey) {
+      try {
+        const sidecar = getBidMonitorSidecar?.();
+        if (sidecar) engineAttachments = await fetchAttachmentList({ sidecar, noticeKey });
+      } catch {
+        engineAttachments = [];
+      }
+    }
+    if (engineAttachments.length) {
       return {
         success: true,
-        attachments,
-        importableCount: attachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
-        message: attachments.length ? `找到 ${attachments.length} 个附件` : '该公告没有可用附件',
+        source: 'engine',
+        attachments: engineAttachments,
+        importableCount: engineAttachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
+        message: `找到 ${engineAttachments.length} 个附件`,
       };
-    } catch (error) {
-      return { success: false, message: error?.message || '读取附件清单失败' };
     }
+
+    // 2) 兜底：自己打开公告页解析附件链接。
+    if (!pageUrl) return { success: false, message: '该项目没有公告链接，无法解析附件' };
+    const discovered = await discoverAttachmentsFromPage({ pageUrl });
+    if (!discovered.attachments.length) {
+      return { success: true, source: 'page', attachments: [], importableCount: 0, message: discovered.message };
+    }
+    return {
+      success: true,
+      source: 'page',
+      attachments: discovered.attachments,
+      importableCount: discovered.attachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
+      message: discovered.message,
+    };
   });
 
   /**

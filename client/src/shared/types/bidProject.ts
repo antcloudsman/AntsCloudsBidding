@@ -140,6 +140,8 @@ export interface TenderAttachment {
 export interface TenderAttachmentListResult {
   success: boolean;
   message: string;
+  /** engine=引擎解析；page=桌面端解析公告页 */
+  source?: 'engine' | 'page';
   attachments?: TenderAttachment[];
   importableCount?: number;
 }
