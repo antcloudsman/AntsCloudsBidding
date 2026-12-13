@@ -634,7 +634,7 @@
 
 .remote-notice-time {
   flex: 0 0 auto;
-  margin-top: -10px;
+  margin-top: calc(-10px * var(--yb-ui-scale));
   color: var(--yb-text-muted);
   font-size: var(--yb-font-sm);
   line-height: 1.5;
@@ -677,12 +677,12 @@
 
 .remote-notice-content h2 {
   padding-bottom: var(--yb-space-8px);
-  font-size: 19px;
+  font-size: calc(19px * var(--yb-ui-scale));
   border-bottom: 1px solid var(--yb-border-soft);
 }
 
 .remote-notice-content h3 {
-  font-size: 17px;
+  font-size: calc(17px * var(--yb-ui-scale));
 }
 
 .remote-notice-content p,

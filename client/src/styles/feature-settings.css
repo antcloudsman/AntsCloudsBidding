@@ -471,7 +471,7 @@ fieldset.settings-list {
 
 .official-model-setup-official strong {
   display: block;
-  font-size: clamp(17px, 4.6vw, 24px);
+  font-size: clamp(calc(17px * var(--yb-ui-scale)), 4.6vw, calc(24px * var(--yb-ui-scale)));
   line-height: 1.4;
 }
 
@@ -549,7 +549,7 @@ fieldset.settings-list {
 
 .official-recharge-dialog.is-success .app-dialog-card-head h2 {
   color: #55351c;
-  font-size: 26px;
+  font-size: calc(26px * var(--yb-ui-scale));
 }
 
 .official-recharge-dialog.is-success .app-dialog-actions {
@@ -632,7 +632,7 @@ fieldset.settings-list {
 
 .official-recharge-success-credit strong {
   min-width: 0;
-  font-size: clamp(28px, 6vw, 48px);
+  font-size: clamp(calc(28px * var(--yb-ui-scale)), 6vw, calc(48px * var(--yb-ui-scale)));
   line-height: 1.15;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
@@ -1458,7 +1458,7 @@ fieldset.settings-list {
 
 .image-test-preview strong {
   color: var(--yb-text);
-  font-size: 17px;
+  font-size: calc(17px * var(--yb-ui-scale));
 }
 
 .image-test-preview span {
@@ -1643,7 +1643,7 @@ fieldset.settings-list {
 .about-card-head strong,
 .about-info-card strong {
   color: var(--yb-text);
-  font-size: 17px;
+  font-size: calc(17px * var(--yb-ui-scale));
   line-height: 1.35;
 }
 

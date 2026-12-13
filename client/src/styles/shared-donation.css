@@ -99,7 +99,7 @@
 }
 
 .donation-amount-option strong {
-  font-size: 19px;
+  font-size: calc(19px * var(--yb-ui-scale));
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
@@ -190,7 +190,7 @@
 
 .donation-payment-copy > strong {
   color: #7d3208;
-  font-size: 36px;
+  font-size: calc(36px * var(--yb-ui-scale));
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
 }

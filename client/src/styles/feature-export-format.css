@@ -362,7 +362,7 @@
 .export-template-preview-panel.is-fullscreen .export-template-preview-scroll {
   width: 100%;
   height: 100%;
-  padding-top: 68px;
+  padding-top: calc(68px * var(--yb-ui-scale));
 }
 
 /* ── 标题格式卡片 ── */
@@ -783,7 +783,7 @@
 }
 
 .template-library-group-hint {
-  margin: -6px 0 0;
+  margin: calc(-6px * var(--yb-ui-scale)) 0 0;
   color: var(--yb-text-muted);
   font-size: var(--yb-font-sm);
 }

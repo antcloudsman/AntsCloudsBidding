@@ -723,7 +723,7 @@ option.template-default-option::after {
   color: var(--yb-primary);
   font-size: var(--yb-font-xs);
   font-weight: 600;
-  line-height: 18px;
+  line-height: calc(18px * var(--yb-ui-scale));
   background: rgba(14,89,100,0.1);
   border-radius: var(--yb-radius-pill);
 }

@@ -98,10 +98,10 @@
   line-height: 1.4;
 }
 
-.restricted-html-document h1 { font-size: 26px; }
+.restricted-html-document h1 { font-size: calc(26px * var(--yb-ui-scale)); }
 .restricted-html-document h2 { font-size: var(--yb-font-title); }
-.restricted-html-document h3 { font-size: 19px; }
-.restricted-html-document h4 { font-size: 17px; }
+.restricted-html-document h3 { font-size: calc(19px * var(--yb-ui-scale)); }
+.restricted-html-document h4 { font-size: calc(17px * var(--yb-ui-scale)); }
 .restricted-html-document h5 { font-size: var(--yb-font-lg); }
 .restricted-html-document h6 { font-size: var(--yb-font-base); }
 
