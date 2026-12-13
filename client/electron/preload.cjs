@@ -53,6 +53,9 @@ const bridge = {
     listTenderVersions: (projectId) => ipcRenderer.invoke('bidproject:tender-versions', projectId),
     uploadTender: (payload) => ipcRenderer.invoke('bidproject:upload-tender', payload),
     tenderImpact: (payload) => ipcRenderer.invoke('bidproject:tender-impact', payload),
+    markStale: (payload) => ipcRenderer.invoke('bidproject:mark-stale', payload),
+    clearStale: (payload) => ipcRenderer.invoke('bidproject:clear-stale', payload),
+    staleNodes: (projectId) => ipcRenderer.invoke('bidproject:stale-nodes', projectId),
   },
   donation: {
     getConfig: () => ipcRenderer.invoke('donation:get-config'),

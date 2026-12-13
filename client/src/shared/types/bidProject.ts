@@ -89,8 +89,18 @@ export interface TenderImpactRisk {
 }
 
 export interface TenderImpactOutlineHit {
+  /** 目录节点 id；仅当调用方传入 { nodeId, title } 时有值。 */
+  nodeId?: string;
   title: string;
   hitCount: number;
+}
+
+/** 已标记为失效（需重做）的目录节点。 */
+export interface StaleOutlineNode {
+  nodeId: string;
+  title: string;
+  reason: string;
+  createdAt: string;
 }
 
 /** 变更公告影响分析结果。ready=false 时只有 reason/message。 */

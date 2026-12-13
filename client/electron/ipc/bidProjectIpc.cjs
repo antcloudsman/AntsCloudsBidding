@@ -36,6 +36,19 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     });
   });
 
+/** 目录节点失效标记：招标文件改版后按命中章节打标，用于驱动「只重做失效章节」。 */
+  ipcMain.handle('bidproject:mark-stale', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.markNodesStale(projectId, payload.nodes || [], payload.reason || '');
+  });
+  ipcMain.handle('bidproject:clear-stale', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.clearStaleNodes(projectId, Array.isArray(payload.nodeIds) ? payload.nodeIds : null);
+  });
+  ipcMain.handle('bidproject:stale-nodes', (_event, projectId) => bidProjectStore.listStaleNodes(projectId));
+
   /** 上传招标文件：导入成功后记版本并推进阶段。 */
   ipcMain.handle('bidproject:upload-tender', async (_event, payload = {}) => {
     const projectId = String(payload.projectId || '').trim();

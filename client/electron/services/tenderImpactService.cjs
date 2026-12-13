@@ -66,15 +66,17 @@ function classify(lines) {
  * 找出受影响的目录节点：变更行里包含章节标题（去空格后包含匹配）。
  * 标题普遍较短，这里要求归一化后 >= 4 个字符再参与匹配，避免误命中。
  */
-function matchOutlineNodes(changedLines, outlineTitles) {
+function matchOutlineNodes(changedLines, outlineNodes) {
   const normalizedChanged = changedLines.map((line) => line.replace(/\s+/g, ''));
   const affected = [];
-  for (const title of outlineTitles) {
-    const value = String(title || '').trim();
-    const normalized = value.replace(/\s+/g, '');
+  for (const node of outlineNodes) {
+    // 兼容两种入参：字符串标题，或 { nodeId, title } 对象
+    const value = typeof node === 'string' ? node : String(node?.title || '');
+    const nodeId = typeof node === 'string' ? '' : String(node?.nodeId || node?.id || '');
+    const normalized = value.trim().replace(/\s+/g, '');
     if (normalized.length < 4) continue;
     const hitCount = normalizedChanged.filter((line) => line.includes(normalized)).length;
-    if (hitCount) affected.push({ title: value, hitCount });
+    if (hitCount) affected.push({ nodeId, title: value.trim(), hitCount });
   }
   return affected;
 }

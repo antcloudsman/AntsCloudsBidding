@@ -15,6 +15,7 @@ import type {
   BidProject,
   BidProjectTenderUploadResult,
   BidProjectTenderVersion,
+  StaleOutlineNode,
   TenderImpactResult,
   BidProjectCreateResult,
   BidProjectEvent,
@@ -783,6 +784,10 @@ export interface YibiaoBridge {
     uploadTender: (payload: { projectId: string; filePaths?: string[]; note?: string }) => Promise<BidProjectTenderUploadResult>;
     /** 变更影响分析：比对最近两版招标文件（可传当前目录标题用于定位受影响章节）。 */
     tenderImpact: (payload: { projectId: string; outlineTitles?: string[] }) => Promise<TenderImpactResult>;
+    /** 把命中的章节标记为失效（驱动「只重做失效章节」）。 */
+    markStale: (payload: { projectId: string; nodes: Array<{ nodeId: string; title: string }>; reason?: string }) => Promise<StaleOutlineNode[]>;
+    clearStale: (payload: { projectId: string; nodeIds?: string[] }) => Promise<StaleOutlineNode[]>;
+    staleNodes: (projectId: string) => Promise<StaleOutlineNode[]>;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;
