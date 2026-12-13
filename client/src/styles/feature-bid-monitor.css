@@ -320,3 +320,104 @@
   border-color: var(--yb-accent-border);
   color: var(--yb-accent-deep);
 }
+
+/* 变更影响分析弹窗内容 */
+.bm-impact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-12px);
+  font-size: var(--yb-font-md);
+  color: var(--yb-text-soft);
+}
+
+.bm-impact-versions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--yb-space-8px);
+}
+
+.bm-impact-versions > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-2px);
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-bg);
+}
+
+.bm-impact-versions span {
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-impact-versions strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+  word-break: break-all;
+}
+
+.bm-impact-versions em {
+  font-style: normal;
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-impact-counts {
+  display: flex;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+}
+
+.bm-impact-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+}
+
+.bm-impact-block strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+}
+
+.bm-impact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+}
+
+.bm-impact-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+  font-size: var(--yb-font-sm);
+}
+
+.bm-impact-list em {
+  font-style: normal;
+  color: var(--yb-text-muted);
+}
+
+.bm-impact-hint,
+.bm-impact-advice,
+.bm-impact-ok {
+  margin: 0;
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-normal);
+}
+
+.bm-impact-ok {
+  color: var(--yb-success-deep);
+}
+
+.bm-impact-advice {
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  background: var(--yb-accent-soft);
+  border: 1px solid var(--yb-accent-border);
+  color: var(--yb-accent-deep);
+}

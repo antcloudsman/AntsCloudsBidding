@@ -15,6 +15,7 @@ import type {
   BidProject,
   BidProjectTenderUploadResult,
   BidProjectTenderVersion,
+  TenderImpactResult,
   BidProjectCreateResult,
   BidProjectEvent,
   BidProjectListResult,
@@ -780,6 +781,8 @@ export interface YibiaoBridge {
      * 导入成功后记录版本并把项目阶段推进到「招标文件已上传」。
      */
     uploadTender: (payload: { projectId: string; filePaths?: string[]; note?: string }) => Promise<BidProjectTenderUploadResult>;
+    /** 变更影响分析：比对最近两版招标文件（可传当前目录标题用于定位受影响章节）。 */
+    tenderImpact: (payload: { projectId: string; outlineTitles?: string[] }) => Promise<TenderImpactResult>;
   };
   donation: {
     getConfig: () => Promise<DonationPaymentConfig>;

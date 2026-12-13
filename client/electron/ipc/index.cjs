@@ -348,7 +348,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   const feasibilityReportStore = createFeasibilityReportStore({ app, db: sqliteDatabase.db, fileService, taskLogStore, agentService });
   const duplicateCheckStore = createDuplicateCheckStore({ app, db: sqliteDatabase.db, taskLogStore });
   // 投标项目主档：自建表（不改上游 schema / user_version），见 bidProjectStore.cjs 顶部说明。
-  const bidProjectStore = createBidProjectStore({ db: sqliteDatabase.db });
+  const bidProjectStore = createBidProjectStore({ db: sqliteDatabase.db, app });
   // 投标项目存档槽位：整体快照/恢复 technical_plan_* 表与相关文件目录。
   const workspaceSlotStore = createWorkspaceSlotStore({ app, db: sqliteDatabase.db });
   const rejectionCheckStore = createRejectionCheckStore({ app, db: sqliteDatabase.db, fileService, technicalPlanStore, taskLogStore });
