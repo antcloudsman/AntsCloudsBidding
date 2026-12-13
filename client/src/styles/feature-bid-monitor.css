@@ -421,3 +421,10 @@
   border: 1px solid var(--yb-accent-border);
   color: var(--yb-accent-deep);
 }
+
+/* 失效章节徽标 */
+.bm-tag-stale {
+  background: var(--yb-danger-soft);
+  border-color: var(--yb-danger-border);
+  color: var(--yb-danger-deep);
+}

@@ -72,6 +72,7 @@ export type {
   BidProjectStage,
   BidProjectTenderUploadResult,
   BidProjectTenderVersion,
+  StaleOutlineNode,
   TenderImpactOutlineHit,
   TenderImpactResult,
   TenderImpactRisk,

@@ -99,6 +99,17 @@ function createBidProjectStore({ db, app }) {
       );
       CREATE INDEX IF NOT EXISTS idx_bid_project_tender_version_project
         ON bid_project_tender_version(project_id, created_at DESC);
+      /* 目录节点级失效标记：招标文件改版后，记录哪些章节需要重做。
+         不放进去上游 technical_plan_outline_nodes（会破坏季度 rebase），
+         用独立表按 project_id + node_id 记录。 */
+      CREATE TABLE IF NOT EXISTS bid_project_outline_stale (
+        project_id TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, node_id)
+      );
     `);
   }
 
@@ -323,8 +334,55 @@ function createBidProjectStore({ db, app }) {
       .map(mapTenderVersion);
   }
 
-  function mapTenderVersion(row) {
-    if (!row) return null;
+  /** 标记若干目录节点为失效（招标文件改版后需重做）。 */
+  function markNodesStale(projectId, nodes = [], reason = '') {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    const timestamp = now();
+    const insert = db.prepare(`
+      INSERT INTO bid_project_outline_stale (project_id, node_id, title, reason, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(project_id, node_id) DO UPDATE SET title = excluded.title,
+        reason = excluded.reason, created_at = excluded.created_at
+    `);
+    const apply = db.transaction(() => {
+      for (const node of nodes) {
+        const nodeId = String(node?.nodeId || node?.id || '').trim();
+        if (!nodeId) continue;
+        insert.run(projectId, nodeId, String(node?.title || ''), String(reason || ''), timestamp);
+      }
+    });
+    apply();
+    recordEvent(projectId, 'mark-stale', `${nodes.length} 个章节`);
+    return listStaleNodes(projectId);
+  }
+
+  function clearStaleNodes(projectId, nodeIds = null) {
+    if (Array.isArray(nodeIds) && nodeIds.length) {
+      const remove = db.prepare('DELETE FROM bid_project_outline_stale WHERE project_id = ? AND node_id = ?');
+      const apply = db.transaction(() => {
+        for (const nodeId of nodeIds) remove.run(projectId, String(nodeId));
+      });
+      apply();
+    } else {
+      db.prepare('DELETE FROM bid_project_outline_stale WHERE project_id = ?').run(projectId);
+    }
+    recordEvent(projectId, 'clear-stale', Array.isArray(nodeIds) ? `${nodeIds.length} 个章节` : '全部');
+    return listStaleNodes(projectId);
+  }
+
+  function listStaleNodes(projectId) {
+    return db.prepare('SELECT node_id, title, reason, created_at FROM bid_project_outline_stale WHERE project_id = ? ORDER BY created_at DESC')
+      .all(projectId)
+      .map((row) => ({
+        nodeId: row.node_id,
+        title: row.title,
+        reason: row.reason,
+        createdAt: row.created_at,
+      }));
+  }
+
+  function mapTenderVersion(row) {    if (!row) return null;
     let fileNames = [];
     try {
       fileNames = JSON.parse(row.file_names_json || '[]');
@@ -348,6 +406,7 @@ function createBidProjectStore({ db, app }) {
   return {
     createFromNotice, list, get, setStage, remove, stats, events,
     recordTenderVersion, listTenderVersions, getTenderVersion,
+    markNodesStale, clearStaleNodes, listStaleNodes,
     STAGES, STAGE_LABELS,
   };
 }

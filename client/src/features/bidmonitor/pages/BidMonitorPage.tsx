@@ -9,6 +9,7 @@ import type {
   BidProjectListResult,
   BidProjectStage,
   BidProjectStageOption,
+  StaleOutlineNode,
   TenderImpactResult,
 } from '../../../shared/types';
 
@@ -47,6 +48,11 @@ function BidMonitorPage() {
   const [analyzingFor, setAnalyzingFor] = useState('');
   const [impactOpen, setImpactOpen] = useState(false);
   const [impactResult, setImpactResult] = useState<TenderImpactResult | null>(null);
+  const [impactProjectId, setImpactProjectId] = useState('');
+  const [markingStale, setMarkingStale] = useState(false);
+  const [regeneratingFor, setRegeneratingFor] = useState('');
+  const [staleNodes, setStaleNodes] = useState<StaleOutlineNode[]>([]);
+  const [staleCounts, setStaleCounts] = useState<Record<string, number>>({});
   const [tenderVersions, setTenderVersions] = useState<Record<string, string>>({});
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -153,7 +159,19 @@ function BidMonitorPage() {
     if (!projectBridge) return;
     try {
       const data = await projectBridge.list({ limit: 50 });
-      if (mountedRef.current) setProjects(data);
+      if (!mountedRef.current) return;
+      setProjects(data);
+      // 顺带拉每个项目的失效章节数，用于列表徽标
+      const counts: Record<string, number> = {};
+      await Promise.all((data.items || []).map(async (item) => {
+        try {
+          const stale = await projectBridge.staleNodes(item.projectId);
+          if (stale?.length) counts[item.projectId] = stale.length;
+        } catch {
+          // 单个项目查询失败不影响列表
+        }
+      }));
+      if (mountedRef.current) setStaleCounts(counts);
     } catch (error) {
       if (mountedRef.current) showToast(error instanceof Error ? error.message : '读取投标项目失败', 'error');
     }
@@ -194,23 +212,85 @@ function BidMonitorPage() {
     }
   };
 
-  /** 变更影响分析：把当前目录标题一并传给主进程，用于定位受影响章节。 */
+  /** 把命中的章节标记为失效，供「只重做失效章节」使用。 */
+  const handleMarkStale = async () => {
+    if (!projectBridge || !impactResult?.affectedOutline?.length) return;
+    const nodes = impactResult.affectedOutline
+      .filter((hit) => hit.nodeId)
+      .map((hit) => ({ nodeId: hit.nodeId as string, title: hit.title }));
+    if (!nodes.length) {
+      showToast('没有可标记的节点', 'info');
+      return;
+    }
+    setMarkingStale(true);
+    try {
+      const stale = await projectBridge.markStale({
+        projectId: impactProjectId,
+        nodes,
+        reason: impactResult.summary || '招标文件变更',
+      });
+      setStaleNodes(stale || []);
+      showToast(`已标记 ${nodes.length} 个章节为失效`, 'success');
+      setImpactOpen(false);
+      await loadProjects();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '标记失效失败', 'error');
+    } finally {
+      if (mountedRef.current) setMarkingStale(false);
+    }
+  };
+
+  /**
+   * 只重生成失效章节：按节点逐个调用上游「按节点重生成」（startContentGeneration + targetItemId）。
+   * 上游要求：已启用 AI 调整时不允许；正文任务运行中不允许。这里逐条串行，失败即停并提示。
+   */
+  const handleRegenerateStale = async (project: BidProject) => {
+    const tasksBridge = window.yibiao?.tasks;
+    if (!projectBridge || !tasksBridge) return;
+    setRegeneratingFor(project.projectId);
+    try {
+      const stale = await projectBridge.staleNodes(project.projectId);
+      if (!stale?.length) {
+        showToast('没有失效章节', 'info');
+        return;
+      }
+      for (let index = 0; index < stale.length; index += 1) {
+        const node = stale[index];
+        showToast(`重生成 ${index + 1}/${stale.length}：${node.title || node.nodeId}`, 'info');
+        await tasksBridge.startContentGeneration({ regenerate: true, targetItemId: node.nodeId });
+      }
+      // 重生成已提交，清除标记（用户可在需要时重新分析）
+      await projectBridge.clearStale({ projectId: project.projectId });
+      setStaleNodes([]);
+      showToast(`已提交 ${stale.length} 个章节的重生成`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '重生成失效章节失败', 'error');
+    } finally {
+      if (mountedRef.current) setRegeneratingFor('');
+    }
+  };
   const handleAnalyzeImpact = async (project: BidProject) => {
     if (!projectBridge) return;
     setAnalyzingFor(project.projectId);
     try {
       // 目录标题来自当前工作区（若该项目恰好是当前载入的项目才有意义）
       const state = await window.yibiao?.technicalPlan?.loadState().catch(() => null);
-      const flat: string[] = [];
+      const flat: Array<{ nodeId: string; title: string }> = [];
       const walk = (nodes: Array<Record<string, unknown>>) => {
         for (const node of nodes) {
-          if (typeof node.title === 'string' && node.title.trim()) flat.push(node.title.trim());
+          const title = typeof node.title === 'string' ? node.title.trim() : '';
+          const nodeId = typeof node.id === 'string' ? node.id : '';
+          if (title && nodeId) flat.push({ nodeId, title });
           const children = (node.children as Array<Record<string, unknown>> | undefined) || [];
           if (children.length) walk(children);
         }
       };
       walk((state?.outlineData?.outline as unknown as Array<Record<string, unknown>>) || []);
-      const impact = await projectBridge.tenderImpact({ projectId: project.projectId, outlineTitles: flat });
+      const impact = await projectBridge.tenderImpact({
+        projectId: project.projectId,
+        outlineTitles: flat as unknown as string[],
+      });
+      setImpactProjectId(project.projectId);
       setImpactResult(impact);
       setImpactOpen(true);
     } catch (error) {
@@ -424,6 +504,9 @@ function BidMonitorPage() {
                         {`招标文件 ${tenderVersionLabel(project.tenderVersionId)}`}
                       </span>
                     ) : null}
+                    {staleCounts[project.projectId] ? (
+                      <span className="bm-tag bm-tag-stale">{`${staleCounts[project.projectId]} 章待重做`}</span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="bm-item-actions">
@@ -443,6 +526,16 @@ function BidMonitorPage() {
                       onClick={() => void handleAnalyzeImpact(project)}
                     >
                       {analyzingFor === project.projectId ? '分析中…' : '影响分析'}
+                    </button>
+                  ) : null}
+                  {staleCounts[project.projectId] ? (
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={regeneratingFor === project.projectId}
+                      onClick={() => void handleRegenerateStale(project)}
+                    >
+                      {regeneratingFor === project.projectId ? '提交中…' : '重生成失效章节'}
                     </button>
                   ) : null}
                   <select
@@ -529,6 +622,19 @@ function BidMonitorPage() {
                         </li>
                       ))}
                     </ul>
+                    <button
+                      type="button"
+                      className="primary-action"
+                      disabled={markingStale || impactResult.affectedOutline!.every((hit) => !hit.nodeId)}
+                      onClick={() => void handleMarkStale()}
+                    >
+                      {markingStale ? '标记中…' : '标记这些章节为失效'}
+                    </button>
+                    {impactResult.affectedOutline!.every((hit) => !hit.nodeId) ? (
+                      <p className="bm-impact-hint">
+                        当前工作区没有载入这个项目，无法自动对应目录节点；请先切换到该项目再分析。
+                      </p>
+                    ) : null}
                   </div>
                 ) : (
                   <p className="bm-impact-hint">未在变更行中匹配到当前目录的章节标题；若变更涉及资格或评分条款，仍建议重新解析招标文件。</p>
