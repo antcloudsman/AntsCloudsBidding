@@ -77,6 +77,10 @@ let agentWorkspaceServiceRef = null;
 let currentViewWebContentsId = null;
 const currentViewLifetimeBound = new WeakSet();
 
+// 监测引擎实例在 registerIpcHandlers 里创建，但投标项目 IPC 在 registerWorkspaceDatabaseServices 注册；
+// 两个函数不同作用域，用模块级持有者打通（创建后回填，调用时读取）。
+let sharedBidMonitorSidecar = null;
+
 function clearUiCurrentView() {
   pendingUiCurrentView = null;
   currentViewWebContentsId = null;
@@ -382,7 +386,8 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   registerDuplicateCheckIpc({ duplicateCheckStore, taskService, checkResultExportService });
   registerRejectionCheckIpc({ rejectionCheckStore, taskService, checkResultExportService });
   registerBlindCheckIpc({ blindCheckStore, taskService, checkResultExportService });
-  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore });
+  // sidecar 在本行之后才创建，用 getter 惰性取，避免 TDZ
+  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar });
   registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
   registerTemplateIpc({ templateStore, openXmlHelperService });
   registerOfficialInvoiceIpc({ officialInvoiceStore: createOfficialInvoiceStore({ db: sqliteDatabase.db }) });
@@ -432,6 +437,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
     app,
     onStatus: (status) => sendToWebContents(mainWindow.webContents, 'bidmonitor:status', status),
   });
+  sharedBidMonitorSidecar = bidMonitorSidecar;
   const agentService = createAgentService({ app, configStore, aiService, licenseService, autoConfirmationService });
   const fileService = createFileService({ app, configStore });
   const openXmlHelperService = createOpenXmlHelperService({ app });
