@@ -72,6 +72,9 @@ export type {
   BidProjectStage,
   BidProjectTenderUploadResult,
   BidProjectTenderVersion,
+  TenderImpactOutlineHit,
+  TenderImpactResult,
+  TenderImpactRisk,
   BidProjectStageOption,
 } from './bidProject';
 export type {

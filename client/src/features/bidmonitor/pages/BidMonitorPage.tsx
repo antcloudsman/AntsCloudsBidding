@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useToast } from '../../../shared/ui';
+import { AppDialog, useToast } from '../../../shared/ui';
 import type {
   BidMonitorEngineStatus,
   BidMonitorMeta,
@@ -9,6 +9,7 @@ import type {
   BidProjectListResult,
   BidProjectStage,
   BidProjectStageOption,
+  TenderImpactResult,
 } from '../../../shared/types';
 
 const PAGE_SIZE = 20;
@@ -43,6 +44,9 @@ function BidMonitorPage() {
   const [stageOptions, setStageOptions] = useState<BidProjectStageOption[]>([]);
   const [creatingFor, setCreatingFor] = useState('');
   const [uploadingFor, setUploadingFor] = useState('');
+  const [analyzingFor, setAnalyzingFor] = useState('');
+  const [impactOpen, setImpactOpen] = useState(false);
+  const [impactResult, setImpactResult] = useState<TenderImpactResult | null>(null);
   const [tenderVersions, setTenderVersions] = useState<Record<string, string>>({});
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -190,7 +194,31 @@ function BidMonitorPage() {
     }
   };
 
-  /** 上传招标文件：走主进程既有导入链（原生选择框），成功后记录版本并推进阶段。 */
+  /** 变更影响分析：把当前目录标题一并传给主进程，用于定位受影响章节。 */
+  const handleAnalyzeImpact = async (project: BidProject) => {
+    if (!projectBridge) return;
+    setAnalyzingFor(project.projectId);
+    try {
+      // 目录标题来自当前工作区（若该项目恰好是当前载入的项目才有意义）
+      const state = await window.yibiao?.technicalPlan?.loadState().catch(() => null);
+      const flat: string[] = [];
+      const walk = (nodes: Array<Record<string, unknown>>) => {
+        for (const node of nodes) {
+          if (typeof node.title === 'string' && node.title.trim()) flat.push(node.title.trim());
+          const children = (node.children as Array<Record<string, unknown>> | undefined) || [];
+          if (children.length) walk(children);
+        }
+      };
+      walk((state?.outlineData?.outline as unknown as Array<Record<string, unknown>>) || []);
+      const impact = await projectBridge.tenderImpact({ projectId: project.projectId, outlineTitles: flat });
+      setImpactResult(impact);
+      setImpactOpen(true);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '影响分析失败', 'error');
+    } finally {
+      if (mountedRef.current) setAnalyzingFor('');
+    }
+  };
   const handleUploadTender = async (project: BidProject) => {
     if (!projectBridge) {
       showToast('当前不在桌面客户端内运行，无法导入招标文件', 'error');
@@ -407,6 +435,16 @@ function BidMonitorPage() {
                   >
                     {uploadingFor === project.projectId ? '导入中…' : '上传招标文件'}
                   </button>
+                  {project.tenderVersionId ? (
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={analyzingFor === project.projectId}
+                      onClick={() => void handleAnalyzeImpact(project)}
+                    >
+                      {analyzingFor === project.projectId ? '分析中…' : '影响分析'}
+                    </button>
+                  ) : null}
                   <select
                     className="bm-stage-select"
                     value={project.stage}
@@ -432,6 +470,76 @@ function BidMonitorPage() {
           </ul>
         )}
       </section>
+
+      <AppDialog
+        open={impactOpen}
+        onOpenChange={setImpactOpen}
+        title="招标文件变更影响分析"
+        description={impactResult?.ready
+          ? (impactResult.summary || '')
+          : (impactResult?.message || '')}
+        actions={<button type="button" className="primary-action" onClick={() => setImpactOpen(false)}>关闭</button>}
+      >
+        {impactResult?.ready ? (
+          <div className="bm-impact">
+            <div className="bm-impact-versions">
+              <div>
+                <span>上一版</span>
+                <strong>{impactResult.previous?.fileName || '未命名'}</strong>
+                <em>{impactResult.previous?.createdAt?.slice(0, 16).replace('T', ' ')}</em>
+              </div>
+              <div>
+                <span>当前版</span>
+                <strong>{impactResult.latest?.fileName || '未命名'}</strong>
+                <em>{impactResult.latest?.createdAt?.slice(0, 16).replace('T', ' ')}</em>
+              </div>
+            </div>
+
+            {impactResult.identical ? (
+              <p className="bm-impact-ok">两版招标正文内容一致，通常无需重做。</p>
+            ) : (
+              <>
+                <div className="bm-impact-counts">
+                  <span className="bm-tag bm-tag-warn">{`新增 ${impactResult.addedCount} 行`}</span>
+                  <span className="bm-tag bm-tag-warn">{`删除 ${impactResult.removedCount} 行`}</span>
+                </div>
+
+                {(impactResult.risks?.length ?? 0) > 0 ? (
+                  <div className="bm-impact-block">
+                    <strong>变更涉及的条款类别</strong>
+                    <ul className="bm-impact-list">
+                      {impactResult.risks!.map((risk) => (
+                        <li key={risk.id}>
+                          <span className="bm-tag bm-tag-stage">{`${risk.label} × ${risk.count}`}</span>
+                          {risk.samples[0] ? <em>{risk.samples[0].slice(0, 60)}</em> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {(impactResult.affectedOutline?.length ?? 0) > 0 ? (
+                  <div className="bm-impact-block">
+                    <strong>建议复核的章节</strong>
+                    <ul className="bm-impact-list">
+                      {impactResult.affectedOutline!.map((hit) => (
+                        <li key={hit.title}>
+                          <span>{hit.title}</span>
+                          <em>{`命中 ${hit.hitCount} 行变更`}</em>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="bm-impact-hint">未在变更行中匹配到当前目录的章节标题；若变更涉及资格或评分条款，仍建议重新解析招标文件。</p>
+                )}
+
+                <p className="bm-impact-advice">{impactResult.advice}</p>
+              </>
+            )}
+          </div>
+        ) : null}
+      </AppDialog>
     </div>
   );
 }

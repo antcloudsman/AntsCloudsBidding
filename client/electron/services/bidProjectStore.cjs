@@ -1,4 +1,6 @@
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 
 /**
  * 投标项目主档（bid_project）。
@@ -46,7 +48,7 @@ function now() {
   return new Date().toISOString();
 }
 
-function createBidProjectStore({ db }) {
+function createBidProjectStore({ db, app }) {
   function ensureSchema() {
     db.exec(`
       CREATE TABLE IF NOT EXISTS bid_project (
@@ -81,7 +83,8 @@ function createBidProjectStore({ db }) {
       );
       CREATE INDEX IF NOT EXISTS idx_bid_project_event_project
         ON bid_project_event(project_id, id DESC);
-      /* 招标文件版本链：每次人工上传记一条，bid_project.tender_version_id 指向最新。 */
+      /* 招标文件版本链：每次人工上传记一条，bid_project.tender_version_id 指向最新。
+         markdown_path 保存该版合并后的招标正文快照，供版本间 diff（变更公告影响分析）。 */
       CREATE TABLE IF NOT EXISTS bid_project_tender_version (
         version_id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL,
@@ -89,6 +92,7 @@ function createBidProjectStore({ db }) {
         file_names_json TEXT NOT NULL DEFAULT '[]',
         content_hash TEXT NOT NULL DEFAULT '',
         markdown_chars INTEGER NOT NULL DEFAULT 0,
+        markdown_path TEXT NOT NULL DEFAULT '',
         source TEXT NOT NULL DEFAULT 'manual-upload',
         note TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
@@ -98,7 +102,41 @@ function createBidProjectStore({ db }) {
     `);
   }
 
+  /** 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段。 */
+  function ensureTenderMarkdownColumn() {
+    try {
+      const columns = db.prepare('PRAGMA table_info(bid_project_tender_version)').all();
+      if (!columns.some((column) => column.name === 'markdown_path')) {
+        db.exec("ALTER TABLE bid_project_tender_version ADD COLUMN markdown_path TEXT NOT NULL DEFAULT ''");
+      }
+    } catch {
+      // 表尚未创建时由 ensureSchema 负责。
+    }
+  }
+
   ensureSchema();
+  ensureTenderMarkdownColumn();
+
+  /** 版本快照目录：每个项目一个目录，便于人工排查与比对。 */
+  function tenderSnapshotDir(projectId) {
+    if (!app) return '';
+    return path.join(app.getPath('userData'), 'bid-projects', projectId);
+  }
+
+  /** 把该版合并后的招标正文落盘，返回相对可用的绝对路径（失败返回空串）。 */
+  function writeTenderSnapshot(projectId, versionId, markdown) {
+    const dir = tenderSnapshotDir(projectId);
+    if (!dir || !markdown) return '';
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `tender-${versionId}.md`);
+      fs.writeFileSync(file, markdown, 'utf-8');
+      return file;
+    } catch (error) {
+      console.warn('[bid-project] 保存招标正文快照失败', error?.message || String(error));
+      return '';
+    }
+  }
 
   function recordEvent(projectId, action, detail = '') {
     db.prepare('INSERT INTO bid_project_event (project_id, action, detail, created_at) VALUES (?, ?, ?, ?)')
@@ -249,18 +287,21 @@ function createBidProjectStore({ db }) {
     const versionId = crypto.randomUUID();
     const fileNames = Array.isArray(payload.fileNames) ? payload.fileNames.map(String) : [];
     const timestamp = now();
+    const markdownText = String(payload.markdown || '');
+    const markdownPath = writeTenderSnapshot(projectId, versionId, markdownText);
     db.prepare(`
       INSERT INTO bid_project_tender_version (
         version_id, project_id, file_name, file_names_json, content_hash,
-        markdown_chars, source, note, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        markdown_chars, markdown_path, source, note, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       versionId,
       projectId,
       fileNames[0] || String(payload.fileName || ''),
       JSON.stringify(fileNames),
-      String(payload.contentHash || ''),
-      Math.max(0, Math.floor(Number(payload.markdownChars) || 0)),
+      String(payload.contentHash || (markdownText ? crypto.createHash('sha256').update(markdownText).digest('hex') : '')),
+      Math.max(0, Math.floor(Number(payload.markdownChars) || markdownText.length || 0)),
+      markdownPath,
       String(payload.source || 'manual-upload'),
       String(payload.note || ''),
       timestamp,
@@ -297,6 +338,7 @@ function createBidProjectStore({ db }) {
       fileNames,
       contentHash: row.content_hash,
       markdownChars: row.markdown_chars,
+      markdownPath: row.markdown_path || '',
       source: row.source,
       note: row.note,
       createdAt: row.created_at,

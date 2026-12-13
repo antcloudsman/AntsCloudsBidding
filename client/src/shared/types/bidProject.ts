@@ -79,3 +79,36 @@ export interface BidProjectTenderUploadResult {
   version?: BidProjectTenderVersion;
   project?: BidProject;
 }
+
+/** 变更影响分类命中（按条款关键词）。 */
+export interface TenderImpactRisk {
+  id: 'qualification' | 'scoring' | 'rejection' | 'deadline' | 'deposit' | 'scope' | 'format';
+  label: string;
+  count: number;
+  samples: string[];
+}
+
+export interface TenderImpactOutlineHit {
+  title: string;
+  hitCount: number;
+}
+
+/** 变更公告影响分析结果。ready=false 时只有 reason/message。 */
+export interface TenderImpactResult {
+  ready: boolean;
+  reason?: 'no-baseline' | 'snapshot-missing' | 'missing-project';
+  message?: string;
+  identical?: boolean;
+  needsRework?: boolean;
+  versionCount?: number;
+  latest?: { versionId: string; fileName: string; createdAt: string; markdownChars: number };
+  previous?: { versionId: string; fileName: string; createdAt: string; markdownChars: number };
+  addedCount?: number;
+  removedCount?: number;
+  addedSamples?: string[];
+  removedSamples?: string[];
+  risks?: TenderImpactRisk[];
+  affectedOutline?: TenderImpactOutlineHit[];
+  summary?: string;
+  advice?: string;
+}

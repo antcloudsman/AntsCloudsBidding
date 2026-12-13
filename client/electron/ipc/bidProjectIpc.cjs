@@ -1,4 +1,5 @@
 const { ipcMain } = require('electron');
+const { analyzeTenderImpact } = require('../services/tenderImpactService.cjs');
 
 /**
  * 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。
@@ -23,6 +24,17 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     label: bidProjectStore.STAGE_LABELS[stage] || stage,
   })));
   ipcMain.handle('bidproject:tender-versions', (_event, projectId) => bidProjectStore.listTenderVersions(projectId));
+
+  /** 变更影响分析：比对最近两版招标文件，给出变更条款与受影响章节。 */
+  ipcMain.handle('bidproject:tender-impact', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) return { ready: false, reason: 'missing-project', message: '缺少项目标识' };
+    const versions = bidProjectStore.listTenderVersions(projectId);
+    return analyzeTenderImpact({
+      versions,
+      outlineTitles: Array.isArray(payload.outlineTitles) ? payload.outlineTitles : [],
+    });
+  });
 
   /** 上传招标文件：导入成功后记版本并推进阶段。 */
   ipcMain.handle('bidproject:upload-tender', async (_event, payload = {}) => {
@@ -55,6 +67,7 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       fileName: fileNames[0] || '',
       contentHash,
       markdownChars,
+      markdown: String(imported.markdown || ''),
       source: 'manual-upload',
       note: String(payload.note || ''),
     });
