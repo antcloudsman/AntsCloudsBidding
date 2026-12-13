@@ -1,7 +1,8 @@
 const { ipcMain, app } = require('electron');
 const path = require('node:path');
 const { analyzeTenderImpact } = require('../services/tenderImpactService.cjs');
-const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage } = require('../services/tenderAttachmentService.cjs');
+const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage, classifyAttachment } = require('../services/tenderAttachmentService.cjs');
+const { renderAndExtractAttachments } = require('../services/tenderAttachmentRenderer.cjs');
 
 /**
  * 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。
@@ -11,6 +12,8 @@ const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage } 
  * 并把项目阶段推进到 tender_uploaded。
  */
 function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar }) {
+  /** 渲染公告页时拿到的会话上下文（projectId -> { cookieHeader, referer }），供下载复用。 */
+  const renderContextCache = new Map();
   ipcMain.handle('bidproject:create-from-notice', (_event, payload) => bidProjectStore.createFromNotice(payload || {}));
   ipcMain.handle('bidproject:list', (_event, query) => bidProjectStore.list(query || {}));
   ipcMain.handle('bidproject:get', (_event, projectId) => bidProjectStore.get(projectId));
@@ -84,18 +87,44 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       };
     }
 
-    // 2) 兜底：自己打开公告页解析附件链接。
+    // 2) 静态解析：直接读 HTML 里的 href（快，无需渲染）
     if (!pageUrl) return { success: false, message: '该项目没有公告链接，无法解析附件' };
     const discovered = await discoverAttachmentsFromPage({ pageUrl });
-    if (!discovered.attachments.length) {
-      return { success: true, source: 'page', attachments: [], importableCount: 0, message: discovered.message };
+    if (discovered.attachments.length) {
+      return {
+        success: true,
+        source: 'page',
+        attachments: discovered.attachments,
+        importableCount: discovered.attachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
+        message: discovered.message,
+      };
+    }
+
+    // 3) 真渲染：多数平台把附件块交给前端 JS 渲染，静态 HTML 没有 href。
+    //    用隐藏 BrowserWindow 渲染一次再取 DOM，一套代码覆盖所有 JS 渲染站点。
+    const rendered = await renderAndExtractAttachments({ pageUrl });
+    if (rendered.cookieHeader || rendered.referer) {
+      renderContextCache.set(projectId, { cookieHeader: rendered.cookieHeader || '', referer: rendered.referer || pageUrl });
+    }
+    const renderedAttachments = rendered.attachments.map((item) => classifyAttachment(item));
+    if (renderedAttachments.length) {
+      return {
+        success: true,
+        source: 'render',
+        attachments: renderedAttachments,
+        importableCount: renderedAttachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
+        diagnostics: rendered.diagnostics,
+        message: rendered.message,
+      };
     }
     return {
       success: true,
       source: 'page',
-      attachments: discovered.attachments,
-      importableCount: discovered.attachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
-      message: discovered.message,
+      attachments: [],
+      importableCount: 0,
+      // 带上渲染诊断：说明是「真没附件」还是「有附件但抓不到」，便于支持与后续适配
+      diagnostics: rendered.diagnostics,
+      message: `${discovered.message}；${rendered.message}`,
     };
   });
 
@@ -112,7 +141,13 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     if (!selected.length) return { success: false, message: '没有选中要下载的附件' };
 
     const targetDir = path.join(app.getPath('userData'), 'bid-projects', projectId, 'attachments');
-    const results = await downloadAttachments({ attachments: selected, targetDir });
+    const ctx = renderContextCache.get(projectId) || {};
+    const results = await downloadAttachments({
+      attachments: selected,
+      targetDir,
+      cookieHeader: ctx.cookieHeader || '',
+      referer: ctx.referer || String(project.url || ''),
+    });
     const downloadedPaths = results.filter((item) => item.success && item.path).map((item) => item.path);
 
     if (!downloadedPaths.length) {

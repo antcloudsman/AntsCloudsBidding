@@ -141,9 +141,11 @@ export interface TenderAttachmentListResult {
   success: boolean;
   message: string;
   /** engine=引擎解析；page=桌面端解析公告页 */
-  source?: 'engine' | 'page';
+  source?: 'engine' | 'page' | 'render';
   attachments?: TenderAttachment[];
   importableCount?: number;
+  /** 渲染层诊断（排查「有附件字样但抓不到」时用）。 */
+  diagnostics?: Record<string, unknown>;
 }
 
 export interface TenderAttachmentDownloadResult {
