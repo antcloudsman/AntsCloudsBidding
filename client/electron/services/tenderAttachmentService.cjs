@@ -74,7 +74,12 @@ function safeFileName(name, fallbackExt) {
 }
 
 /** 下载单个附件到指定目录，返回本地路径。 */
-async function downloadOne({ attachment, targetDir, fetchImpl }) {
+async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = '', referer = '' }) {
+  // 头值全部净化成 ASCII（ByteString 要求），否则含中文的 URL/cookie 会让请求直接失败。
+  const asciiOnly = /^[\x20-\x7E]*$/;
+  const safeCookie = cookieHeader && asciiOnly.test(cookieHeader) ? cookieHeader : '';
+  const safeReferer = referer ? (asciiOnly.test(referer) ? referer : encodeURI(referer)) : '';
+
   if (!attachment || attachment.kind === 'unsupported' || attachment.kind === 'ignored') {
     throw new Error(attachment?.reason || '该附件不支持自动下载');
   }
@@ -86,6 +91,10 @@ async function downloadOne({ attachment, targetDir, fetchImpl }) {
       'user-agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
       accept: '*/*',
+      // 下载接口常要同一次会话的 Cookie + Referer，否则返回登录页 HTML。
+      // HTTP 头必须是 ByteString：公告 URL 常带中文，必须百分号编码否则 fetch 直接抛错。
+      ...(safeCookie ? { cookie: safeCookie } : {}),
+      ...(safeReferer ? { referer: safeReferer } : {}),
     },
   });
   if (!response.ok) {
@@ -119,7 +128,7 @@ async function downloadOne({ attachment, targetDir, fetchImpl }) {
  * 批量下载：逐个尝试，单个失败不影响其余，返回成功/失败清单。
  * 不并发（避免对同一站点造成压力）。
  */
-async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress }) {
+async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress, cookieHeader = '', referer = '' }) {
   const results = [];
   for (let index = 0; index < attachments.length; index += 1) {
     // 服务端重新分类：不信任渲染进程传来的 kind/extension（避免把压缩包伪装成可解析文件）。
@@ -130,7 +139,7 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
     }
     onProgress?.({ index, total: attachments.length, name: attachment.name });
     try {
-      const downloaded = await downloadOne({ attachment, targetDir, fetchImpl });
+      const downloaded = await downloadOne({ attachment, targetDir, fetchImpl, cookieHeader, referer });
       results.push({ ...attachment, success: true, path: downloaded.path, bytes: downloaded.bytes });
     } catch (error) {
       results.push({ ...attachment, success: false, reason: error?.message || String(error) });
