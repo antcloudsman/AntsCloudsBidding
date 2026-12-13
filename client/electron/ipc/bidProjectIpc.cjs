@@ -1,8 +1,9 @@
-const { ipcMain, app } = require('electron');
+const { ipcMain, app, BrowserWindow } = require('electron');
 const path = require('node:path');
 const { analyzeTenderImpact } = require('../services/tenderImpactService.cjs');
 const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage, classifyAttachment } = require('../services/tenderAttachmentService.cjs');
 const { renderAndExtractAttachments } = require('../services/tenderAttachmentRenderer.cjs');
+const { openLoginWindow } = require('../services/tenderLoginWindow.cjs');
 
 /**
  * 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。
@@ -114,6 +115,7 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
         attachments: renderedAttachments,
         importableCount: renderedAttachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
         diagnostics: rendered.diagnostics,
+        loginRequired: Boolean(rendered.loginRequired),
         message: rendered.message,
       };
     }
@@ -124,6 +126,9 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       importableCount: 0,
       // 带上渲染诊断：说明是「真没附件」还是「有附件但抓不到」，便于支持与后续适配
       diagnostics: rendered.diagnostics,
+      // 需登录时页面上的证据（checkLogin/登录文案/密码框），UI 据此引导用户登录
+      loginRequired: Boolean(rendered.loginRequired),
+      loginEvidence: rendered.loginEvidence || null,
       message: `${discovered.message}；${rendered.message}`,
     };
   });
@@ -193,6 +198,20 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       version: recorded.version,
       project: recorded.project,
     };
+  });
+/**
+   * 打开内嵌登录窗口：登录态与后续抓取共用同一 session，
+   * 关窗后用户直接重试「抓取附件」即可。只允许打开与公告同源的地址。
+   */
+  ipcMain.handle('bidproject:open-login-window', async (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) return { success: false, closed: false, message: '缺少项目标识' };
+    const project = bidProjectStore.get(projectId);
+    if (!project) return { success: false, closed: false, message: '项目不存在' };
+    const targetUrl = String(payload.url || project.url || '').trim();
+    if (!targetUrl) return { success: false, closed: false, message: '该项目没有公告链接' };
+    const parentWindow = BrowserWindow.getFocusedWindow() || undefined;
+    return openLoginWindow({ pageUrl: targetUrl, parentWindow });
   });
   /** 上传招标文件：导入成功后记版本并推进阶段。 */
   ipcMain.handle('bidproject:upload-tender', async (_event, payload = {}) => {
