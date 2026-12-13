@@ -1,7 +1,43 @@
 # 批量 / 静默导出 Word —— 技术方案
 
 > 目标：让「整本导出 Word」从必须人工点「另存为」变成可程序化指定输出路径，进而支持批量导出与后台静默导出。
-> 状态：**方案（本轮不改代码）**。所有代码锚点基于 0.1.0 源码实测位置。
+> 状态：**阶段 A（单文件静默导出）已实现并实测通过**；阶段 B/C 仍为方案。
+
+---
+
+## 0. 阶段 A 实施记录（2026-12-13 已完成）
+
+`exportService.cjs` 的 `exportWord(payload, onProgress)` 已支持 `output_path` 旁路：
+
+```js
+window.yibiao.export.exportWord({
+  source: 'technical-plan',
+  output_path: 'D:\\导出\\某项目标书.docx',   // 不传则仍弹原生「另存为」
+  overwrite: false,                          // 目标已存在时默认拒绝覆盖
+})
+```
+
+实现要点（对应 §1 的约束）：
+
+| 约束 | 处理 |
+| --- | --- |
+| `technicalExport.prepare()` 会整体替换 `payload` | 在 prepare **之前**读取 `output_path` / `overwrite` 存为局部变量 |
+| 目标目录不存在 | `fs.mkdirSync(dirname, { recursive: true })`，失败返回结构化错误 |
+| 同名覆盖 | 默认拒覆盖，返回 `{ success:false, conflict:true, target_path }`；显式 `overwrite:true` 才写 |
+| 无 `output_path` 的旧路径 | 保留原 `showSaveDialog` 分支，双轨兼容 |
+| 返回值 | 成功时带 `path` 与 `target_path`，便于批量调用方直接取用 |
+
+**实测证据**（打包产物 + CDP）：
+
+```
+静默导出: {"success":true,"path":"…\\silent2.docx","target_path":"…","message":"Word 已导出…","warnings":[]}
+首次不覆盖: {"success":false,"message":"目标文件已存在，未覆盖：…（如确认覆盖请传 overwrite: true）","conflict":true}
+overwrite:true 重导: {"success":true,...}
+产物核验: 74 KB，python-docx 读出 567 段落 / 4 表格，首段「第一章 项目概述」
+全程无「另存为」对话框
+```
+
+> 注意：dev 模式下导出助手是**框架依赖**构建（需本机 .NET 10 运行时）；打包产物用**自包含单文件**助手，不受影响。
 
 ---
 

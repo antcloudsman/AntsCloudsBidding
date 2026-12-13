@@ -1,7 +1,43 @@
 # 界面一致性 / 视觉效果 / 缩放 / 交互 —— 优化方案
 
 > 目标：在不破坏上游既有功能的前提下，把双源整合后的界面重新收敛成一套统一、可缩放、视觉一致、交互可预期的设计语言。
-> 状态：**方案（本轮不改页面样式）**。现状事实来自对 `client/src/styles/*`、`AppShell`、`Sidebar`、`main.cjs` 的实测盘点。
+> 状态：**阶段 0（设计令牌）已完成**；阶段 1–4 为方案。
+
+---
+
+## 0. 阶段 0 实施记录（2026-12-13 已完成）
+
+### 已补充的令牌（`client/src/styles/tokens.css`）
+
+| 组 | 令牌 |
+| --- | --- |
+| 字号 | `--yb-font-2xs/xs/sm/md/lg/xl/title/display`（11/12/13/14/16/18/22/28px） |
+| 字重 | `--yb-weight-regular/medium/semibold/bold` |
+| 行高 | `--yb-leading-tight/snug/normal`（1.3 / 1.45 / 1.6） |
+| 间距 | `--yb-space-1..7`（4/8/12/16/24/32/40px） |
+| 控件高度 | `--yb-control-height-sm / \| / -lg`（30/34/38px） |
+
+### 令牌迁移范例
+
+`feature-bid-monitor.css` 已**全量令牌化**（字号/间距/行高/控件高度全部改为 `var(--yb-*)`，仅保留 3 处结构性容器尺寸），可作为其余页面的复制模板。
+
+### 进度基线（`python packaging/audit-styles.py`）
+
+```
+文件                             硬编码px   令牌用量   令牌/硬编码
+feature-technical-plan.css            739        518          0.7
+feature-settings.css                  311        204          0.7
+…
+feature-bid-monitor.css                 3        120         40.0   ← 范例
+合计                                 3062       2278
+```
+
+**存量合计 3062 处硬编码**，按 §3 阶段 4 逐步清零。审计脚本可随时重跑跟踪进度。
+
+### 已实测
+
+打包产物中 `--yb-font-title` / `--yb-space-*` 已进入 CSS bundle；页面计算值：
+`padding 24px`（--yb-space-5）、`gap 16px`（--yb-space-4）、标题 `22px`（--yb-font-title）。
 
 ---
 

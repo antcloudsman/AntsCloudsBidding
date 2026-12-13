@@ -44,6 +44,41 @@
   /* 统一键盘焦点环 */
   --yb-focus-ring: 0 0 0 3px rgba(33, 116, 253, 0.22);
 
+  /* 字号阶梯：正文以 14px 为基准，标题只允许在此阶梯内取值，避免各页各自造字号 */
+  --yb-font-2xs: 11px;
+  --yb-font-xs: 12px;
+  --yb-font-sm: 13px;
+  --yb-font-md: 14px;
+  --yb-font-lg: 16px;
+  --yb-font-xl: 18px;
+  --yb-font-title: 22px;
+  --yb-font-display: 28px;
+
+  /* 字重：只用这四档 */
+  --yb-weight-regular: 400;
+  --yb-weight-medium: 500;
+  --yb-weight-semibold: 600;
+  --yb-weight-bold: 700;
+
+  /* 行高：紧凑用于元信息，正文用 1.6 提升中文可读性 */
+  --yb-leading-tight: 1.3;
+  --yb-leading-snug: 1.45;
+  --yb-leading-normal: 1.6;
+
+  /* 间距阶梯（4 的倍数）：padding / gap / margin 统一取自这里 */
+  --yb-space-1: 4px;
+  --yb-space-2: 8px;
+  --yb-space-3: 12px;
+  --yb-space-4: 16px;
+  --yb-space-5: 24px;
+  --yb-space-6: 32px;
+  --yb-space-7: 40px;
+
+  /* 控件高度：输入框与按钮保持同一档，避免同行错位 */
+  --yb-control-height-sm: 30px;
+  --yb-control-height: 34px;
+  --yb-control-height-lg: 38px;
+
   /* 统一过渡节奏：交互反馈用更快的 ease-out，跨状态切换用更柔和的曲线 */
   --yb-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --yb-duration-fast: 140ms;

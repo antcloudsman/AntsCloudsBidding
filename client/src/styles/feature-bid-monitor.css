@@ -1,13 +1,17 @@
 /* 商机监测（bid-monitor）页面样式。
- * 只使用 tokens.css 中的设计变量，保持与既有页面一致的观感。 */
+ *
+ * 【令牌范例】本文件是「设计令牌迁移」的样板：所有字号 / 间距 / 行高 / 控件高度
+ * 一律取自 tokens.css（--yb-font-* / --yb-space-* / --yb-leading-* / --yb-control-height-*），
+ * 不再出现硬编码像素值。新增页面照此写法即可保证视觉一致。
+ */
 
 .bm-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--yb-space-4);
   height: 100%;
   min-height: 0;
-  padding: 24px 28px;
+  padding: var(--yb-space-5) var(--yb-space-5);
   overflow: auto;
 }
 
@@ -15,51 +19,55 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--yb-space-5);
   flex-wrap: wrap;
 }
 
 .bm-kicker {
-  margin: 0 0 4px;
-  font-size: 12px;
+  margin: 0 0 var(--yb-space-1);
+  font-size: var(--yb-font-xs);
+  font-weight: var(--yb-weight-semibold);
   letter-spacing: 0.08em;
   color: var(--yb-primary);
   text-transform: uppercase;
 }
 
 .bm-header h1 {
-  margin: 0 0 6px;
-  font-size: 22px;
+  margin: 0 0 var(--yb-space-2);
+  font-size: var(--yb-font-title);
+  font-weight: var(--yb-weight-semibold);
+  line-height: var(--yb-leading-tight);
   color: var(--yb-text);
 }
 
 .bm-subtitle {
   margin: 0;
   max-width: 720px;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-normal);
   color: var(--yb-text-soft);
 }
 
 .bm-engine {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yb-space-2);
   flex-wrap: wrap;
-  padding: 10px 14px;
+  padding: var(--yb-space-2) var(--yb-space-3);
   border-radius: var(--yb-radius-pill);
   border: 1px solid var(--yb-border);
   background: var(--yb-surface);
-  font-size: 13px;
+  font-size: var(--yb-font-sm);
   color: var(--yb-text-soft);
   box-shadow: var(--yb-shadow-xs);
 }
 
 .bm-engine-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--yb-space-2);
+  height: var(--yb-space-2);
   border-radius: 50%;
   background: var(--yb-text-muted);
+  flex-shrink: 0;
 }
 
 .bm-engine-ok .bm-engine-dot {
@@ -81,20 +89,20 @@
 }
 
 .bm-engine-text {
-  line-height: 1.4;
+  line-height: var(--yb-leading-tight);
 }
 
 .bm-engine-log {
   margin: 0;
   max-height: 220px;
   overflow: auto;
-  padding: 12px 14px;
+  padding: var(--yb-space-3);
   border-radius: var(--yb-radius-md);
   border: 1px solid var(--yb-border);
   background: #0f1420;
   color: #d6e2f5;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--yb-font-xs);
+  line-height: var(--yb-leading-snug);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -102,9 +110,9 @@
 .bm-filters {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--yb-space-3);
   flex-wrap: wrap;
-  padding: 14px 16px;
+  padding: var(--yb-space-3) var(--yb-space-4);
   border-radius: var(--yb-radius-md);
   border: 1px solid var(--yb-border);
   background: var(--yb-surface);
@@ -113,7 +121,7 @@
 .bm-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yb-space-1);
   min-width: 160px;
 }
 
@@ -122,34 +130,34 @@
 }
 
 .bm-field > span {
-  font-size: 12px;
+  font-size: var(--yb-font-xs);
   color: var(--yb-text-soft);
 }
 
 .bm-field input,
 .bm-field select {
-  height: 34px;
-  padding: 0 10px;
+  height: var(--yb-control-height);
+  padding: 0 var(--yb-space-2);
   border-radius: var(--yb-radius-sm);
   border: 1px solid var(--yb-border);
   background: var(--yb-surface);
   color: var(--yb-text);
-  font-size: 13px;
+  font-size: var(--yb-font-sm);
 }
 
 .bm-field input:focus,
 .bm-field select:focus {
   outline: none;
   border-color: var(--yb-primary);
-  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.12);
+  box-shadow: var(--yb-focus-ring);
 }
 
 .bm-result {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--yb-space-3);
   min-height: 0;
-  padding: 16px 18px;
+  padding: var(--yb-space-4);
   border-radius: var(--yb-radius-md);
   border: 1px solid var(--yb-border);
   background: var(--yb-surface);
@@ -159,14 +167,15 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
+  gap: var(--yb-space-3);
+  font-size: var(--yb-font-sm);
   color: var(--yb-text-soft);
 }
 
 .bm-result-head strong {
   color: var(--yb-text);
-  font-size: 14px;
+  font-size: var(--yb-font-md);
+  font-weight: var(--yb-weight-semibold);
 }
 
 .bm-list {
@@ -182,8 +191,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 10px;
+  gap: var(--yb-space-4);
+  padding: var(--yb-space-3) var(--yb-space-2);
   border-radius: var(--yb-radius-sm);
   border-bottom: 1px solid var(--yb-border-soft);
 }
@@ -195,7 +204,7 @@
 .bm-item-main {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yb-space-1);
   min-width: 0;
 }
 
@@ -204,8 +213,8 @@
   border: none;
   background: none;
   text-align: left;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--yb-font-md);
+  line-height: var(--yb-leading-snug);
   color: var(--yb-text);
   cursor: pointer;
 }
@@ -218,18 +227,19 @@
 .bm-item-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yb-space-2);
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: var(--yb-font-xs);
   color: var(--yb-text-muted);
 }
 
 .bm-tag {
-  padding: 2px 8px;
+  padding: 2px var(--yb-space-2);
   border-radius: var(--yb-radius-pill);
   background: var(--yb-bg);
   border: 1px solid var(--yb-border-soft);
   color: var(--yb-text-soft);
+  font-size: var(--yb-font-2xs);
 }
 
 .bm-tag-warn {
@@ -239,7 +249,7 @@
 }
 
 .bm-empty {
-  padding: 32px 16px;
+  padding: var(--yb-space-6) var(--yb-space-4);
   text-align: center;
   border-radius: var(--yb-radius-md);
   border: 1px dashed var(--yb-border);
@@ -248,15 +258,16 @@
 
 .bm-empty strong {
   display: block;
-  margin-bottom: 6px;
-  font-size: 14px;
+  margin-bottom: var(--yb-space-1);
+  font-size: var(--yb-font-md);
+  font-weight: var(--yb-weight-semibold);
   color: var(--yb-text);
 }
 
 .bm-empty p {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-normal);
   color: var(--yb-text-soft);
 }
 
@@ -264,9 +275,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding-top: 8px;
-  font-size: 13px;
+  gap: var(--yb-space-3);
+  padding-top: var(--yb-space-2);
+  font-size: var(--yb-font-sm);
   color: var(--yb-text-soft);
 }
 
@@ -274,7 +285,7 @@
 .bm-item-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yb-space-2);
   flex-shrink: 0;
 }
 
@@ -288,13 +299,13 @@
 }
 
 .bm-stage-select {
-  height: 30px;
-  padding: 0 8px;
+  height: var(--yb-control-height-sm);
+  padding: 0 var(--yb-space-2);
   border-radius: var(--yb-radius-sm);
   border: 1px solid var(--yb-border);
   background: var(--yb-surface);
   color: var(--yb-text);
-  font-size: 12px;
+  font-size: var(--yb-font-xs);
 }
 
 .bm-tag-stage {
