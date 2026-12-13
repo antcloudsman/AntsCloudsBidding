@@ -21,9 +21,9 @@
 
 ---
 
-## 2. 图标（logomark）—— ⚠️ 当前为占位资产
+## 2. 图标（logomark）—— ✅ 已接入正式 LOGO
 
-> **状态：占位（PLACEHOLDER）。** 正式图标由项目所有者后续自行设计。仓库内 `docs/assets/brand/` 的两份文件仅用于让打包链路、README、favicon 有可用输入，**不构成最终品牌资产**。
+> **状态：已交付。** 正式 LOGO 位于 `images/logo.png`（1233×1233 RGBA），由 `packaging/gen_icons.py` 生成全套图标：`client/assets/icon_{16..256}.png`、`icon.ico`(7 尺寸)、`icon.icns`(7 尺寸)、`docs/assets/brand/icon-1024.png`。换图只需替换 `images/logo.png` 后重跑脚本并重新打包。
 
 ### 2.0 替换约定（设计方按此交付即可无缝替换）
 

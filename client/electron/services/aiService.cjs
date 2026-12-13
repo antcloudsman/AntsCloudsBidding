@@ -412,6 +412,15 @@ function createHeaders(apiKey, provider) {
 }
 
 function trackAiRequest(app, config, payload) {
+  // 【整合差异】不再向任何上游服务上报 AI 请求统计（模型名、token 用量、client_id 等）。
+  // 调用点保留，行为置空；如需统计请改为写本地日志并重新评估告知流程。
+  void app;
+  void config;
+  void payload;
+  return;
+}
+
+function trackAiRequestLegacy(app, config, payload) {
   void Promise.resolve()
     .then(() => {
       const imageConfig = config.image_model || {};
@@ -2885,6 +2894,22 @@ function createAiService({ app, configStore }) {
     },
 
     async getModelInfo(modelName) {
+      const normalizedModelName = String(modelName || '').trim();
+      if (!normalizedModelName) {
+        return { success: false, message: '请先填写文本模型名称', modelName: '', model: null, syncedAt: '' };
+      }
+      // 【整合差异】上游模型信息查询（会把模型名发往 analytics.agnet.top）已停用，
+      // 直接提示手动填写，确保不再对外发送任何模型信息。
+      return {
+        success: false,
+        message: `模型信息查询已停用，请手动填写 ${normalizedModelName} 的上下文长度等参数`,
+        modelName: normalizedModelName,
+        model: null,
+        syncedAt: '',
+      };
+    },
+
+    async getModelInfoLegacy(modelName) {
       const normalizedModelName = String(modelName || '').trim();
       if (!normalizedModelName) {
         return { success: false, message: '请先填写文本模型名称', modelName: '', model: null, syncedAt: '' };

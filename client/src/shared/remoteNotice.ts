@@ -62,22 +62,9 @@ export function dismissRemoteNotice(noticeId: string) {
 
 // 公告弹窗展示后上报一次送达计数。
 export async function reportRemoteNoticeDelivered(notice: Pick<RemoteNotice, 'id' | 'projectName'>) {
-  const response = await fetch(`${NOTICE_ENDPOINT}/delivered`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      projectName: notice.projectName || PROJECT_NAME,
-      noticeId: notice.id,
-    }),
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    console.info(LOG_PREFIX, 'delivery report failed', response.status);
-  }
+  // 【整合差异】不再向任何上游服务上报；保留函数签名以维持调用点。
+  void notice;
+  return;
 }
 
 // 旧 KV 没有类型标记时按文字公告读取；新图片公告保留媒体配置。
@@ -104,27 +91,9 @@ function normalizeNotice(notice: RemoteNotice | null | undefined): RemoteNotice 
 }
 
 // 仅明确成功返回空公告时返回 null；请求失败抛错，不能误清理缓存。
-export async function fetchRemoteNotice() {
-  const url = new URL(NOTICE_ENDPOINT);
-  url.searchParams.set('projectName', PROJECT_NAME);
-
-  const response = await fetch(url.toString(), {
-    headers: {
-      Accept: 'application/json',
-    },
-    cache: 'no-store',
-  });
-
-  if (!response.ok) throw new Error(`公告请求失败：${response.status}`);
-
-  const data = await response.json() as RemoteNoticeResponse;
-  if (data?.code !== 0 || !Object.prototype.hasOwnProperty.call(data, 'notice')) {
-    throw new Error('公告响应无效');
-  }
-
-  const notice = normalizeNotice(data.notice);
-  console.info(LOG_PREFIX, 'normalized notice', notice?.id || null);
-  return notice;
+export async function fetchRemoteNotice(): Promise<RemoteNotice | null> {
+  // 【整合差异】上游公告服务已停用：不再联网，按「无公告」处理。
+  return null;
 }
 
 async function requestNoticeList<T>(path = '') {
@@ -141,30 +110,15 @@ async function requestNoticeList<T>(path = '') {
 }
 
 // 读取全部启用的公告，服务端已按更新时间倒序；失败时抛错，由弹窗展示重试。
-export async function fetchNoticeList() {
-  const data = await requestNoticeList<NoticeListResponse>();
-  if (data?.code !== 0 || !Array.isArray(data.notices)) {
-    throw new Error('公告响应无效');
-  }
-
-  return data.notices.map((item) => ({
-    id: String(item.id || ''),
-    clientNoticeId: String(item.clientNoticeId || ''),
-    ...noticePresentation(item),
-    updatedAt: String(item.updatedAt || ''),
-  }));
+export async function fetchNoticeList(): Promise<NoticeEntry[]> {
+  // 【整合差异】上游公告服务已停用：不再联网，返回空列表。
+  return [];
 }
 
 // 读取最新启用公告的更新时间，供红点轮询；失败返回 null，保持原红点状态。
-export async function fetchLatestNoticeUpdatedAt() {
-  try {
-    const data = await requestNoticeList<NoticeLatestResponse>('/latest');
-    if (data?.code !== 0) return null;
-    return String(data.latestUpdatedAt || '');
-  } catch (error) {
-    console.info(LOG_PREFIX, 'latest check failed', error);
-    return null;
-  }
+export async function fetchLatestNoticeUpdatedAt(): Promise<string | null> {
+  // 【整合差异】上游公告服务已停用：红点恒为无更新。
+  return null;
 }
 
 export function readSeenNoticeUpdatedAt() {
