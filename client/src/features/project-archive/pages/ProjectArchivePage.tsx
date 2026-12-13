@@ -1,0 +1,406 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppDialog, InlineSpinner, useToast } from '../../../shared/ui';
+import type { WorkspaceSlotManifest } from '../../../shared/types';
+
+interface BatchItemResult {
+  slotId: string;
+  name: string;
+  success: boolean;
+  message: string;
+  path?: string;
+}
+
+/**
+ * 生成槽位标识。
+ * 主进程只接受 ASCII 的 [A-Za-z0-9._-]，所以这里不能用项目名（可能含中文），
+ * 统一用「proj-时间戳-随机后缀」；人类可读的名称另存在 manifest.name。
+ */
+function createSlotId() {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+  const suffix = Math.random().toString(36).slice(2, 7);
+  return `proj-${stamp}-${suffix}`;
+}
+
+/** 打开弹窗时的默认名称：带时间戳，避免用户直接点保存时同名的困惑。 */
+function createDefaultName() {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `投标项目 ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatTime(value: string) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function ProjectArchivePage() {
+  const { showToast } = useToast();
+  const bridge = window.yibiao?.workspaceSlots;
+  const exportBridge = window.yibiao?.export;
+  const fileBridge = window.yibiao?.file;
+
+  const [slots, setSlots] = useState<WorkspaceSlotManifest[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState('');
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<WorkspaceSlotManifest | null>(null);
+  const [loadedSlotId, setLoadedSlotId] = useState('');
+  const [batchResults, setBatchResults] = useState<BatchItemResult[]>([]);
+  const [batchMessage, setBatchMessage] = useState('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!bridge) return;
+    try {
+      const result = await bridge.list();
+      if (mountedRef.current) setSlots(result?.slots || []);
+    } catch (error) {
+      if (mountedRef.current) showToast(error instanceof Error ? error.message : '读取项目档失败', 'error');
+    }
+  }, [bridge, showToast]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const handleSave = async () => {
+    if (!bridge) return;
+    const name = saveName.trim();
+    if (!name) {
+      showToast('请填写项目名称', 'info');
+      return;
+    }
+    setBusy('save');
+    try {
+      const result = await bridge.save({ slotId: createSlotId(), name });
+      showToast(`已另存为项目档：${result?.slot?.name || name}`, 'success');
+      setSaveOpen(false);
+      setSaveName('');
+      await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '另存为项目档失败', 'error');
+    } finally {
+      if (mountedRef.current) setBusy('');
+    }
+  };
+
+  const handleLoad = async (slot: WorkspaceSlotManifest) => {
+    if (!bridge) return;
+    setBusy(`load:${slot.slotId}`);
+    try {
+      await bridge.load(slot.slotId);
+      setLoadedSlotId(slot.slotId);
+      showToast(`已载入项目档：${slot.name}`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '载入项目档失败', 'error');
+    } finally {
+      if (mountedRef.current) setBusy('');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!bridge || !pendingDelete) return;
+    setBusy(`remove:${pendingDelete.slotId}`);
+    try {
+      await bridge.remove(pendingDelete.slotId);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(pendingDelete.slotId);
+        return next;
+      });
+      if (loadedSlotId === pendingDelete.slotId) setLoadedSlotId('');
+      showToast(`已删除项目档：${pendingDelete.name}`, 'success');
+      setPendingDelete(null);
+      await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '删除项目档失败', 'error');
+    } finally {
+      if (mountedRef.current) setBusy('');
+    }
+  };
+
+  const toggleSelected = (slotId: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(slotId)) next.delete(slotId);
+      else next.add(slotId);
+      return next;
+    });
+  };
+
+  /** 批量导出：逐个载入槽位 → 导出 Word → 汇总。结束后尽量载回原项目。 */
+  const handleBatchExport = async () => {
+    if (!bridge || !exportBridge || !fileBridge) return;
+    const targets = slots.filter((slot) => selected.has(slot.slotId));
+    if (!targets.length) {
+      showToast('请先勾选要导出的项目档', 'info');
+      return;
+    }
+
+    const picked = await fileBridge.selectDirectory({ title: '选择批量导出目录' });
+    if (!picked?.success || !picked.path) {
+      if (!picked?.canceled) showToast(picked?.message || '未选择输出目录', 'error');
+      return;
+    }
+    const outputDir = picked.path;
+    const restoreTo = loadedSlotId;
+
+    setBusy('batch');
+    setBatchResults([]);
+    setBatchMessage('');
+
+    const results: BatchItemResult[] = [];
+    for (let index = 0; index < targets.length; index += 1) {
+      const slot = targets[index];
+      setBatchMessage(`正在导出 ${index + 1}/${targets.length}：${slot.name}`);
+      try {
+        await bridge.load(slot.slotId);
+        const fileName = `${slot.name || slot.slotId}.docx`.replace(/[\\/:*?"<>|]/g, '_');
+        const outcome = await exportBridge.exportWordBatch({
+          batchId: `archive-${slot.slotId}`,
+          overwrite: true,
+          tasks: [{ source: 'technical-plan', output_path: `${outputDir}\\${fileName}`, label: slot.name }],
+        });
+        const item = outcome?.successItems?.[0];
+        results.push({
+          slotId: slot.slotId,
+          name: slot.name,
+          success: Boolean(outcome?.success),
+          message: item ? '已导出' : (outcome?.failedItems?.[0]?.reason || outcome?.message || '导出未成功'),
+          path: item?.path,
+        });
+      } catch (error) {
+        results.push({
+          slotId: slot.slotId,
+          name: slot.name,
+          success: false,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      if (mountedRef.current) setBatchResults([...results]);
+    }
+
+    if (restoreTo) {
+      try {
+        await bridge.load(restoreTo);
+        setLoadedSlotId(restoreTo);
+      } catch {
+        setLoadedSlotId('');
+      }
+    }
+
+    const ok = results.filter((item) => item.success).length;
+    const message = `批量导出完成：成功 ${ok} 项，失败 ${results.length - ok} 项`;
+    if (mountedRef.current) {
+      setBatchMessage(message);
+      setBusy('');
+    }
+    showToast(message, ok === results.length ? 'success' : 'error');
+  };
+
+  const allSelected = slots.length > 0 && slots.every((slot) => selected.has(slot.slotId));
+
+  return (
+    <div className="pa-page">
+      <header className="pa-header">
+        <div>
+          <p className="pa-kicker">项目档</p>
+          <h1>投标项目档案</h1>
+          <p className="pa-subtitle">
+            工作区同一时间只容纳一个投标项目。把当前项目另存为档案后即可切换；勾选多个档案可一键批量导出 Word。
+          </p>
+        </div>
+        <div className="pa-actions">
+          <button
+            type="button"
+            className="primary-action"
+            onClick={() => {
+              // 预填默认名称：用户不改也能直接保存，避免空名导致保存无反应。
+              setSaveName(createDefaultName());
+              setSaveOpen(true);
+            }}
+            disabled={Boolean(busy)}
+          >
+            另存为项目档
+          </button>
+          <button
+            type="button"
+            className="secondary-action"
+            onClick={() => void handleBatchExport()}
+            disabled={Boolean(busy) || selected.size === 0}
+          >
+            {busy === 'batch' ? '批量导出中…' : `批量导出（${selected.size}）`}
+          </button>
+        </div>
+      </header>
+
+      {batchMessage ? <div className="pa-banner">{batchMessage}</div> : null}
+
+      <section className="pa-card">
+        <div className="pa-card-head">
+          <strong>{`共 ${slots.length} 个项目档`}</strong>
+          <div className="pa-card-head-actions">
+            {busy === 'save' || busy.startsWith('load:') || busy.startsWith('remove:') ? <InlineSpinner /> : null}
+            <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => void refresh()}>
+              刷新
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              disabled={slots.length === 0 || Boolean(busy)}
+              onClick={() => setSelected(allSelected ? new Set() : new Set(slots.map((slot) => slot.slotId)))}
+            >
+              {allSelected ? '取消全选' : '全选'}
+            </button>
+          </div>
+        </div>
+
+        {!bridge ? (
+          <div className="pa-empty">
+            <strong>当前不在桌面客户端内运行</strong>
+            <p>项目档保存在本机客户端。</p>
+          </div>
+        ) : slots.length === 0 ? (
+          <div className="pa-empty">
+            <strong>还没有项目档</strong>
+            <p>先在「投标文件」里准备好项目，再点右上角「另存为项目档」。</p>
+          </div>
+        ) : (
+          <ul className="pa-list">
+            {slots.map((slot) => (
+              <li key={slot.slotId} className={`pa-item${loadedSlotId === slot.slotId ? ' is-loaded' : ''}`}>
+                <label className="pa-item-check">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(slot.slotId)}
+                    onChange={() => toggleSelected(slot.slotId)}
+                    aria-label={`选择 ${slot.name}`}
+                  />
+                </label>
+                <div className="pa-item-main">
+                  <div className="pa-item-title">
+                    <strong>{slot.name}</strong>
+                    {loadedSlotId === slot.slotId ? <span className="pa-tag pa-tag-active">已载入</span> : null}
+                  </div>
+                  <div className="pa-item-meta">
+                    <span>保存于 {formatTime(slot.savedAt)}</span>
+                    <span>体量 {formatBytes(slot.bytes)}</span>
+                    <span>{slot.hasAgentTaskFiles ? '含正文工作区' : '无正文文件'}</span>
+                    <span className="pa-item-id">{slot.slotId}</span>
+                  </div>
+                </div>
+                <div className="pa-item-actions">
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={Boolean(busy)}
+                    onClick={() => void handleLoad(slot)}
+                  >
+                    {busy === `load:${slot.slotId}` ? '载入中…' : '载入'}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button pa-danger"
+                    disabled={Boolean(busy)}
+                    onClick={() => setPendingDelete(slot)}
+                  >
+                    删除
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {batchResults.length ? (
+        <section className="pa-card">
+          <div className="pa-card-head">
+            <strong>批量导出结果</strong>
+            <span>{`成功 ${batchResults.filter((item) => item.success).length} / ${batchResults.length}`}</span>
+          </div>
+          <ul className="pa-list">
+            {batchResults.map((item) => (
+              <li key={item.slotId} className="pa-item">
+                <div className="pa-item-main">
+                  <div className="pa-item-title">
+                    <strong>{item.name}</strong>
+                    <span className={`pa-tag ${item.success ? 'pa-tag-ok' : 'pa-tag-fail'}`}>
+                      {item.success ? '成功' : '失败'}
+                    </span>
+                  </div>
+                  <div className="pa-item-meta">
+                    <span>{item.success ? item.path : item.message}</span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <AppDialog
+        open={saveOpen}
+        onOpenChange={setSaveOpen}
+        title="另存为项目档"
+        description="把当前工作区的目录、正文、招标文件和模板整体保存为一个项目档，之后可随时载入。"
+        actions={
+          <>
+            <button type="button" className="secondary-action" onClick={() => setSaveOpen(false)}>
+              取消
+            </button>
+            <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={busy === 'save'}>
+              {busy === 'save' ? '保存中…' : '保存'}
+            </button>
+          </>
+        }
+      >
+        <label className="pa-field">
+          <span>项目名称</span>
+          <input
+            type="text"
+            value={saveName}
+            placeholder="例如：某某医院智慧系统投标"
+            onChange={(event) => setSaveName(event.target.value)}
+          />
+        </label>
+      </AppDialog>
+
+      <AppDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title="删除项目档"
+        description={`将删除「${pendingDelete?.name || ''}」及其所有文件，且不可恢复。`}
+        actions={
+          <>
+            <button type="button" className="secondary-action" onClick={() => setPendingDelete(null)}>
+              取消
+            </button>
+            <button type="button" className="danger-action" onClick={() => void handleDelete()}>
+              确认删除
+            </button>
+          </>
+        }
+      />
+    </div>
+  );
+}
+
+export default ProjectArchivePage;

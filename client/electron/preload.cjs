@@ -231,6 +231,7 @@ const bridge = {
     selectDuplicateCheckFiles: (options) => ipcRenderer.invoke('file:select-duplicate-check-files', options),
     selectBlindCheckFile: (options) => ipcRenderer.invoke('file:select-blind-check-file', options),
     selectBlindCheckTenderFile: () => ipcRenderer.invoke('file:select-blind-check-tender-file'),
+    selectDirectory: (options) => ipcRenderer.invoke('file:select-directory', options),
     /** 把拖拽进来的 File 对象换成本地绝对路径，供各上传区拖拽导入使用 */
     getPathForFile: (file) => webUtils.getPathForFile(file),
   },

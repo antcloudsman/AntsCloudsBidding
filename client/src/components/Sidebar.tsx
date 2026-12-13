@@ -16,6 +16,7 @@ interface SidebarProps {
 
 const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>> = {
   'bid-monitor': RadarIcon,
+  'project-archive': ArchiveIcon,
   'bid-generation': BidGenerationIcon,
   'technical-plan': DocumentIcon,
   'feasibility-report': DocumentIcon,
