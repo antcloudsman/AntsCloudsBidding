@@ -99,6 +99,58 @@ export interface WordExportRequest {
   [key: string]: unknown;
 }
 
+/** 批量导出的单个任务。 */
+export interface WordExportBatchTask {
+  /**
+   * technical-plan：导出当前工作区里的投标项目（可配合 export_format 换模板）；
+   * payload：调用方自带完整快照，不读工作区。
+   */
+  source?: 'technical-plan' | 'payload';
+  output_path: string;
+  overwrite?: boolean;
+  export_format?: unknown;
+  payload?: Record<string, unknown>;
+  /** 仅用于进度显示与失败清单，缺省用 output_path。 */
+  label?: string;
+}
+
+export interface WordExportBatchRequest {
+  tasks: WordExportBatchTask[];
+  /** 整批默认是否允许覆盖已存在文件。 */
+  overwrite?: boolean;
+  batchId?: string;
+}
+
+export interface WordExportBatchProgressEvent {
+  batchId?: string;
+  phase: 'started' | 'item-started' | 'item-success' | 'item-failed' | 'done' | 'error';
+  total: number;
+  done: number;
+  index?: number;
+  label?: string;
+  message: string;
+}
+
+export interface WordExportBatchFailure {
+  index: number;
+  label: string;
+  reason: string;
+  /** validate=参数不合法；conflict=目标已存在；export=导出过程失败。 */
+  phase: 'validate' | 'conflict' | 'export';
+  conflict?: boolean;
+}
+
+export interface WordExportBatchResult {
+  success: boolean;
+  busy?: boolean;
+  message: string;
+  total?: number;
+  successCount?: number;
+  failedCount?: number;
+  successItems: Array<{ index: number; label: string; path: string }>;
+  failedItems: WordExportBatchFailure[];
+}
+
 export interface CheckResultExportResult {
   success: boolean;
   canceled?: boolean;
@@ -994,9 +1046,12 @@ export interface YibiaoBridge {
   };
   export: {
     exportWord: (payload: WordExportRequest) => Promise<WordExportResult>;
+    /** 批量导出：串行执行一组任务，单条失败不影响其余。 */
+    exportWordBatch: (request: WordExportBatchRequest) => Promise<WordExportBatchResult>;
     /** 用户取消正文结构确认时结束该次导出请求。 */
     openFile: (filePath: string) => Promise<{ success: boolean }>;
     onWordExportProgress: (callback: (event: WordExportProgressEvent) => void) => () => void;
+    onWordBatchProgress: (callback: (event: WordExportBatchProgressEvent) => void) => () => void;
   };
   systemFonts: {
     list: () => Promise<string[]>;

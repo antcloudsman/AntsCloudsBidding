@@ -396,11 +396,18 @@ const bridge = {
   },
   export: {
     exportWord: (payload) => ipcRenderer.invoke('export:word', payload),
+    // 批量导出：串行执行一组任务，单条失败不影响其余。
+    exportWordBatch: (request) => ipcRenderer.invoke('export:word-batch', request),
     openFile: (filePath) => ipcRenderer.invoke('export:open-file', filePath),
     onWordExportProgress: (callback) => {
       const listener = (_event, payload) => callback(payload);
       ipcRenderer.on('export:word-progress', listener);
       return () => ipcRenderer.removeListener('export:word-progress', listener);
+    },
+    onWordBatchProgress: (callback) => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('export:word-batch-progress', listener);
+      return () => ipcRenderer.removeListener('export:word-batch-progress', listener);
     },
   },
   systemFonts: {
