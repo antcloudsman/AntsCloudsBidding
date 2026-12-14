@@ -431,6 +431,21 @@ const bridge = {
       return () => ipcRenderer.removeListener('export:word-batch-progress', listener);
     },
   },
+  // P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）
+  subscriptions: {
+    list: () => ipcRenderer.invoke('subscription:list'),
+    get: (subscriptionId) => ipcRenderer.invoke('subscription:get', subscriptionId),
+    save: (payload) => ipcRenderer.invoke('subscription:save', payload),
+    remove: (subscriptionId) => ipcRenderer.invoke('subscription:remove', subscriptionId),
+    scanNow: () => ipcRenderer.invoke('subscription:scan-now'),
+  },
+  inbox: {
+    list: (query) => ipcRenderer.invoke('inbox:list', query),
+    unreadCount: () => ipcRenderer.invoke('inbox:unread-count'),
+    setStatus: (payload) => ipcRenderer.invoke('inbox:set-status', payload),
+    approveToProject: (payload) => ipcRenderer.invoke('inbox:approve-to-project', payload),
+    discard: (payload) => ipcRenderer.invoke('inbox:discard', payload),
+  },
   // 投标项目存档槽位：整体保存/恢复当前工作区（同一时间只有一个项目在工作区）。
   workspaceSlots: {
     list: () => ipcRenderer.invoke('workspace-slot:list'),

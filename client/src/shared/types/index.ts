@@ -154,3 +154,12 @@ export type {
   RejectionFindingType,
   RejectionResultTab,
 } from '../../features/rejection-check/types';
+
+export type {
+  InboxItem,
+  InboxListResult,
+  InboxStatus,
+  MonitorSubscription,
+  SubscriptionSaveRequest,
+  SubscriptionScanResult,
+} from './subscription';

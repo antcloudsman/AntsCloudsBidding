@@ -39,6 +39,9 @@ const { createBidMonitorSidecar } = require('../services/bidMonitorSidecar.cjs')
 const { createBidProjectStore } = require('../services/bidProjectStore.cjs');
 const { createWorkspaceSlotStore } = require('../services/workspaceSlotStore.cjs');
 const { createProjectWorkspaceService } = require('../services/projectWorkspaceService.cjs');
+const { createSubscriptionStore } = require('../services/subscriptionStore.cjs');
+const { createSubscriptionScanner } = require('../services/subscriptionScanner.cjs');
+const { registerSubscriptionIpc } = require('./subscriptionIpc.cjs');
 const { createConfigStore } = require('../services/configStore.cjs');
 const { createCredentialLibraryService } = require('../services/credentialLibraryService.cjs');
 const { createDeveloperExpansionReplaceTestService } = require('../services/developerExpansionReplaceTest.cjs');
@@ -357,6 +360,12 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   // 投标项目存档槽位：整体快照/恢复 technical_plan_* 表与相关文件目录。
   const workspaceSlotStore = createWorkspaceSlotStore({ app, db: sqliteDatabase.db });
   // P0：项目 ↔ 工作区强绑定（切换前保存、任务运行中拒绝切换）
+  // P1：订阅 + 站内收件箱（产品侧数据，不改引擎）
+  const subscriptionStore = createSubscriptionStore({ db: sqliteDatabase.db });
+  const subscriptionScanner = createSubscriptionScanner({
+    subscriptionStore,
+    getSidecar: () => sharedBidMonitorSidecar,
+  });
   const projectWorkspaceService = createProjectWorkspaceService({
     bidProjectStore,
     workspaceSlotStore,
@@ -398,6 +407,11 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   // sidecar 在本行之后才创建，用 getter 惰性取，避免 TDZ
   registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar, projectWorkspaceService });
   registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
+  registerSubscriptionIpc({ subscriptionStore, subscriptionScanner, bidProjectStore });
+  // 已有启用中的订阅 → 随应用启动恢复后台扫描；否则保持惰性（不拉起引擎）
+  if (subscriptionStore.listSubscriptions().some((item) => item.enabled)) {
+    subscriptionScanner.start();
+  }
   registerTemplateIpc({ templateStore, openXmlHelperService });
   registerOfficialInvoiceIpc({ officialInvoiceStore: createOfficialInvoiceStore({ db: sqliteDatabase.db }) });
   registerTaskIpc({ taskService });
@@ -476,6 +490,8 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
     donationService.close?.();
     await agentService.close?.();
     autoConfirmationService.close?.();
+    // P1：先停订阅扫描，避免退出过程中还在请求引擎
+    subscriptionScanner.stop();
     await bidMonitorSidecar.close();
     await openXmlHelperService.close?.();
     await openXmlHelperService.closeBlindCheck?.();
