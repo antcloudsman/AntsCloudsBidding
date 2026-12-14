@@ -715,3 +715,222 @@
   padding: var(--yb-space-6px) var(--yb-space-14px);
   font-size: var(--yb-font-sm);
 }
+
+/* P1：监测订阅与站内收件箱 */
+.bm-subscription-trigger {
+  position: relative;
+}
+
+.bm-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: var(--yb-space-4px);
+  padding: 0 var(--yb-space-5px);
+  border-radius: var(--yb-radius-pill);
+  background: var(--yb-danger);
+  color: #ffffff;
+  font-size: var(--yb-font-2xs);
+  font-style: normal;
+  font-weight: var(--yb-weight-semibold);
+}
+
+.bm-subs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-10px);
+  font-size: var(--yb-font-md);
+  color: var(--yb-text-soft);
+}
+
+.bm-subs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yb-space-8px);
+}
+
+.bm-subs-head strong {
+  color: var(--yb-text);
+}
+
+.bm-subs-list,
+.bm-inbox {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+  max-height: 260px;
+  overflow: auto;
+}
+
+.bm-subs-list li,
+.bm-inbox li {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-10px);
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+}
+
+.bm-subs-main,
+.bm-inbox-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-2px);
+  min-width: 0;
+  flex: 1;
+}
+
+.bm-subs-main strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+}
+
+.bm-subs-words {
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+}
+
+.bm-subs-meta {
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-subs-actions,
+.bm-inbox-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  flex-shrink: 0;
+}
+
+.bm-subs-filter {
+  display: flex;
+  gap: var(--yb-space-8px);
+  border-top: 1px solid var(--yb-border-soft);
+  padding-top: var(--yb-space-8px);
+}
+
+.bm-subs-filter .text-button.is-active,
+.bm-review-toggle .text-button.is-active {
+  color: var(--yb-primary);
+  font-weight: var(--yb-weight-semibold);
+}
+
+.bm-inbox-title {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+}
+
+.bm-inbox-title strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+}
+
+.bm-inbox-meta {
+  display: flex;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-sub-editor {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--yb-space-10px);
+}
+
+.bm-sub-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+}
+
+.bm-sub-editor label:first-child,
+.bm-sub-editor label:nth-child(2),
+.bm-sub-editor label:nth-child(3) {
+  grid-column: span 2;
+}
+
+.bm-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-10px);
+  font-size: var(--yb-font-md);
+}
+
+.bm-review-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+}
+
+.bm-review-head strong {
+  font-size: var(--yb-font-base);
+  color: var(--yb-text);
+}
+
+.bm-review-meta {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--yb-space-6px);
+}
+
+.bm-review-meta li {
+  display: flex;
+  gap: var(--yb-space-6px);
+  font-size: var(--yb-font-sm);
+}
+
+.bm-review-meta span {
+  color: var(--yb-text-muted);
+  flex-shrink: 0;
+}
+
+.bm-review-meta em {
+  font-style: normal;
+  color: var(--yb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-review-toggle {
+  display: flex;
+  gap: var(--yb-space-8px);
+  border-top: 1px solid var(--yb-border-soft);
+  padding-top: var(--yb-space-8px);
+}
+
+.bm-review-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+}
+
+.bm-sub-editor .bm-sub-checkbox {
+  grid-column: span 2;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+}

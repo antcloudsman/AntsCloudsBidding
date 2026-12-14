@@ -12,6 +12,14 @@ import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { TechnicalPlanOutlineData as OutlineData } from './outline';
 import type { NoticeCachedMedia, NoticeMediaCacheRequest } from './notice';
 import type {
+  InboxItem,
+  InboxListResult,
+  InboxStatus,
+  MonitorSubscription,
+  SubscriptionSaveRequest,
+  SubscriptionScanResult,
+} from './subscription';
+import type {
   BidProject,
   BidProjectTenderUploadResult,
   BidProjectAction,
@@ -1116,6 +1124,21 @@ export interface YibiaoBridge {
     openFile: (filePath: string) => Promise<{ success: boolean }>;
     onWordExportProgress: (callback: (event: WordExportProgressEvent) => void) => () => void;
     onWordBatchProgress: (callback: (event: WordExportBatchProgressEvent) => void) => () => void;
+  };
+  /** P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）。 */
+  subscriptions: {
+    list: () => Promise<MonitorSubscription[]>;
+    get: (subscriptionId: string) => Promise<MonitorSubscription | null>;
+    save: (payload: SubscriptionSaveRequest) => Promise<MonitorSubscription>;
+    remove: (subscriptionId: string) => Promise<{ removed: boolean }>;
+    scanNow: () => Promise<SubscriptionScanResult>;
+  };
+  inbox: {
+    list: (query?: { status?: InboxStatus | ''; limit?: number; offset?: number }) => Promise<InboxListResult>;
+    unreadCount: () => Promise<number>;
+    setStatus: (payload: { itemId: string; status: InboxStatus }) => Promise<InboxItem>;
+    approveToProject: (payload: { itemId: string; note?: string }) => Promise<{ created: boolean; project: BidProject }>;
+    discard: (payload: { itemId: string; reason: string }) => Promise<InboxItem>;
   };
   /** 投标项目存档槽位：整体保存/恢复当前工作区。 */
   workspaceSlots: {

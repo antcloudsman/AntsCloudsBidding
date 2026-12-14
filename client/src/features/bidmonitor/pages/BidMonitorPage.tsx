@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
 import ProjectPipelineDialog from '../components/ProjectPipelineDialog';
+import SubscriptionPanel from '../components/SubscriptionPanel';
 import type { SectionId } from '../../../shared/types/navigation';
 import type {
   BidMonitorEngineStatus,
@@ -65,6 +66,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [regeneratingFor, setRegeneratingFor] = useState('');
   const [staleNodes, setStaleNodes] = useState<StaleOutlineNode[]>([]);
   const [staleCounts, setStaleCounts] = useState<Record<string, number>>({});
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
+  const [unreadTotal, setUnreadTotal] = useState(0);
   const [pipelineOpen, setPipelineOpen] = useState(false);
   const [pipelineProject, setPipelineProject] = useState<BidProject | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -210,6 +213,27 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       if (mountedRef.current) showToast(error instanceof Error ? error.message : '读取投标项目失败', 'error');
     }
   }, [projectBridge, showToast]);
+
+  // P1：未读提醒计数（轻量轮询，避免用户漏看新命中）
+  useEffect(() => {
+    const inboxBridge = window.yibiao?.inbox;
+    if (!inboxBridge) return;
+    let cancelled = false;
+    const pull = async () => {
+      try {
+        const count = await inboxBridge.unreadCount();
+        if (!cancelled && mountedRef.current) setUnreadTotal(Number(count) || 0);
+      } catch {
+        // 引擎未就绪时忽略
+      }
+    };
+    void pull();
+    const timer = window.setInterval(pull, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!projectBridge) return;
@@ -512,6 +536,10 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         <div className={`bm-engine bm-engine-${statusView.tone}`}>
           <span className="bm-engine-dot" aria-hidden="true" />
           <span className="bm-engine-text">{statusView.text}</span>
+          <button type="button" className="text-button bm-subscription-trigger" onClick={() => setSubscriptionsOpen(true)}>
+            监测订阅
+            {unreadTotal ? <em className="bm-unread-badge">{unreadTotal > 99 ? '99+' : unreadTotal}</em> : null}
+          </button>
           {(status?.status === 'error' || status?.status === 'stopped') && !starting && (
             <button type="button" className="text-button" onClick={() => void ensureStarted()}>
               重新启动
@@ -837,6 +865,12 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
           </div>
         ) : null}
       </AppDialog>
+      <SubscriptionPanel
+        open={subscriptionsOpen}
+        onOpenChange={setSubscriptionsOpen}
+        onProjectsChanged={() => void loadProjects()}
+      />
+
       <ProjectPipelineDialog
         open={pipelineOpen}
         project={pipelineProject}
