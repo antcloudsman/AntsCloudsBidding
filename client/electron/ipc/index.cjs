@@ -41,6 +41,7 @@ const { createWorkspaceSlotStore } = require('../services/workspaceSlotStore.cjs
 const { createProjectWorkspaceService } = require('../services/projectWorkspaceService.cjs');
 const { createSubscriptionStore } = require('../services/subscriptionStore.cjs');
 const { createCheckModuleBridge } = require('../services/checkModuleBridge.cjs');
+const { createCheckAutoSync } = require('../services/checkAutoSync.cjs');
 const { createSubscriptionScanner } = require('../services/subscriptionScanner.cjs');
 const { registerSubscriptionIpc } = require('./subscriptionIpc.cjs');
 const { createConfigStore } = require('../services/configStore.cjs');
@@ -410,8 +411,15 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   const checkModuleBridge = createCheckModuleBridge({
     bidProjectStore, blindCheckStore, rejectionCheckStore, duplicateCheckStore,
   });
+  // 检查任务成功即自动写门禁（避免用户忘了点「重新同步」）
+  const checkAutoSync = createCheckAutoSync({
+    checkModuleBridge,
+    projectWorkspaceService,
+    getTaskService: () => taskService,
+  });
+  checkAutoSync.start();
   // sidecar 在本行之后才创建，用 getter 惰性取，避免 TDZ
-  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar, projectWorkspaceService, checkModuleBridge });
+  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar, projectWorkspaceService, checkModuleBridge, checkAutoSync });
   registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
   registerSubscriptionIpc({ subscriptionStore, subscriptionScanner, bidProjectStore });
   // 已有启用中的订阅 → 随应用启动恢复后台扫描；否则保持惰性（不拉起引擎）

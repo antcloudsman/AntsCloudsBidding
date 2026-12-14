@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
-import type { CheckGateStatus, CheckIssue, CheckModuleSyncResult, CheckSeverity, CheckType } from '../../../shared/types';
+import type { CheckAutoSyncSnapshot, CheckGateStatus, CheckIssue, CheckModuleSyncResult, CheckSeverity, CheckType } from '../../../shared/types';
 
 interface CheckDialogProps {
   open: boolean;
@@ -57,6 +57,7 @@ export default function CheckDialog({
   const [note, setNote] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<CheckModuleSyncResult | null>(null);
+  const [autoSync, setAutoSync] = useState<CheckAutoSyncSnapshot | null>(null);
 
   /** P3.1：从三个检查模块拉真实结果，写入门禁报告（只读模块数据）。 */
   const sync = async (silent = false) => {
@@ -90,6 +91,9 @@ export default function CheckDialog({
       setFailed(false);
       // 打开即自动同步一次：用户不必记得先跑一遍"同步"
       void sync(true);
+      void window.yibiao?.bidprojects?.checkAutoSyncStatus?.()
+        .then((snapshot) => { if (snapshot) setAutoSync(snapshot); })
+        .catch(() => undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, projectId]);
@@ -191,6 +195,11 @@ export default function CheckDialog({
           ) : (
             <p className="bm-impact-hint">打开时自动同步一次；也可点「重新同步」。</p>
           )}
+          <p className="bm-impact-hint">
+            {autoSync
+              ? `上次自动同步：${autoSync.taskLabel}${autoSync.skipped ? `（跳过：${autoSync.reason || ''}）` : autoSync.error ? `（失败：${autoSync.error.slice(0, 30)}）` : ` · 同步 ${(autoSync.syncedTypes || []).length} 类 · 门禁${autoSync.gateOk ? '通过' : '未通过'}`} · ${autoSync.at.slice(11, 16)}`
+              : '检查任务成功后会自动同步，无需手动点击。'}
+          </p>
         </div>
 
         {issues.length ? (

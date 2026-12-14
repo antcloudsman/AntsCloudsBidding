@@ -263,3 +263,16 @@ export interface CheckModuleSyncResult {
   results: CheckModuleSyncItem[];
   gate: CheckGateStatus;
 }
+
+/** P3.1：检查任务完成后的自动同步状态。 */
+export interface CheckAutoSyncSnapshot {
+  at: string;
+  taskType: string;
+  taskLabel: string;
+  projectId: string;
+  skipped: boolean;
+  reason?: string;
+  syncedTypes?: string[];
+  gateOk?: boolean;
+  error?: string;
+}

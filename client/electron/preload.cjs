@@ -73,6 +73,8 @@ const bridge = {
     // P3.1：从暗标/废标/查重三个模块同步真实结果
     syncChecks: (projectId) => ipcRenderer.invoke('bidproject:sync-checks', projectId),
     peekChecks: (projectId) => ipcRenderer.invoke('bidproject:peek-checks', projectId),
+    checkAutoSyncStatus: () => ipcRenderer.invoke('bidproject:check-autosync-status'),
+    triggerCheckAutoSync: (taskType) => ipcRenderer.invoke('bidproject:trigger-check-autosync', taskType),
     tenderImpact: (payload) => ipcRenderer.invoke('bidproject:tender-impact', payload),
     markStale: (payload) => ipcRenderer.invoke('bidproject:mark-stale', payload),
     clearStale: (payload) => ipcRenderer.invoke('bidproject:clear-stale', payload),

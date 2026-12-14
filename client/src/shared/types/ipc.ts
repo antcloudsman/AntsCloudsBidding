@@ -23,6 +23,7 @@ import type {
   BidProject,
   BidProjectTenderUploadResult,
   BidProjectAction,
+  CheckAutoSyncSnapshot,
   CheckModuleSyncItem,
   CheckModuleSyncResult,
   CheckGateStatus,
@@ -828,6 +829,10 @@ export interface YibiaoBridge {
     /** P3.1：从暗标/废标/查重三个模块同步真实结果（只读，不修改模块数据）。 */
     syncChecks: (projectId: string) => Promise<CheckModuleSyncResult>;
     peekChecks: (projectId: string) => Promise<Record<string, unknown>>;
+    /** P3.1：最近一次自动同步的状态。 */
+    checkAutoSyncStatus: () => Promise<CheckAutoSyncSnapshot | null>;
+    /** 诊断用：模拟某类检查任务完成以触发自动同步（只同步真实结果，不伪造检查数据）。 */
+    triggerCheckAutoSync: (taskType: string) => Promise<CheckAutoSyncSnapshot | null>;
     /** 变更影响分析：比对最近两版招标文件（可传当前目录标题用于定位受影响章节）。 */
     tenderImpact: (payload: { projectId: string; outlineTitles?: string[] }) => Promise<TenderImpactResult>;
     /** 把命中的章节标记为失效（驱动「只重做失效章节」）。 */
