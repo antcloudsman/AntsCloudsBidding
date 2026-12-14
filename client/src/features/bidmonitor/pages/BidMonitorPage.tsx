@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
+import ProjectPipelineDialog from '../components/ProjectPipelineDialog';
+import type { SectionId } from '../../../shared/types/navigation';
 import type {
   BidMonitorEngineStatus,
   BidMonitorMeta,
@@ -33,7 +35,12 @@ function describeStatus(status: BidMonitorEngineStatus | null, bridgeMissing: bo
   return { tone: 'info', text: '监测引擎尚未启动' };
 }
 
-function BidMonitorPage() {
+interface BidMonitorPageProps {
+  /** 允许跳转到其它页面（引导式流程里需要去「投标文件」处理人工确认的环节）。 */
+  onNavigate?: (section: SectionId) => void;
+}
+
+function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const { showToast } = useToast();
   const bridge = window.yibiao?.bidmonitor;
   const projectBridge = window.yibiao?.bidprojects;
@@ -54,6 +61,8 @@ function BidMonitorPage() {
   const [regeneratingFor, setRegeneratingFor] = useState('');
   const [staleNodes, setStaleNodes] = useState<StaleOutlineNode[]>([]);
   const [staleCounts, setStaleCounts] = useState<Record<string, number>>({});
+  const [pipelineOpen, setPipelineOpen] = useState(false);
+  const [pipelineProject, setPipelineProject] = useState<BidProject | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [attachLoading, setAttachLoading] = useState(false);
   const [attachBusy, setAttachBusy] = useState(false);
@@ -620,6 +629,13 @@ function BidMonitorPage() {
                 <div className="bm-item-actions">
                   <button
                     type="button"
+                    className="text-button bm-pipeline-trigger"
+                    onClick={() => { setPipelineProject(project); setPipelineOpen(true); }}
+                  >
+                    一键生成标书
+                  </button>
+                  <button
+                    type="button"
                     className="text-button"
                     disabled={uploadingFor === project.projectId}
                     onClick={() => void handleUploadTender(project)}
@@ -761,6 +777,28 @@ function BidMonitorPage() {
           </div>
         ) : null}
       </AppDialog>
+      <ProjectPipelineDialog
+        open={pipelineOpen}
+        project={pipelineProject}
+        onOpenChange={setPipelineOpen}
+        onOpenAttachments={() => {
+          if (pipelineProject) {
+            setPipelineOpen(false);
+            void handleOpenAttachments(pipelineProject);
+          }
+        }}
+        onUploadTender={() => {
+          if (pipelineProject) {
+            setPipelineOpen(false);
+            void handleUploadTender(pipelineProject);
+          }
+        }}
+        onOpenAdvanced={() => {
+          setPipelineOpen(false);
+          onNavigate?.('technical-plan');
+        }}
+      />
+
       <AppDialog
         open={attachOpen}
         onOpenChange={setAttachOpen}

@@ -510,3 +510,158 @@
 .bm-login-guide button {
   align-self: flex-start;
 }
+
+/* 引导式生成向导 */
+.bm-pipeline-trigger {
+  color: var(--yb-primary);
+  font-weight: var(--yb-weight-semibold);
+}
+
+.bm-pipe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-12px);
+  font-size: var(--yb-font-md);
+  color: var(--yb-text-soft);
+}
+
+.bm-pipe-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yb-space-12px);
+}
+
+.bm-pipe-head strong {
+  color: var(--yb-text);
+  font-weight: var(--yb-weight-semibold);
+}
+
+.bm-pipe-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-8px);
+}
+
+.bm-pipe-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--yb-space-12px);
+  align-items: start;
+  padding: var(--yb-space-12px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+}
+
+.bm-pipe-step.is-current {
+  border-color: var(--yb-accent-border);
+  background: var(--yb-accent-soft);
+}
+
+.bm-pipe-step.is-done {
+  opacity: 0.86;
+}
+
+.bm-pipe-step.is-blocked {
+  opacity: 0.7;
+}
+
+.bm-pipe-index {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--yb-radius-pill);
+  background: var(--yb-bg);
+  border: 1px solid var(--yb-border);
+  font-size: var(--yb-font-sm);
+  font-weight: var(--yb-weight-semibold);
+  color: var(--yb-text-soft);
+}
+
+.bm-pipe-step.is-done .bm-pipe-index {
+  background: var(--yb-success-soft);
+  border-color: var(--yb-success-border);
+  color: var(--yb-success-deep);
+}
+
+.bm-pipe-step.is-running .bm-pipe-index {
+  background: var(--yb-primary);
+  border-color: var(--yb-primary);
+  color: #ffffff;
+}
+
+.bm-pipe-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+  min-width: 0;
+}
+
+.bm-pipe-title {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  flex-wrap: wrap;
+}
+
+.bm-pipe-title strong {
+  font-size: var(--yb-font-base);
+  color: var(--yb-text);
+}
+
+.bm-pipe-desc {
+  margin: 0;
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-snug);
+}
+
+.bm-pipe-detail {
+  margin: 0;
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-muted);
+}
+
+.bm-pipe-hint {
+  margin: 0;
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-snug);
+  color: var(--yb-accent-deep);
+}
+
+.bm-pipe-action {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.bm-pipe-action .primary-action,
+.bm-pipe-action .secondary-action {
+  padding: var(--yb-space-6px) var(--yb-space-14px);
+  font-size: var(--yb-font-sm);
+}
+
+.bm-pipe-message {
+  margin: 0;
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  background: var(--yb-bg);
+  border: 1px solid var(--yb-border-soft);
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-normal);
+}
+
+/* 步骤状态标签 */
+.bm-tag-done { background: var(--yb-success-soft); border-color: var(--yb-success-border); color: var(--yb-success-deep); }
+.bm-tag-running { background: var(--yb-primary-soft, var(--yb-bg)); border-color: var(--yb-primary); color: var(--yb-primary); }
+.bm-tag-ready { background: var(--yb-bg); border-color: var(--yb-border); color: var(--yb-text-soft); }
+.bm-tag-blocked { background: var(--yb-bg); border-color: var(--yb-border-soft); color: var(--yb-text-muted); }
+.bm-tag-attention { background: var(--yb-accent-soft); border-color: var(--yb-accent-border); color: var(--yb-accent-deep); }
+.bm-tag-error { background: var(--yb-danger-soft); border-color: var(--yb-danger-border); color: var(--yb-danger-deep); }
