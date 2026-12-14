@@ -12,7 +12,7 @@ const { openLoginWindow } = require('../services/tenderLoginWindow.cjs');
  * 不传路径时由 fileService 弹出原生选择框，导入成功后把版本记入版本链，
  * 并把项目阶段推进到 tender_uploaded。
  */
-function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar, projectWorkspaceService, checkModuleBridge }) {
+function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar, projectWorkspaceService, checkModuleBridge, checkAutoSync }) {
   /** 渲染公告页时拿到的会话上下文（projectId -> { cookieHeader, referer }），供下载复用。 */
   const renderContextCache = new Map();
   ipcMain.handle('bidproject:create-from-notice', (_event, payload) => bidProjectStore.createFromNotice(payload || {}));
@@ -87,6 +87,19 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     const id = String(projectId || '').trim();
     if (!id) throw new Error('缺少项目标识');
     return checkModuleBridge.peek(id);
+  });
+/* ---------- P3.1：检查任务完成后的自动同步 ---------- */
+  ipcMain.handle('bidproject:check-autosync-status', () => checkAutoSync?.snapshot?.() || null);
+  /**
+   * 诊断用：模拟"某类检查任务已完成"，触发一次自动同步。
+   * 只做同步（读模块真实结果写门禁），不伪造检查数据，因此可安全暴露。
+   */
+  ipcMain.handle('bidproject:trigger-check-autosync', (_event, taskType) => {
+    const type = String(taskType || '').trim();
+    if (!type) throw new Error('缺少任务类型');
+    return checkAutoSync.handleTaskEvent({
+      task: { type, status: 'success', task_id: `diagnostic-${Date.now()}` },
+    });
   });
   /* ---------- P0：项目 ↔ 工作区强绑定 ---------- */
   ipcMain.handle('bidproject:ensure-workspace', (_event, projectId) => projectWorkspaceService.ensureLoaded(projectId));
