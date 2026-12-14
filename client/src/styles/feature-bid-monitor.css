@@ -665,3 +665,53 @@
 .bm-tag-blocked { background: var(--yb-bg); border-color: var(--yb-border-soft); color: var(--yb-text-muted); }
 .bm-tag-attention { background: var(--yb-accent-soft); border-color: var(--yb-accent-border); color: var(--yb-accent-deep); }
 .bm-tag-error { background: var(--yb-danger-soft); border-color: var(--yb-danger-border); color: var(--yb-danger-deep); }
+
+/* 向导内嵌交互（标段选择 / 目录确认 / 导出） */
+.bm-pipe-inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-8px);
+  margin-top: var(--yb-space-6px);
+  padding: var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-bg);
+}
+
+.bm-pipe-inline-title {
+  margin: 0;
+  font-size: var(--yb-font-sm);
+  font-weight: var(--yb-weight-semibold);
+  color: var(--yb-text);
+}
+
+.bm-pipe-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+  max-height: 180px;
+  overflow: auto;
+}
+
+.bm-pipe-section {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-6px) var(--yb-space-8px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+  font-size: var(--yb-font-sm);
+  cursor: pointer;
+}
+
+.bm-pipe-section:hover {
+  border-color: var(--yb-primary);
+}
+
+.bm-pipe-inline .primary-action,
+.bm-pipe-inline .secondary-action {
+  align-self: flex-start;
+  padding: var(--yb-space-6px) var(--yb-space-14px);
+  font-size: var(--yb-font-sm);
+}

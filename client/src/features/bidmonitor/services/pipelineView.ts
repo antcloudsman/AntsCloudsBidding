@@ -8,7 +8,7 @@ import type { TechnicalPlanState } from '../../technical-plan/types';
  * 这里把技术方案状态压缩成四个用户能理解的步骤，并明确每步当前该做什么。
  */
 
-export type PipelineStepId = 'tender' | 'analysis' | 'outline' | 'content';
+export type PipelineStepId = 'tender' | 'analysis' | 'outline' | 'content' | 'export';
 
 export type PipelineStepStatus =
   /** 已完成 */
@@ -102,12 +102,33 @@ function businessFillWaitingReview(state: TechnicalPlanState): boolean {
   const businessFill = statsOf(state.contentGenerationTask).business_fill;
   return Boolean(businessFill) && businessFill.phase === 'reviewing';
 }
-export function computePipelineView(state: TechnicalPlanState | null | undefined): PipelineView {
+export interface PipelineContext {
+  /** 本次会话是否已成功导出过（导出结果不在 TechnicalPlanState 里，由调用方传入）。 */
+  exported?: boolean;
+  /** 已导出的文件路径，用于展示。 */
+  exportedPath?: string;
+}
+
+/**
+ * 需要用户选择标段的判定，与「招标文件解析」页保持一致：
+ * 多标段 + 识别成功 + 至少两个标段 + 尚未选定。
+ */
+function needsSectionChoice(state: TechnicalPlanState): boolean {
+  return state.bidSectionMode === 'multiple'
+    && state.bidSectionExtractionStatus === 'success'
+    && (state.bidSections || []).length >= 2
+    && !state.tenderFile?.selectedSectionTitle;
+}
+
+export function computePipelineView(
+  state: TechnicalPlanState | null | undefined,
+  context: PipelineContext = {},
+): PipelineView {
   const empty: PipelineView = {
     steps: [],
     currentStepId: 'tender',
     doneCount: 0,
-    total: 4,
+    total: 5,
     progress: 0,
   };
   if (!state) return empty;
@@ -163,14 +184,14 @@ export function computePipelineView(state: TechnicalPlanState | null | undefined
       detail: '正在解析…',
       progress: Math.max(0, Math.min(100, numbers(state.bidAnalysisProgress) || numbers(state.bidAnalysisTask?.progress))),
     };
-  } else if (state.bidSectionMode === 'multiple' && state.bidSectionExtractionStatus === 'running') {
+  } else if (needsSectionChoice(state)) {
     analysisStep = {
       id: 'analysis',
       title: '解析招标文件',
       desc: '拆出资格要求、评分办法、技术需求等关键条款',
       status: 'attention',
-      detail: '需要先确认标段',
-      attentionHint: '该项目包含多个标段，请到「投标文件 → 招标文件解析」选择要投的标段。',
+      detail: `检测到 ${(state.bidSections || []).length} 个标段，等待选择`,
+      attentionHint: '',
     };
   } else if (state.bidSectionExtractionStatus === 'error') {
     analysisStep = {
@@ -299,7 +320,35 @@ export function computePipelineView(state: TechnicalPlanState | null | undefined
     };
   }
 
-  const steps = [tenderStep, analysisStep, outlineStep, contentStep];
+  // ⑤ 导出 Word
+  let exportStep: PipelineStep;
+  if (context.exported) {
+    exportStep = {
+      id: 'export',
+      title: '导出 Word',
+      desc: '生成可提交的 .docx，含目录、表格与配图',
+      status: 'done',
+      detail: context.exportedPath ? `已导出：${context.exportedPath}` : '已导出',
+    };
+  } else if (contentStep.status === 'done') {
+    exportStep = {
+      id: 'export',
+      title: '导出 Word',
+      desc: '生成可提交的 .docx，含目录、表格与配图',
+      status: 'ready',
+      detail: '正文已完成，可以导出',
+    };
+  } else {
+    exportStep = {
+      id: 'export',
+      title: '导出 Word',
+      desc: '生成可提交的 .docx，含目录、表格与配图',
+      status: 'blocked',
+      detail: '先完成正文生成',
+    };
+  }
+
+  const steps = [tenderStep, analysisStep, outlineStep, contentStep, exportStep];
   const doneCount = steps.filter((step) => step.status === 'done').length;
   const current = steps.find((step) => step.status !== 'done') || steps[steps.length - 1];
   // 整体进度：已完成步骤按整格算，running 的步骤按自身进度折算半格
