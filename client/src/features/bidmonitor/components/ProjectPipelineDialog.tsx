@@ -47,6 +47,9 @@ export default function ProjectPipelineDialog({
   const [selectingSection, setSelectingSection] = useState(false);
   const [savingSelection, setSavingSelection] = useState(false);
   const [outlineConfirmOpen, setOutlineConfirmOpen] = useState(false);
+  /** P2：当前工作区归属（进入向导时强制建立/校验，防止串项目） */
+  const [workspace, setWorkspace] = useState<{ slotId: string; projectId: string } | null>(null);
+  const [bindingError, setBindingError] = useState('');
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -65,14 +68,43 @@ export default function ProjectPipelineDialog({
     }
   }, []);
 
-  // 打开时读取一次，之后在"有任务在跑"时轮询
+  /**
+   * P2：进入向导必须先建立/校验工作区归属。
+   * 这是"项目 A 的生成绝不能读到项目 B 的工作区"的唯一保证点。
+   */
+  const bindWorkspace = useCallback(async () => {
+    const projectId = project?.projectId;
+    if (!projectId) return false;
+    try {
+      const info = await window.yibiao?.bidprojects?.ensureWorkspace(projectId);
+      if (!mountedRef.current) return true;
+      if (info?.slotId) {
+        setWorkspace({ slotId: info.slotId, projectId });
+        setBindingError('');
+      }
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '工作区绑定失败';
+      if (mountedRef.current) {
+        setBindingError(message);
+        setWorkspace(null);
+      }
+      return false;
+    }
+  }, [project?.projectId]);
+
+  // 打开时：先绑工作区，再读取状态
   useEffect(() => {
     if (!open) return;
     setLoading(true);
-    void refresh().finally(() => {
+    setExportedPath('');
+    void (async () => {
+      const ok = await bindWorkspace();
+      if (ok) await refresh();
+    })().finally(() => {
       if (mountedRef.current) setLoading(false);
     });
-  }, [open, refresh]);
+  }, [open, bindWorkspace, refresh]);
 
   const view = computePipelineView(state, { exported: Boolean(exportedPath), exportedPath });
   // 一级目录确认数据来自任务 stats（与「目录生成」页同源）
@@ -88,41 +120,89 @@ export default function ProjectPipelineDialog({
     return () => window.clearInterval(timer);
   }, [open, anyRunning, refresh]);
 
+  /** P2：动作执行前复核工作区归属；不匹配则重新绑定一次（并如实报错）。 */
+  const ensureBound = async () => {
+    const projectId = project?.projectId;
+    if (!projectId) throw new Error('缺少项目标识，无法执行');
+    try {
+      const bound = await window.yibiao?.bidprojects?.assertWorkspace(projectId);
+      if (bound?.slotId) return bound.slotId;
+    } catch {
+      // 归属不匹配 → 尝试重建绑定（会保存/加载槽位），失败则抛出
+      const ok = await bindWorkspace();
+      if (!ok) throw new Error(bindingError || '当前工作区不属于该项目，已阻止操作');
+      const bound = await window.yibiao?.bidprojects?.assertWorkspace(projectId);
+      if (bound?.slotId) return bound.slotId;
+    }
+    throw new Error('当前工作区不属于该项目，已阻止操作');
+  };
+
+  /** P2：驱动 P0 状态机；已推进过的阶段不重复报错。 */
+  const advanceStage = async (action: string) => {
+    const projectId = project?.projectId;
+    if (!projectId) return;
+    try {
+      await window.yibiao?.bidprojects?.transition({ projectId, action });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // 已经是目标阶段或更后阶段时不算失败
+      if (/不能执行/.test(message)) return;
+      throw error;
+    }
+  };
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
   const runStep = async (stepId: PipelineStepId) => {
     if (!state) return;
     setBusy(stepId);
     setLastMessage('');
     try {
+      await ensureBound();
       if (stepId === 'analysis') {
+        await advanceStage('start-analysis');
         const result = await window.yibiao?.tasks.startBidAnalysis({
           mode: state.bidAnalysisMode,
           selected_task_ids: state.bidAnalysisSelectedTaskIds,
           force_rerun: false,
         });
         if (result?.phase === 'waiting-selection') {
-          setLastMessage('该项目包含多个标段，请到「投标文件 → 招标文件解析」选择要投的标段。');
+          setLastMessage('该项目包含多个标段，请在下方选择投标范围继续。');
         } else {
           setLastMessage('解析任务已启动，进度会自动刷新。');
         }
       } else if (stepId === 'outline') {
         const result = await window.yibiao?.tasks.startOutlineGeneration({ no_technical_score_mode: false });
         if (result && typeof result === 'object' && 'phase' in result && result.phase === 'waiting-selection') {
-          setLastMessage('目录方案需要确认，请到「投标文件 → 目录生成」选择方案后继续。');
+          setLastMessage('目录方案需要确认，请在下方「确认目录方案」中处理。');
         } else {
           setLastMessage('目录生成任务已启动，进度会自动刷新。');
         }
       } else if (stepId === 'content') {
-        // 与「投标文件」页一致：先生成全局事实，再生成正文
+        // P2：一次点击完成"全局事实 → 正文"的自动衔接，用户不必再点第二次
         if (!state.globalFacts?.length) {
           await window.yibiao?.tasks.startGlobalFactsGeneration({ globalFactsMode: state.globalFactsMode || 'omit' });
-          setLastMessage('已启动全局事实设定，完成后会自动继续；稍后再点一次「生成正文」。');
-        } else {
-          await window.yibiao?.tasks.startContentGeneration({
-            regenerate: true,
-            generationOptions: state.contentGenerationOptions || defaultContentGenerationOptions,
-          });
-          setLastMessage('正文生成任务已启动，进度会自动刷新。');
+          setLastMessage('正在生成全局事实，完成后会自动开始生成正文…');
+          let facts = 0;
+          for (let i = 0; i < 160; i += 1) {
+            await sleep(3000);
+            const fresh = await window.yibiao?.technicalPlan?.loadState();
+            facts = (fresh?.globalFacts || []).length;
+            if (facts > 0) break;
+          }
+          if (!facts) {
+            setLastMessage('全局事实生成超时，请稍后重试或到「投标文件」页手动触发。');
+            await refresh();
+            return;
+          }
+          setLastMessage(`全局事实已生成（${facts} 组），正在启动正文生成…`);
         }
+        await advanceStage('start-drafting');
+        await window.yibiao?.tasks.startContentGeneration({
+          regenerate: true,
+          generationOptions: state.contentGenerationOptions || defaultContentGenerationOptions,
+        });
+        setLastMessage('正文生成任务已启动，进度会自动刷新。');
       }
       await refresh();
     } catch (error) {
@@ -177,20 +257,36 @@ export default function ProjectPipelineDialog({
     }
   };
 
-  /** 导出 Word：沿用既有导出链路（静默导出可传 output_path；此处走原生另存为对话框）。 */
+  /**
+   * 导出 Word 并登记产物。
+   * P2：导出前复核工作区归属；成功后写 bid_project_export（绑定项目+槽位+招标文件版本+哈希），
+   * 并把阶段推进到 exported。登记失败不影响文件本身，但要如实告知。
+   */
   const handleExport = async () => {
     setBusy('export');
     setLastMessage('');
     try {
+      await ensureBound();
       const result = await window.yibiao?.export.exportWord({ source: 'technical-plan' });
-      if (result?.success) {
-        const path = result.path || result.target_path || '';
-        setExportedPath(path);
-        setLastMessage(path ? `已导出：${path}` : '已导出 Word');
-        showToast('已导出 Word', 'success');
-      } else {
+      if (!result?.success) {
         setLastMessage(result?.message || '导出未成功');
+        return;
       }
+      const path = result.path || result.target_path || '';
+      setExportedPath(path);
+      const projectId = project?.projectId;
+      if (projectId && path) {
+        try {
+          const recorded = await window.yibiao?.bidprojects?.recordExport({ projectId, filePath: path });
+          const hash = recorded?.artifact?.fileHash ? recorded.artifact.fileHash.slice(0, 12) : '';
+          setLastMessage(`已导出并登记：${path}${hash ? `（sha256 ${hash}…）` : ''}`);
+        } catch (error) {
+          setLastMessage(`已导出：${path}；但产物登记失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      } else {
+        setLastMessage(path ? `已导出：${path}` : '已导出 Word');
+      }
+      showToast('已导出 Word', 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : '导出失败';
       setLastMessage(message);
@@ -237,6 +333,25 @@ export default function ProjectPipelineDialog({
           <strong>{`第 ${Math.min(view.doneCount + 1, view.total)} 步 / 共 ${view.total} 步`}</strong>
           <span>{loading ? '读取中…' : `已完成 ${view.doneCount}/${view.total}`}</span>
         </div>
+        {project ? (
+          <p className={`bm-pipe-binding${bindingError ? ' is-error' : ''}`}>
+            {bindingError
+              ? `工作区绑定失败：${bindingError}`
+              : workspace
+                ? `当前工作区已绑定本项目 · ${workspace.slotId}`
+                : '正在绑定项目工作区…'}
+          </p>
+        ) : null}
+        {bindingError ? (
+          <button type="button" className="secondary-action" onClick={() => void bindWorkspace().then((ok) => { if (ok) void refresh(); })}>
+            重新绑定工作区
+          </button>
+        ) : null}
+        {project && !['paid', 'not_required'].includes(String(project.feeStatus || 'unknown')) ? (
+          <p className="bm-pipe-binding is-error">
+            缴费状态未确认：请先在项目行把缴费状态设为「已缴费」或「无需缴费」，否则无法上传招标文件。
+          </p>
+        ) : null}
         <ProgressBar value={view.progress} active={anyRunning} tone={anyRunning ? 'primary' : 'success'} label={`生成进度 ${view.progress}%`} />
 
         <ol className="bm-pipe-steps">

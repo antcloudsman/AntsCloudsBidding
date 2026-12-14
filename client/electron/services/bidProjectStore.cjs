@@ -527,15 +527,27 @@ function recordExportArtifact(projectId, payload = {}) {
   if (!project.tenderVersionId) throw new Error('尚未上传招标文件，不能登记导出产物');
   const filePath = String(payload.filePath || payload.path || '').trim();
   if (!filePath) throw new Error('缺少导出文件路径');
+  // 产物必须指向真实文件：否则会留下"记录说导出成功、磁盘上没有文件"的假记录。
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    const error = new Error(`导出文件不存在，无法登记产物：${filePath}`);
+    error.code = 'FILE_NOT_FOUND';
+    throw error;
+  }
+  if (!stat.isFile()) throw new Error(`导出路径不是文件：${filePath}`);
+  if (stat.size <= 0) throw new Error(`导出文件为空，无法登记产物：${filePath}`);
   let hash = String(payload.fileHash || '').trim();
-  let bytes = Math.max(0, Math.floor(Number(payload.fileBytes) || 0));
-  if (!hash && fs.existsSync(filePath)) {
+  let bytes = Math.max(0, Math.floor(Number(payload.fileBytes) || stat.size));
+  if (!hash) {
     try {
-      const buffer = fs.readFileSync(filePath);
-      bytes = bytes || buffer.length;
-      hash = crypto.createHash('sha256').update(buffer).digest('hex');
-    } catch {
-      // 读不到文件时不阻断登记，但哈希留空以表示未校验。
+      hash = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+    } catch (error) {
+      // 读不到内容就无法证明产物完整性；此时拒绝登记，避免出现无法校验的产物。
+      const failure = new Error(`读取导出文件失败，无法登记产物：${error?.message || error}`);
+      failure.code = 'FILE_UNREADABLE';
+      throw failure;
     }
   }
   const artifactId = crypto.randomUUID();

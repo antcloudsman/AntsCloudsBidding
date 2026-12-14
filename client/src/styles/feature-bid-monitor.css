@@ -934,3 +934,14 @@
   font-size: var(--yb-font-sm);
   color: var(--yb-text-soft);
 }
+
+/* P2：向导工作区绑定状态 */
+.bm-pipe-binding {
+  margin: 0;
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-pipe-binding.is-error {
+  color: var(--yb-danger-deep);
+}
