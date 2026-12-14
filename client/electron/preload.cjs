@@ -63,6 +63,13 @@ const bridge = {
     ensureWorkspace: (projectId) => ipcRenderer.invoke('bidproject:ensure-workspace', projectId),
     assertWorkspace: (projectId) => ipcRenderer.invoke('bidproject:assert-workspace', projectId),
     workspaceInfo: () => ipcRenderer.invoke('bidproject:workspace-info'),
+    // P3：检查报告与导出门禁
+    checkGate: (projectId) => ipcRenderer.invoke('bidproject:check-gate', projectId),
+    listCheckRuns: (projectId) => ipcRenderer.invoke('bidproject:check-runs', projectId),
+    listCheckIssues: (payload) => ipcRenderer.invoke('bidproject:check-issues', payload),
+    recordCheck: (payload) => ipcRenderer.invoke('bidproject:record-check', payload),
+    resolveCheckIssue: (payload) => ipcRenderer.invoke('bidproject:resolve-check-issue', payload),
+    setRequiredChecks: (payload) => ipcRenderer.invoke('bidproject:set-required-checks', payload),
     tenderImpact: (payload) => ipcRenderer.invoke('bidproject:tender-impact', payload),
     markStale: (payload) => ipcRenderer.invoke('bidproject:mark-stale', payload),
     clearStale: (payload) => ipcRenderer.invoke('bidproject:clear-stale', payload),

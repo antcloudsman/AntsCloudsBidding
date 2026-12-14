@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppDialog, ProgressBar, useToast } from '../../../shared/ui';
-import type { BidProject } from '../../../shared/types';
+import type { BidProject, CheckGateStatus, CheckIssue, CheckType } from '../../../shared/types';
 import type { TechnicalPlanState } from '../../technical-plan/types';
 import { defaultContentGenerationOptions } from '../../technical-plan/contentGenerationOptions';
 import { computePipelineView, type PipelineStep, type PipelineStepId } from '../services/pipelineView';
 import OutlineSelectionDialog from '../../technical-plan/components/OutlineSelectionDialog';
+import CheckDialog from './CheckDialog';
 import type { OutlineSelectionItem, OutlineSelectionState } from '../../technical-plan/types';
 
 interface ProjectPipelineDialogProps {
@@ -49,6 +50,9 @@ export default function ProjectPipelineDialog({
   const [outlineConfirmOpen, setOutlineConfirmOpen] = useState(false);
   /** P2：当前工作区归属（进入向导时强制建立/校验，防止串项目） */
   const [workspace, setWorkspace] = useState<{ slotId: string; projectId: string } | null>(null);
+  const [gate, setGate] = useState<CheckGateStatus | null>(null);
+  const [checkIssues, setCheckIssues] = useState<CheckIssue[]>([]);
+  const [checkDialogOpen, setCheckDialogOpen] = useState(false);
   const [bindingError, setBindingError] = useState('');
   const mountedRef = useRef(true);
 
@@ -58,6 +62,30 @@ export default function ProjectPipelineDialog({
       mountedRef.current = false;
     };
   }, []);
+
+  /** P3：读取检查门禁与未处理问题（门禁不在 TechnicalPlanState 里，需要单独拉）。 */
+  const refreshGate = useCallback(async () => {
+    const projectId = project?.projectId;
+    if (!projectId) return;
+    try {
+      const [status, issues] = await Promise.all([
+        window.yibiao?.bidprojects?.checkGate(projectId),
+        window.yibiao?.bidprojects?.listCheckIssues({ projectId }),
+      ]);
+      if (!mountedRef.current) return;
+      setGate(status || null);
+      setCheckIssues((issues || []).filter((item) => item.resolution === 'open'));
+      // 门禁通过后自动把阶段推进到「检查完成」：
+      // 阶段与真实检查结果保持一致，而不是靠用户再点一次按钮。
+      if (status?.ok) {
+        void window.yibiao?.bidprojects
+          ?.transition({ projectId, action: 'mark-checked' })
+          .catch(() => undefined);
+      }
+    } catch {
+      // 门禁读取失败不阻断界面；导出时仍会被后端拒绝
+    }
+  }, [project?.projectId]);
 
   const refresh = useCallback(async () => {
     try {
@@ -100,13 +128,28 @@ export default function ProjectPipelineDialog({
     setExportedPath('');
     void (async () => {
       const ok = await bindWorkspace();
-      if (ok) await refresh();
+      if (ok) {
+        await refresh();
+        await refreshGate();
+      }
     })().finally(() => {
       if (mountedRef.current) setLoading(false);
     });
   }, [open, bindWorkspace, refresh]);
 
-  const view = computePipelineView(state, { exported: Boolean(exportedPath), exportedPath });
+  const checkSummary = gate
+    ? [
+      gate.missing.length ? `缺 ${gate.missing.map((item) => item.label).join('/')}` : '',
+      gate.failed.length ? `未通过 ${gate.failed.map((item) => item.label).join('/')}` : '',
+      gate.blocking.length ? `${gate.blocking.length} 个高风险未处理` : '',
+    ].filter(Boolean).join('；')
+    : '';
+  const view = computePipelineView(state, {
+    exported: Boolean(exportedPath),
+    exportedPath,
+    checkOk: Boolean(gate?.ok),
+    checkSummary,
+  });
   // 一级目录确认数据来自任务 stats（与「目录生成」页同源）
   const outlineSelection = (state?.outlineGenerationTask?.stats as { outline_selection?: OutlineSelectionState } | undefined)?.outline_selection;
   const anyRunning = view.steps.some((step) => step.status === 'running');
@@ -116,7 +159,10 @@ export default function ProjectPipelineDialog({
   // loadState 是本地 SQLite 读，2 秒一次可以接受。
   useEffect(() => {
     if (!open) return;
-    const timer = window.setInterval(() => void refresh(), anyRunning ? 1500 : 2500);
+    const timer = window.setInterval(() => {
+      void refresh();
+      void refreshGate();
+    }, anyRunning ? 1500 : 2500);
     return () => window.clearInterval(timer);
   }, [open, anyRunning, refresh]);
 
@@ -267,6 +313,22 @@ export default function ProjectPipelineDialog({
     setLastMessage('');
     try {
       await ensureBound();
+      let overrideReason = '';
+      if (!gate?.ok) {
+        const input = window.prompt(
+          `检查门禁未通过${checkSummary ? `（${checkSummary}）` : ''}。如确需导出，请填写跳过原因（会记入项目事件）：`,
+          '',
+        );
+        if (input === null) {
+          setLastMessage('已取消导出');
+          return;
+        }
+        overrideReason = input.trim();
+        if (!overrideReason) {
+          setLastMessage('跳过检查必须填写原因');
+          return;
+        }
+      }
       const result = await window.yibiao?.export.exportWord({ source: 'technical-plan' });
       if (!result?.success) {
         setLastMessage(result?.message || '导出未成功');
@@ -277,7 +339,7 @@ export default function ProjectPipelineDialog({
       const projectId = project?.projectId;
       if (projectId && path) {
         try {
-          const recorded = await window.yibiao?.bidprojects?.recordExport({ projectId, filePath: path });
+          const recorded = await window.yibiao?.bidprojects?.recordExport({ projectId, filePath: path, overrideReason });
           const hash = recorded?.artifact?.fileHash ? recorded.artifact.fileHash.slice(0, 12) : '';
           setLastMessage(`已导出并登记：${path}${hash ? `（sha256 ${hash}…）` : ''}`);
         } catch (error) {
@@ -411,6 +473,24 @@ export default function ProjectPipelineDialog({
                     </div>
                   ) : null}
 
+                  {/* P3：标书检查（门禁） */}
+                  {step.id === 'check' ? (
+                    <div className="bm-pipe-inline">
+                      <p className="bm-pipe-inline-title">{gate?.ok ? '门禁已通过' : '尚未完成必查项'}</p>
+                      {checkIssues.length ? (
+                        <p className="bm-pipe-inline-title">{`${checkIssues.length} 个未处理问题（其中高风险 ${checkIssues.filter((item) => item.severity === 'high').length} 个）`}</p>
+                      ) : null}
+                      {/* 允许随时打开查看门禁要求：门禁本身会保护导出，界面不必提前禁用 */}
+                      <button
+                        type="button"
+                        className={step.status === 'ready' ? 'primary-action' : 'secondary-action'}
+                        onClick={() => setCheckDialogOpen(true)}
+                      >
+                        打开检查与门禁
+                      </button>
+                    </div>
+                  ) : null}
+
                   {/* 导出：正文完成后直接出 Word */}
                   {step.id === 'export' ? (
                     <div className="bm-pipe-inline">
@@ -453,6 +533,18 @@ export default function ProjectPipelineDialog({
 
         {lastMessage ? <p className="bm-pipe-message">{lastMessage}</p> : null}
       </div>
+
+      {project ? (
+        <CheckDialog
+          open={checkDialogOpen}
+          projectId={project.projectId}
+          gate={gate}
+          issues={checkIssues}
+          onOpenChange={setCheckDialogOpen}
+          onChanged={() => void refreshGate()}
+          onOpenAdvanced={onOpenAdvanced ? () => { setCheckDialogOpen(false); onOpenAdvanced(); } : undefined}
+        />
+      ) : null}
 
       {/* 目录确认复用「目录生成」页同一个对话框，行为与高级页一致（含自动确认开关） */}
       {outlineSelection ? (

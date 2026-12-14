@@ -200,3 +200,50 @@ export interface WorkspaceBindingInfo {
   created: boolean;
   saved: boolean;
 }
+
+/* ---------- P3：检查报告与导出门禁 ---------- */
+
+export type CheckType = 'blind' | 'rejection' | 'duplicate' | 'typo' | 'logic';
+export type CheckSeverity = 'high' | 'medium' | 'low';
+export type CheckRunStatus = 'pass' | 'issues' | 'failed';
+export type CheckIssueResolution = 'open' | 'fixed' | 'accepted';
+
+export interface CheckRun {
+  runId: string;
+  projectId: string;
+  checkType: CheckType;
+  checkLabel: string;
+  status: CheckRunStatus;
+  issueTotal: number;
+  issueHigh: number;
+  issueMedium: number;
+  issueLow: number;
+  summary: Record<string, unknown>;
+  note: string;
+  createdAt: string;
+}
+
+export interface CheckIssue {
+  issueId: string;
+  runId: string;
+  projectId: string;
+  checkType: CheckType;
+  checkLabel: string;
+  severity: CheckSeverity;
+  severityLabel: string;
+  title: string;
+  detail: string;
+  resolution: CheckIssueResolution;
+  decidedAt: string;
+  createdAt: string;
+}
+
+export interface CheckGateStatus {
+  ok: boolean;
+  required: Array<{ type: CheckType; label: string }>;
+  missing: Array<{ type: CheckType; label: string }>;
+  failed: Array<{ type: CheckType; label: string; runId: string }>;
+  blocking: CheckIssue[];
+  pendingMedium: number;
+  runs: number;
+}
