@@ -13,14 +13,28 @@
 并把需要人工决策的环节（选标段、确认一级目录、确认商务模版字段）明确标出并给出跳转，
 而不是让用户在某个页面里干等。
 
-## 2. 四个步骤
+## 2. 五个步骤
 
 | 步骤 | 用户看到 | 系统动作 |
 | --- | --- | --- |
 | ① 准备招标文件 | 已导入 N 份 / 还没有招标文件 | 抓取公告附件 或 本地上传（复用既有链路） |
-| ② 解析招标文件 | 待开始 / 进行中 x% / 已完成 | `tasks.startBidAnalysis` |
-| ③ 生成目录 | 待开始 / 进行中 / **需确认** / 已完成 | `tasks.startOutlineGeneration` |
+| ② 解析招标文件 | 待开始 / 进行中 x% / 已完成 / **选标段** | `tasks.startBidAnalysis`；多标段时**行内**选择投标范围 |
+| ③ 生成目录 | 待开始 / 进行中 / **需确认** / 已完成 | `tasks.startOutlineGeneration`；等确认时**行内**弹目录确认框 |
 | ④ 生成正文 | 待开始 / 进行中 x/y 章 / 需确认 / 已完成 | 先 `startGlobalFactsGeneration`，再 `startContentGeneration` |
+| ⑤ 导出 Word | 未就绪 / 待导出 / 已导出（含路径） | `export.exportWord({ source: 'technical-plan' })` |
+
+目标闭环：**生成 → 检查 → 导出**。检查环节可从导出行跳「标书检查」，导出成功后在步骤上回显路径。
+
+## 2.1 内嵌的两处人工确认（本轮新增）
+
+| 场景 | 判定（结构化信号，不用日志匹配） | 内嵌交互 |
+| --- | --- | --- |
+| 多标段待选 | `bidSectionMode==='multiple' && bidSectionExtractionStatus==='success' && bidSections.length>=2 && !tenderFile.selectedSectionTitle` | 行内单选列表 + 「确认投标范围」→ `technicalPlan.selectBidSection(section)` |
+| 一级目录待确认 | `outlineGenerationTask.stats.outline_selection.confirmed !== true` | 行内「确认目录方案」→ 复用 `OutlineSelectionDialog`（属性/处理模式/自动确认都一致）→ `technicalPlan.saveOutlineSelection({taskId, items, selectedIds})` |
+| 商务模版待确认 | `contentGenerationTask.stats.business_fill.phase === 'reviewing'` | 提示 + 跳转（该确认涉及字段值，暂不内嵌） |
+
+> 复用而非重写：目录确认直接用「目录生成」页同一个 `OutlineSelectionDialog` 组件，
+> 所以内嵌确认与高级页确认行为完全一致（含自动确认倒计时、属性与内容模式调整）。
 
 状态全部来自真实的 `TechnicalPlanState`，不做本地猜测；进度条按"已完成步骤 + 进行中步骤的自身进度"折算。
 
@@ -56,6 +70,30 @@
 
 ④ 「打开投标文件页」跳转生效（页面切到投标文件）
 ```
+
+## 4.1 本轮实测（内嵌确认 + 五步）
+
+```
+向导头部「第 3 步 / 共 5 步 已完成 2/5」，五个步骤全部渲染：
+  准备招标文件 | 已完成 | 抓取附件
+  解析招标文件 | 已完成 | 重新执行
+  生成目录     | 需确认 | 行内：一级目录已生成，请确认要保留的章节 + 「确认目录方案」
+  生成正文     | 未就绪 | 开始生成正文(禁用)
+  导出 Word    | 未就绪 | 导出 Word(禁用)
+
+点「确认目录方案」→ 弹出既有 OutlineSelectionDialog：
+  「选择目录 … 已选 4 / 4」含 属性 / 处理模式 列，与高级页一致
+点「确认选择」→ 提交成功，步骤转为「进行中」，任务继续生成二级目录
+```
+
+**未覆盖的部分（如实记录）**：
+
+- **内嵌标段选择未用真实数据验证**：本机库里 952 条公告对应的项目均为单标段，
+  没有触发 `needsSectionChoice` 的样本。代码路径按「招标文件解析」页的判定条件实现并复用同一 IPC，
+  但**没有跑过一次真实的多标段项目**。
+- **导出步未在向导内点击验证**：导出仅在正文全部完成后可用（当前项目 23 章，生成耗时长）。
+  `exportWord({source:'technical-plan'})` 本身在早期「静默导出」一轮里已验证过
+  （74KB、567 段落 / 4 表格），但**向导里的这个按钮没有实际点过**。
 
 ## 5. 修掉的两个真实缺陷
 

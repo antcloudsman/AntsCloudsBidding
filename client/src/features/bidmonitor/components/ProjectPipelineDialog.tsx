@@ -4,6 +4,8 @@ import type { BidProject } from '../../../shared/types';
 import type { TechnicalPlanState } from '../../technical-plan/types';
 import { defaultContentGenerationOptions } from '../../technical-plan/contentGenerationOptions';
 import { computePipelineView, type PipelineStep, type PipelineStepId } from '../services/pipelineView';
+import OutlineSelectionDialog from '../../technical-plan/components/OutlineSelectionDialog';
+import type { OutlineSelectionItem, OutlineSelectionState } from '../../technical-plan/types';
 
 interface ProjectPipelineDialogProps {
   open: boolean;
@@ -39,6 +41,12 @@ export default function ProjectPipelineDialog({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<PipelineStepId | ''>('');
   const [lastMessage, setLastMessage] = useState('');
+  /** 本次会话已导出的文件（导出结果不在 TechnicalPlanState 里） */
+  const [exportedPath, setExportedPath] = useState('');
+  const [sectionChoiceId, setSectionChoiceId] = useState('');
+  const [selectingSection, setSelectingSection] = useState(false);
+  const [savingSelection, setSavingSelection] = useState(false);
+  const [outlineConfirmOpen, setOutlineConfirmOpen] = useState(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -66,7 +74,9 @@ export default function ProjectPipelineDialog({
     });
   }, [open, refresh]);
 
-  const view = computePipelineView(state);
+  const view = computePipelineView(state, { exported: Boolean(exportedPath), exportedPath });
+  // 一级目录确认数据来自任务 stats（与「目录生成」页同源）
+  const outlineSelection = (state?.outlineGenerationTask?.stats as { outline_selection?: OutlineSelectionState } | undefined)?.outline_selection;
   const anyRunning = view.steps.some((step) => step.status === 'running');
 
   // 只要向导开着就轮询：任务刚启动时状态可能还没置为 running，
@@ -124,6 +134,71 @@ export default function ProjectPipelineDialog({
     }
   };
 
+  /** 内嵌标段选择：直接调用既有 selectBidSection，成功后刷新状态。 */
+  const handleSelectSection = async (sectionId: string) => {
+    const selectedSection = (state?.bidSections || []).find((section) => section.id === sectionId);
+    if (!selectedSection) {
+      showToast('未找到选择的投标范围', 'error');
+      return;
+    }
+    setSelectingSection(true);
+    try {
+      const result = await window.yibiao?.technicalPlan.selectBidSection(selectedSection);
+      if (!result?.success) {
+        showToast(result?.message || '投标范围选择失败', 'error');
+        return;
+      }
+      showToast(result.message || '已选择投标范围', 'success');
+      setSectionChoiceId('');
+      await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '投标范围选择失败', 'error');
+    } finally {
+      if (mountedRef.current) setSelectingSection(false);
+    }
+  };
+
+  /** 内嵌目录确认：把选中的一级目录提交给正在等待的任务。 */
+  const handleConfirmOutline = async (items: OutlineSelectionItem[], selectedIds: string[]) => {
+    const taskId = state?.outlineGenerationTask?.task_id;
+    if (!taskId) {
+      showToast('当前没有等待确认的目录任务', 'error');
+      return;
+    }
+    setSavingSelection(true);
+    try {
+      await window.yibiao?.technicalPlan.saveOutlineSelection({ taskId, items, selectedIds });
+      showToast('已确认目录选择', 'success');
+      await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '保存目录选择失败', 'error');
+    } finally {
+      if (mountedRef.current) setSavingSelection(false);
+    }
+  };
+
+  /** 导出 Word：沿用既有导出链路（静默导出可传 output_path；此处走原生另存为对话框）。 */
+  const handleExport = async () => {
+    setBusy('export');
+    setLastMessage('');
+    try {
+      const result = await window.yibiao?.export.exportWord({ source: 'technical-plan' });
+      if (result?.success) {
+        const path = result.path || result.target_path || '';
+        setExportedPath(path);
+        setLastMessage(path ? `已导出：${path}` : '已导出 Word');
+        showToast('已导出 Word', 'success');
+      } else {
+        setLastMessage(result?.message || '导出未成功');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '导出失败';
+      setLastMessage(message);
+      showToast(message, 'error');
+    } finally {
+      if (mountedRef.current) setBusy('');
+    }
+  };
   const statusLabel: Record<PipelineStep['status'], string> = {
     done: '已完成',
     running: '进行中',
@@ -182,6 +257,58 @@ export default function ProjectPipelineDialog({
                     <ProgressBar value={step.progress} active label={`${step.title}进度 ${step.progress}%`} />
                   ) : null}
                   {step.attentionHint ? <p className="bm-pipe-hint">{step.attentionHint}</p> : null}
+
+                  {/* 内嵌标段选择：多标段项目不必跳页 */}
+                  {step.id === 'analysis' && step.status === 'attention' && (state?.bidSections || []).length ? (
+                    <div className="bm-pipe-inline">
+                      <p className="bm-pipe-inline-title">请选择本次投标范围</p>
+                      <div className="bm-pipe-sections" role="radiogroup" aria-label="投标范围">
+                        {(state?.bidSections || []).map((section) => (
+                          <label key={section.id} className="bm-pipe-section">
+                            <input
+                              type="radio"
+                              name="pipeline-bid-section"
+                              checked={sectionChoiceId === section.id}
+                              onChange={() => setSectionChoiceId(section.id)}
+                            />
+                            <span>{section.title || section.id}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="primary-action"
+                        disabled={!sectionChoiceId || selectingSection}
+                        onClick={() => void handleSelectSection(sectionChoiceId)}
+                      >
+                        {selectingSection ? '提交中…' : '确认投标范围'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {/* 内嵌目录确认：直接复用「目录生成」页的同一套确认对话框 */}
+                  {step.id === 'outline' && step.status === 'attention' ? (
+                    <div className="bm-pipe-inline">
+                      <p className="bm-pipe-inline-title">一级目录已生成，请确认要保留的章节</p>
+                      <button type="button" className="primary-action" onClick={() => setOutlineConfirmOpen(true)}>
+                        确认目录方案
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {/* 导出：正文完成后直接出 Word */}
+                  {step.id === 'export' ? (
+                    <div className="bm-pipe-inline">
+                      <button
+                        type="button"
+                        className={step.status === 'ready' ? 'primary-action' : 'secondary-action'}
+                        disabled={Boolean(busy) || step.status === 'blocked'}
+                        onClick={() => void handleExport()}
+                      >
+                        {busy === 'export' ? '导出中…' : step.status === 'done' ? '重新导出' : '导出 Word'}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="bm-pipe-action">
                   {step.id === 'tender' ? (
@@ -211,6 +338,27 @@ export default function ProjectPipelineDialog({
 
         {lastMessage ? <p className="bm-pipe-message">{lastMessage}</p> : null}
       </div>
+
+      {/* 目录确认复用「目录生成」页同一个对话框，行为与高级页一致（含自动确认开关） */}
+      {outlineSelection ? (
+        <OutlineSelectionDialog
+          open={outlineConfirmOpen && Boolean(outlineSelection)}
+          selection={outlineSelection}
+          saving={savingSelection}
+          onDismiss={() => setOutlineConfirmOpen(false)}
+          onInteraction={() => {
+            const taskId = state?.outlineGenerationTask?.task_id;
+            if (taskId) {
+              void window.yibiao?.tasks
+                .suppressOutlineSelectionAutoConfirmation({ taskId })
+                .catch(() => undefined);
+            }
+          }}
+          onConfirm={(items, selectedIds) => {
+            void handleConfirmOutline(items, selectedIds).then(() => setOutlineConfirmOpen(false));
+          }}
+        />
+      ) : null}
     </AppDialog>
   );
 }
