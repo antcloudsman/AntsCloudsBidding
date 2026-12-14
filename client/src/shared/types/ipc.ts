@@ -14,7 +14,11 @@ import type { NoticeCachedMedia, NoticeMediaCacheRequest } from './notice';
 import type {
   BidProject,
   BidProjectTenderUploadResult,
+  BidProjectAction,
+  BidProjectExportArtifact,
+  BidProjectFeeStatus,
   BidProjectTenderVersion,
+  WorkspaceBindingInfo,
   StaleOutlineNode,
   TenderAttachment,
   TenderAttachmentDownloadResult,
@@ -785,6 +789,18 @@ export interface YibiaoBridge {
      * 导入成功后记录版本并把项目阶段推进到「招标文件已上传」。
      */
     uploadTender: (payload: { projectId: string; filePaths?: string[]; note?: string }) => Promise<BidProjectTenderUploadResult>;
+    /** P0：当前阶段可执行的动作（阻断项带原因，UI 直接渲染）。 */
+    allowedActions: (projectId: string) => Promise<BidProjectAction[]>;
+    /** P0：执行状态机动作（UI 不再直接改 stage）。 */
+    transition: (payload: { projectId: string; action: string; note?: string; reason?: string }) => Promise<BidProject>;
+    setFeeStatus: (payload: { projectId: string; status: BidProjectFeeStatus }) => Promise<BidProject>;
+    setReviewNote: (payload: { projectId: string; note: string }) => Promise<BidProject>;
+    /** P0：导出产物与工作区绑定。 */
+    listExportArtifacts: (projectId: string) => Promise<BidProjectExportArtifact[]>;
+    recordExport: (payload: { projectId: string; filePath: string; templateId?: string; note?: string }) => Promise<{ artifact: BidProjectExportArtifact; project: BidProject }>;
+    ensureWorkspace: (projectId: string) => Promise<WorkspaceBindingInfo>;
+    assertWorkspace: (projectId: string) => Promise<{ slotId: string; projectId: string }>;
+    workspaceInfo: () => Promise<{ bound: boolean; slotId?: string; projectId?: string; projectTitle?: string; at?: string }>;
     /** 变更影响分析：比对最近两版招标文件（可传当前目录标题用于定位受影响章节）。 */
     tenderImpact: (payload: { projectId: string; outlineTitles?: string[] }) => Promise<TenderImpactResult>;
     /** 把命中的章节标记为失效（驱动「只重做失效章节」）。 */

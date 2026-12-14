@@ -52,6 +52,17 @@ const bridge = {
     stages: () => ipcRenderer.invoke('bidproject:stages'),
     listTenderVersions: (projectId) => ipcRenderer.invoke('bidproject:tender-versions', projectId),
     uploadTender: (payload) => ipcRenderer.invoke('bidproject:upload-tender', payload),
+    // P0：命令式状态机（UI 不再直接改 stage）
+    allowedActions: (projectId) => ipcRenderer.invoke('bidproject:allowed-actions', projectId),
+    transition: (payload) => ipcRenderer.invoke('bidproject:transition', payload),
+    setFeeStatus: (payload) => ipcRenderer.invoke('bidproject:set-fee-status', payload),
+    setReviewNote: (payload) => ipcRenderer.invoke('bidproject:set-review-note', payload),
+    // P0：导出产物与工作区绑定
+    listExportArtifacts: (projectId) => ipcRenderer.invoke('bidproject:export-artifacts', projectId),
+    recordExport: (payload) => ipcRenderer.invoke('bidproject:record-export', payload),
+    ensureWorkspace: (projectId) => ipcRenderer.invoke('bidproject:ensure-workspace', projectId),
+    assertWorkspace: (projectId) => ipcRenderer.invoke('bidproject:assert-workspace', projectId),
+    workspaceInfo: () => ipcRenderer.invoke('bidproject:workspace-info'),
     tenderImpact: (payload) => ipcRenderer.invoke('bidproject:tender-impact', payload),
     markStale: (payload) => ipcRenderer.invoke('bidproject:mark-stale', payload),
     clearStale: (payload) => ipcRenderer.invoke('bidproject:clear-stale', payload),

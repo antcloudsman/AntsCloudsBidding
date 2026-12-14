@@ -38,6 +38,7 @@ const { createAutoConfirmationService } = require('../services/autoConfirmationS
 const { createBidMonitorSidecar } = require('../services/bidMonitorSidecar.cjs');
 const { createBidProjectStore } = require('../services/bidProjectStore.cjs');
 const { createWorkspaceSlotStore } = require('../services/workspaceSlotStore.cjs');
+const { createProjectWorkspaceService } = require('../services/projectWorkspaceService.cjs');
 const { createConfigStore } = require('../services/configStore.cjs');
 const { createCredentialLibraryService } = require('../services/credentialLibraryService.cjs');
 const { createDeveloperExpansionReplaceTestService } = require('../services/developerExpansionReplaceTest.cjs');
@@ -355,6 +356,14 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   const bidProjectStore = createBidProjectStore({ db: sqliteDatabase.db, app });
   // 投标项目存档槽位：整体快照/恢复 technical_plan_* 表与相关文件目录。
   const workspaceSlotStore = createWorkspaceSlotStore({ app, db: sqliteDatabase.db });
+  // P0：项目 ↔ 工作区强绑定（切换前保存、任务运行中拒绝切换）
+  const projectWorkspaceService = createProjectWorkspaceService({
+    bidProjectStore,
+    workspaceSlotStore,
+    getTaskService: () => taskService,
+    // 新建槽位前清空单例工作区（同步清理 technical_plan_* 与招标原件）
+    resetWorkspace: () => technicalPlanStore.clearTechnicalPlan(),
+  });
   const rejectionCheckStore = createRejectionCheckStore({ app, db: sqliteDatabase.db, fileService, technicalPlanStore, taskLogStore });
   const blindCheckStore = createBlindCheckStore({ app, db: sqliteDatabase.db, taskLogStore, credentialLibraryService, fileService, technicalPlanStore });
   const duplicateCheckService = createDuplicateCheckService({ app, configStore, workspaceStore: duplicateCheckStore });
@@ -387,7 +396,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   registerRejectionCheckIpc({ rejectionCheckStore, taskService, checkResultExportService });
   registerBlindCheckIpc({ blindCheckStore, taskService, checkResultExportService });
   // sidecar 在本行之后才创建，用 getter 惰性取，避免 TDZ
-  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar });
+  registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar, projectWorkspaceService });
   registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
   registerTemplateIpc({ templateStore, openXmlHelperService });
   registerOfficialInvoiceIpc({ officialInvoiceStore: createOfficialInvoiceStore({ db: sqliteDatabase.db }) });
