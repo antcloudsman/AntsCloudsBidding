@@ -207,6 +207,37 @@ function createBidProjectStore({ db, app }) {
       );
       CREATE INDEX IF NOT EXISTS idx_bid_project_export_project
         ON bid_project_export(project_id, created_at DESC);
+      /* P3：检查报告（一次检查一条）与问题（可标记已修复/可接受）。
+         导出与「检查完成」都要过这张表的门禁。 */
+      CREATE TABLE IF NOT EXISTS bid_check_run (
+        run_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        check_type TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pass',
+        issue_total INTEGER NOT NULL DEFAULT 0,
+        issue_high INTEGER NOT NULL DEFAULT 0,
+        issue_medium INTEGER NOT NULL DEFAULT 0,
+        issue_low INTEGER NOT NULL DEFAULT 0,
+        summary_json TEXT NOT NULL DEFAULT '{}',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bid_check_run_project
+        ON bid_check_run(project_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS bid_check_issue (
+        issue_id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        check_type TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'medium',
+        title TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT '',
+        resolution TEXT NOT NULL DEFAULT 'open',
+        decided_at TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bid_check_issue_project
+        ON bid_check_issue(project_id, severity, resolution);
     `);
   }
 
@@ -243,6 +274,8 @@ function createBidProjectStore({ db, app }) {
   ensureColumn('bid_project', 'fee_status', "TEXT NOT NULL DEFAULT 'unknown'");
   ensureColumn('bid_project', 'review_note', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('bid_project', 'reviewed_at', "TEXT NOT NULL DEFAULT ''");
+  // P3：必查项（JSON 数组），留空则用默认三类检查。
+  ensureColumn('bid_project', 'required_checks_json', "TEXT NOT NULL DEFAULT '[]'");
 
   /** 版本快照目录：每个项目一个目录，便于人工排查与比对。 */
   function tenderSnapshotDir(projectId) {
@@ -444,6 +477,18 @@ function createBidProjectStore({ db, app }) {
     const requirement = def.require ? def.require({ project, payload }) : null;
     if (requirement) throw new Error(requirement);
 
+    // P3 门禁：标记"检查完成"必须真的通过检查门禁，而不是点一下就算完成。
+    if (action === 'mark-checked') {
+      const gate = checkGate(projectId);
+      if (!gate.ok) {
+        const parts = [];
+        if (gate.missing.length) parts.push(`缺少检查：${gate.missing.map((item) => item.label).join('、')}`);
+        if (gate.failed.length) parts.push(`检查未通过：${gate.failed.map((item) => item.label).join('、')}`);
+        if (gate.blocking.length) parts.push(`有 ${gate.blocking.length} 个高风险问题未处理`);
+        throw new Error(`还不能标记检查完成：${parts.join('；')}`);
+      }
+    }
+
     const note = payload && typeof payload.note === 'string' ? payload.note : undefined;
     const timestamp = now();
     if (note !== undefined) {
@@ -514,6 +559,186 @@ function createBidProjectStore({ db, app }) {
     return { total, byStage };
   }
 
+  /* ================= P3：检查报告与导出门禁 ================= */
+
+  /** 默认必查项：暗标合规、废标项、查重。可按项目覆盖。 */
+  const DEFAULT_REQUIRED_CHECKS = ['blind', 'rejection', 'duplicate'];
+  const CHECK_TYPE_LABELS = {
+    blind: '暗标合规',
+    rejection: '废标项',
+    duplicate: '查重',
+    typo: '错别字',
+    logic: '逻辑谬误',
+  };
+  const SEVERITY_LABELS = { high: '高', medium: '中', low: '低' };
+
+  function requiredChecks(project) {
+    try {
+      const list = JSON.parse(project?.requiredChecksJson || '[]');
+      return Array.isArray(list) && list.length ? list : DEFAULT_REQUIRED_CHECKS;
+    } catch {
+      return DEFAULT_REQUIRED_CHECKS;
+    }
+  }
+
+  /**
+   * 记录一次检查结果。issues: [{ severity, title, detail }]
+   * 判定：无问题 → pass；有问题 → issues；显式失败 → failed。
+   */
+  function recordCheckRun(projectId, payload = {}) {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    const checkType = String(payload.checkType || '').trim();
+    if (!checkType) throw new Error('缺少检查类型');
+    const issues = Array.isArray(payload.issues) ? payload.issues : [];
+    const count = (severity) => issues.filter((item) => String(item?.severity || 'medium') === severity).length;
+    const high = count('high');
+    const medium = count('medium');
+    const low = count('low');
+    const status = payload.failed ? 'failed' : issues.length ? 'issues' : 'pass';
+    const runId = crypto.randomUUID();
+    const timestamp = now();
+    const insertRun = db.prepare(`
+      INSERT INTO bid_check_run (run_id, project_id, check_type, status, issue_total, issue_high,
+        issue_medium, issue_low, summary_json, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertIssue = db.prepare(`
+      INSERT INTO bid_check_issue (issue_id, run_id, project_id, check_type, severity, title, detail,
+        resolution, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)
+    `);
+    const apply = db.transaction(() => {
+      insertRun.run(
+        runId, projectId, checkType, status, issues.length, high, medium, low,
+        JSON.stringify(payload.summary || {}), String(payload.note || ''), timestamp,
+      );
+      for (const issue of issues) {
+        insertIssue.run(
+          crypto.randomUUID(), runId, projectId, checkType,
+          String(issue?.severity || 'medium'), String(issue?.title || ''), String(issue?.detail || ''), timestamp,
+        );
+      }
+    });
+    apply();
+    recordEvent(projectId, `check:${checkType}`, `${status}（高 ${high} / 中 ${medium} / 低 ${low}）`);
+    return { run: mapCheckRun(db.prepare('SELECT * FROM bid_check_run WHERE run_id=?').get(runId)), gate: checkGate(projectId) };
+  }
+
+  function listCheckRuns(projectId) {
+    return db.prepare('SELECT * FROM bid_check_run WHERE project_id=? ORDER BY created_at DESC')
+      .all(projectId)
+      .map(mapCheckRun);
+  }
+
+  function listCheckIssues(projectId, { resolution = '' } = {}) {
+    const rows = resolution
+      ? db.prepare('SELECT * FROM bid_check_issue WHERE project_id=? AND resolution=? ORDER BY severity DESC, created_at DESC').all(projectId, resolution)
+      : db.prepare('SELECT * FROM bid_check_issue WHERE project_id=? ORDER BY severity DESC, created_at DESC').all(projectId);
+    return rows.map(mapCheckIssue);
+  }
+
+  /** 标记问题处理结论：fixed（已修复）/ accepted（确认可接受）/ open（待处理）。 */
+  function resolveCheckIssue(issueId, resolution, note = '') {
+    if (!['open', 'fixed', 'accepted'].includes(resolution)) throw new Error(`未知处理结论：${resolution}`);
+    const row = db.prepare('SELECT * FROM bid_check_issue WHERE issue_id=?').get(issueId);
+    if (!row) throw new Error('问题不存在');
+    db.prepare('UPDATE bid_check_issue SET resolution=?, decided_at=? WHERE issue_id=?')
+      .run(resolution, now(), issueId);
+    if (note) recordEvent(row.project_id, 'check-issue', `${issueId.slice(0, 8)} → ${resolution}：${note}`);
+    return { issue: mapCheckIssue(db.prepare('SELECT * FROM bid_check_issue WHERE issue_id=?').get(issueId)), gate: checkGate(row.project_id) };
+  }
+
+  function mapCheckRun(row) {
+    if (!row) return null;
+    let summary = {};
+    try {
+      summary = JSON.parse(row.summary_json || '{}');
+    } catch {
+      summary = {};
+    }
+    return {
+      runId: row.run_id,
+      projectId: row.project_id,
+      checkType: row.check_type,
+      checkLabel: CHECK_TYPE_LABELS[row.check_type] || row.check_type,
+      status: row.status,
+      issueTotal: row.issue_total,
+      issueHigh: row.issue_high,
+      issueMedium: row.issue_medium,
+      issueLow: row.issue_low,
+      summary,
+      note: row.note,
+      createdAt: row.created_at,
+    };
+  }
+
+  function mapCheckIssue(row) {
+    if (!row) return null;
+    return {
+      issueId: row.issue_id,
+      runId: row.run_id,
+      projectId: row.project_id,
+      checkType: row.check_type,
+      checkLabel: CHECK_TYPE_LABELS[row.check_type] || row.check_type,
+      severity: row.severity,
+      severityLabel: SEVERITY_LABELS[row.severity] || row.severity,
+      title: row.title,
+      detail: row.detail,
+      resolution: row.resolution,
+      decidedAt: row.decided_at,
+      createdAt: row.created_at,
+    };
+  }
+
+  /**
+   * 导出门禁：
+   * - 必查项每类都必须有最新一次成功记录（failed 不算）；
+   * - 不允许存在"高风险且未处理"的问题；
+   * - 其余等级问题允许存在（已由人判断）。
+   */
+  function checkGate(projectId) {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    const required = requiredChecks(project);
+    const runs = db.prepare('SELECT * FROM bid_check_run WHERE project_id=? ORDER BY created_at DESC').all(projectId)
+      .map(mapCheckRun);
+    const latestByType = new Map();
+    for (const run of runs) {
+      if (!latestByType.has(run.checkType)) latestByType.set(run.checkType, run);
+    }
+    const missing = [];
+    const failed = [];
+    for (const type of required) {
+      const run = latestByType.get(type);
+      if (!run) missing.push({ type, label: CHECK_TYPE_LABELS[type] || type });
+      else if (run.status === 'failed') failed.push({ type, label: CHECK_TYPE_LABELS[type] || type, runId: run.runId });
+    }
+    const blocking = db.prepare(
+      "SELECT * FROM bid_check_issue WHERE project_id=? AND severity='high' AND resolution='open' ORDER BY created_at DESC",
+    ).all(projectId).map(mapCheckIssue);
+    const pendingMedium = db.prepare(
+      "SELECT count(*) AS n FROM bid_check_issue WHERE project_id=? AND severity IN ('medium','low') AND resolution='open'",
+    ).get(projectId).n;
+    return {
+      ok: missing.length === 0 && failed.length === 0 && blocking.length === 0,
+      required: required.map((type) => ({ type, label: CHECK_TYPE_LABELS[type] || type })),
+      missing,
+      failed,
+      blocking,
+      pendingMedium,
+      runs: latestByType.size,
+    };
+  }
+
+  function setRequiredChecks(projectId, types) {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    const list = Array.isArray(types) ? types.map(String).filter((item) => item && CHECK_TYPE_LABELS[item]) : [];
+    db.prepare('UPDATE bid_project SET required_checks_json=?, updated_at=? WHERE project_id=?')
+      .run(JSON.stringify(list), now(), projectId);
+    recordEvent(projectId, 'required-checks', list.join(',') || '默认');
+    return get(projectId);
+  }
   function events(projectId) {
     return db.prepare('SELECT id, action, detail, created_at FROM bid_project_event WHERE project_id = ? ORDER BY id DESC LIMIT 200')
       .all(projectId)
@@ -550,6 +775,18 @@ function recordExportArtifact(projectId, payload = {}) {
       throw failure;
     }
   }
+  // P3 门禁：导出前必须通过检查门禁；不允许静默带病导出。
+  const gate = checkGate(projectId);
+  const overrideReason = String(payload.overrideReason || '').trim();
+  if (!gate.ok && !overrideReason) {
+    const parts = [];
+    if (gate.missing.length) parts.push(`缺少检查：${gate.missing.map((item) => item.label).join('、')}`);
+    if (gate.failed.length) parts.push(`检查未通过：${gate.failed.map((item) => item.label).join('、')}`);
+    if (gate.blocking.length) parts.push(`有 ${gate.blocking.length} 个高风险问题未处理`);
+    const error = new Error(`检查未通过，已阻止导出：${parts.join('；')}。如确需导出，请填写跳过原因。`);
+    error.code = 'CHECK_GATE_BLOCKED';
+    throw error;
+  }
   const artifactId = crypto.randomUUID();
   const timestamp = now();
   db.prepare(`
@@ -566,12 +803,15 @@ function recordExportArtifact(projectId, payload = {}) {
     filePath,
     hash,
     bytes,
-    String(payload.note || ''),
+    String(payload.note || '') || (overrideReason ? `跳过检查门禁：${overrideReason}` : ''),
     timestamp,
   );
   db.prepare('UPDATE bid_project SET stage = ?, updated_at = ? WHERE project_id = ?')
     .run('exported', timestamp, projectId);
   recordEvent(projectId, 'export', `${path.basename(filePath)}${hash ? ` sha256=${hash.slice(0, 12)}…` : ''}`);
+  if (!gate.ok && overrideReason) {
+    recordEvent(projectId, 'export-override', overrideReason);
+  }
   return { artifact: getExportArtifact(artifactId), project: get(projectId) };
 }
 
@@ -726,6 +966,8 @@ function now() {
     recordTenderVersion, listTenderVersions, getTenderVersion,
     setFeeStatus, setReviewNote, setWorkspaceSlot, allowedActions, transition,
     assertTenderUploadAllowed, recordExportArtifact, listExportArtifacts, getExportArtifact,
+    recordCheckRun, listCheckRuns, listCheckIssues, resolveCheckIssue, checkGate, setRequiredChecks,
+    DEFAULT_REQUIRED_CHECKS, CHECK_TYPE_LABELS,
     FEE_STATUSES, FEE_LABELS, ACTION_DEFS,
     markNodesStale, clearStaleNodes, listStaleNodes,
     STAGES, STAGE_LABELS,

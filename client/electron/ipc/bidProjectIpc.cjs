@@ -54,6 +54,29 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     return bidProjectStore.recordExportArtifact(projectId, payload);
   });
 
+/* ---------- P3：检查报告与导出门禁 ---------- */
+  ipcMain.handle('bidproject:check-gate', (_event, projectId) => bidProjectStore.checkGate(projectId));
+  ipcMain.handle('bidproject:check-runs', (_event, projectId) => bidProjectStore.listCheckRuns(projectId));
+  ipcMain.handle('bidproject:check-issues', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.listCheckIssues(projectId, { resolution: String(payload.resolution || '') });
+  });
+  ipcMain.handle('bidproject:record-check', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.recordCheckRun(projectId, payload);
+  });
+  ipcMain.handle('bidproject:resolve-check-issue', (_event, payload = {}) => {
+    const issueId = String(payload.issueId || '').trim();
+    if (!issueId) throw new Error('缺少问题标识');
+    return bidProjectStore.resolveCheckIssue(issueId, String(payload.resolution || ''), String(payload.note || ''));
+  });
+  ipcMain.handle('bidproject:set-required-checks', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.setRequiredChecks(projectId, payload.types || []);
+  });
   /* ---------- P0：项目 ↔ 工作区强绑定 ---------- */
   ipcMain.handle('bidproject:ensure-workspace', (_event, projectId) => projectWorkspaceService.ensureLoaded(projectId));
   ipcMain.handle('bidproject:assert-workspace', (_event, projectId) => projectWorkspaceService.assertBound(projectId));

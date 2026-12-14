@@ -945,3 +945,117 @@
 .bm-pipe-binding.is-error {
   color: var(--yb-danger-deep);
 }
+
+/* P3：标书检查与导出门禁 */
+.bm-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-10px);
+  font-size: var(--yb-font-md);
+}
+
+.bm-check-gate {
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-bg);
+  font-size: var(--yb-font-sm);
+}
+
+.bm-check-gate.is-ok {
+  border-color: var(--yb-success-border);
+  background: var(--yb-success-soft);
+  color: var(--yb-success-deep);
+}
+
+.bm-check-gate.is-blocked {
+  border-color: var(--yb-danger-border);
+  background: var(--yb-danger-soft);
+  color: var(--yb-danger-deep);
+}
+
+.bm-check-gate ul {
+  margin: var(--yb-space-6px) 0 0;
+  padding-left: var(--yb-space-16px);
+}
+
+.bm-check-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+}
+
+.bm-check-block strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+}
+
+.bm-check-issues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+  max-height: 200px;
+  overflow: auto;
+}
+
+.bm-check-issues li {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-4px) var(--yb-space-6px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+}
+
+.bm-check-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-check-actions {
+  display: flex;
+  gap: var(--yb-space-6px);
+  flex-shrink: 0;
+}
+
+.bm-check-form {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-10px);
+  flex-wrap: wrap;
+}
+
+.bm-check-form label {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+}
+
+.bm-check-drafts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+}
+
+.bm-check-draft {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) auto;
+  gap: var(--yb-space-8px);
+  align-items: center;
+}
+
+.bm-check-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+}

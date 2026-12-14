@@ -23,6 +23,13 @@ import type {
   BidProject,
   BidProjectTenderUploadResult,
   BidProjectAction,
+  CheckGateStatus,
+  CheckIssue,
+  CheckIssueResolution,
+  CheckRun,
+  CheckRunStatus,
+  CheckSeverity,
+  CheckType,
   BidProjectExportArtifact,
   BidProjectFeeStatus,
   BidProjectTenderVersion,
@@ -805,10 +812,17 @@ export interface YibiaoBridge {
     setReviewNote: (payload: { projectId: string; note: string }) => Promise<BidProject>;
     /** P0：导出产物与工作区绑定。 */
     listExportArtifacts: (projectId: string) => Promise<BidProjectExportArtifact[]>;
-    recordExport: (payload: { projectId: string; filePath: string; templateId?: string; note?: string }) => Promise<{ artifact: BidProjectExportArtifact; project: BidProject }>;
+    recordExport: (payload: { projectId: string; filePath: string; templateId?: string; note?: string; overrideReason?: string }) => Promise<{ artifact: BidProjectExportArtifact; project: BidProject }>;
     ensureWorkspace: (projectId: string) => Promise<WorkspaceBindingInfo>;
     assertWorkspace: (projectId: string) => Promise<{ slotId: string; projectId: string }>;
     workspaceInfo: () => Promise<{ bound: boolean; slotId?: string; projectId?: string; projectTitle?: string; at?: string }>;
+    /** P3：检查报告与导出门禁。 */
+    checkGate: (projectId: string) => Promise<CheckGateStatus>;
+    listCheckRuns: (projectId: string) => Promise<CheckRun[]>;
+    listCheckIssues: (payload: { projectId: string; resolution?: string }) => Promise<CheckIssue[]>;
+    recordCheck: (payload: { projectId: string; checkType: CheckType; issues?: Array<{ severity: CheckSeverity; title: string; detail?: string }>; failed?: boolean; note?: string; summary?: Record<string, unknown> }) => Promise<{ run: CheckRun; gate: CheckGateStatus }>;
+    resolveCheckIssue: (payload: { issueId: string; resolution: CheckIssueResolution; note?: string }) => Promise<{ issue: CheckIssue; gate: CheckGateStatus }>;
+    setRequiredChecks: (payload: { projectId: string; types: CheckType[] }) => Promise<BidProject>;
     /** 变更影响分析：比对最近两版招标文件（可传当前目录标题用于定位受影响章节）。 */
     tenderImpact: (payload: { projectId: string; outlineTitles?: string[] }) => Promise<TenderImpactResult>;
     /** 把命中的章节标记为失效（驱动「只重做失效章节」）。 */

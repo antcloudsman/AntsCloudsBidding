@@ -1,0 +1,215 @@
+import { useEffect, useState } from 'react';
+import { AppDialog, useToast } from '../../../shared/ui';
+import type { CheckGateStatus, CheckIssue, CheckSeverity, CheckType } from '../../../shared/types';
+
+interface CheckDialogProps {
+  open: boolean;
+  projectId: string;
+  gate: CheckGateStatus | null;
+  issues: CheckIssue[];
+  onOpenChange: (open: boolean) => void;
+  onChanged: () => void;
+  /** 去「标书检查」页跑真实检查 */
+  onOpenAdvanced?: () => void;
+}
+
+const CHECK_OPTIONS: Array<{ value: CheckType; label: string }> = [
+  { value: 'blind', label: '暗标合规' },
+  { value: 'rejection', label: '废标项' },
+  { value: 'duplicate', label: '查重' },
+  { value: 'typo', label: '错别字' },
+  { value: 'logic', label: '逻辑谬误' },
+];
+
+const SEVERITY_OPTIONS: Array<{ value: CheckSeverity; label: string }> = [
+  { value: 'high', label: '高（阻塞导出）' },
+  { value: 'medium', label: '中' },
+  { value: 'low', label: '低' },
+];
+
+interface DraftIssue {
+  severity: CheckSeverity;
+  title: string;
+}
+
+/**
+ * 标书检查与门禁（P3）。
+ *
+ * 现状说明（诚实边界）：
+ * 暗标/废标/查重三个真实检查模块跑在各自页面、各有自己的结果存储，
+ * 本轮先把**门禁与报告模型**落地：可以记录一次检查结果、逐条处理问题、
+ * 门禁据此放行或阻止导出。把三个模块的结果自动回写到这里是下一步的适配工作。
+ */
+export default function CheckDialog({
+  open,
+  projectId,
+  gate,
+  issues,
+  onOpenChange,
+  onChanged,
+  onOpenAdvanced,
+}: CheckDialogProps) {
+  const { showToast } = useToast();
+  const [checkType, setCheckType] = useState<CheckType>('blind');
+  const [failed, setFailed] = useState(false);
+  const [drafts, setDrafts] = useState<DraftIssue[]>([{ severity: 'medium', title: '' }]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setDrafts([{ severity: 'medium', title: '' }]);
+      setNote('');
+      setFailed(false);
+    }
+  }, [open]);
+
+  const save = async () => {
+    const bridge = window.yibiao?.bidprojects;
+    if (!bridge) return;
+    const issuesPayload = drafts
+      .filter((item) => item.title.trim())
+      .map((item) => ({ severity: item.severity, title: item.title.trim() }));
+    if (!failed && !issuesPayload.length) {
+      // 无问题也允许记录（等价于"本次检查通过"）
+    }
+    setBusy(true);
+    try {
+      await bridge.recordCheck({
+        projectId,
+        checkType,
+        failed,
+        issues: issuesPayload,
+        note: note.trim(),
+      });
+      showToast(failed ? '已记录检查失败' : issuesPayload.length ? `已记录 ${issuesPayload.length} 个问题` : '已记录检查通过', 'success');
+      onChanged();
+      onOpenChange(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '记录检查结果失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resolve = async (issueId: string, resolution: 'fixed' | 'accepted') => {
+    const bridge = window.yibiao?.bidprojects;
+    if (!bridge) return;
+    setBusy(true);
+    try {
+      await bridge.resolveCheckIssue({ issueId, resolution });
+      showToast(resolution === 'fixed' ? '已标记修复' : '已标记可接受', 'success');
+      onChanged();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '处理问题失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="标书检查与导出门禁"
+      description="标记「检查完成」和导出都要求必查项通过、且没有未处理的高风险问题。"
+      actions={
+        <>
+          {onOpenAdvanced ? (
+            <button type="button" className="secondary-action" onClick={onOpenAdvanced}>去标书检查页</button>
+          ) : null}
+          <button type="button" className="secondary-action" onClick={() => onOpenChange(false)}>关闭</button>
+          <button type="button" className="primary-action" disabled={busy} onClick={() => void save()}>
+            {busy ? '记录中…' : '记录本次检查'}
+          </button>
+        </>
+      }
+    >
+      <div className="bm-check">
+        {gate ? (
+          <div className={`bm-check-gate${gate.ok ? ' is-ok' : ' is-blocked'}`}>
+            {gate.ok ? '门禁已通过：可以标记检查完成并导出' : '门禁未通过：'}
+            {!gate.ok ? (
+              <ul>
+                {gate.missing.map((item) => <li key={`m-${item.type}`}>{`缺少检查：${item.label}`}</li>)}
+                {gate.failed.map((item) => <li key={`f-${item.type}`}>{`检查未通过：${item.label}`}</li>)}
+                {gate.blocking.map((item) => <li key={item.issueId}>{`高风险未处理：${item.title || item.checkLabel}`}</li>)}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+
+        {issues.length ? (
+          <div className="bm-check-block">
+            <strong>{`未处理问题 ${issues.length} 个`}</strong>
+            <ul className="bm-check-issues">
+              {issues.map((issue) => (
+                <li key={issue.issueId}>
+                  <span className={`bm-tag ${issue.severity === 'high' ? 'bm-tag-stale' : 'bm-tag-attention'}`}>
+                    {issue.severityLabel}
+                  </span>
+                  <span className="bm-check-title">{issue.title || issue.checkLabel}</span>
+                  <span className="bm-check-actions">
+                    <button type="button" className="text-button" disabled={busy} onClick={() => void resolve(issue.issueId, 'fixed')}>已修复</button>
+                    <button type="button" className="text-button" disabled={busy} onClick={() => void resolve(issue.issueId, 'accepted')}>可接受</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="bm-check-block">
+          <strong>记录一次检查结果</strong>
+          <div className="bm-check-form">
+            <label>
+              <span>检查类型</span>
+              <select value={checkType} onChange={(e) => setCheckType(e.target.value as CheckType)}>
+                {CHECK_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+            </label>
+            <label className="bm-check-failed">
+              <input type="checkbox" checked={failed} onChange={(e) => setFailed(e.target.checked)} />
+              <span>本次检查执行失败（不计入通过）</span>
+            </label>
+          </div>
+
+          {!failed ? (
+            <div className="bm-check-drafts">
+              {drafts.map((draft, index) => (
+                <div key={index} className="bm-check-draft">
+                  <select
+                    value={draft.severity}
+                    onChange={(e) => setDrafts((prev) => prev.map((item, i) => i === index ? { ...item, severity: e.target.value as CheckSeverity } : item))}
+                  >
+                    {SEVERITY_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
+                  <input
+                    value={draft.title}
+                    placeholder="问题描述（留空表示无此问题）"
+                    onChange={(e) => setDrafts((prev) => prev.map((item, i) => i === index ? { ...item, title: e.target.value } : item))}
+                  />
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setDrafts((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev))}
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="text-button" onClick={() => setDrafts((prev) => [...prev, { severity: 'medium', title: '' }])}>
+                + 添加问题
+              </button>
+            </div>
+          ) : null}
+
+          <label className="bm-check-note">
+            <span>备注（可选）</span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="例如：暗标检查由 31 条结论，均已处理" />
+          </label>
+        </div>
+      </div>
+    </AppDialog>
+  );
+}
