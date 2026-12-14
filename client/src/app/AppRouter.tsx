@@ -46,7 +46,7 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
 
   switch (activeSection) {
     case 'bid-monitor':
-      return <BidMonitorPage />;
+      return <BidMonitorPage onNavigate={onSectionChange} />;
     case 'project-archive':
       return <ProjectArchivePage />;
     case 'technical-plan':
