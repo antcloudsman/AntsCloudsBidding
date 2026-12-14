@@ -561,3 +561,21 @@
   gap: var(--yb-space-26px);
   overflow: auto;
 }
+
+/* 侧边栏未读徽标（监测订阅命中） */
+.nav-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: var(--yb-space-6px);
+  padding: 0 var(--yb-space-5px);
+  border-radius: var(--yb-radius-pill);
+  background: var(--yb-danger);
+  color: #ffffff;
+  font-size: var(--yb-font-2xs);
+  font-style: normal;
+  font-weight: var(--yb-weight-semibold);
+  vertical-align: middle;
+}

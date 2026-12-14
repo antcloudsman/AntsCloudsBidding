@@ -150,7 +150,13 @@ function createSubscriptionScanner({ subscriptionStore, getSidecar }) {
    */
   function scanOnce() {
     if (inFlight) return inFlight;
-    inFlight = (async () => {
+    /**
+     * 注意：不要把 `inFlight = null` 写在 async 体内部的 finally。
+     * 当没有订阅时，函数体是**同步**执行完的，finally 会在赋值完成前先把 inFlight 置空，
+     * 随后赋值又把已解析的 Promise 写回去 —— 之后每次调用都返回那个旧 Promise，
+     * 表现为"扫描永远返回 0 条"。这里用 finally 挂在赋值之后的 Promise 上。
+     */
+    const run = (async () => {
     try {
       const subscriptions = subscriptionStore.listSubscriptions().filter((item) => item.enabled);
       if (!subscriptions.length) return { scanned: 0, matched: 0 };
@@ -176,11 +182,15 @@ function createSubscriptionScanner({ subscriptionStore, getSidecar }) {
         }
       }
       return { scanned: notices.length, matched: total };
-    } finally {
-      inFlight = null;
+    } catch (error) {
+      return { scanned: 0, matched: 0, error: error?.message || String(error) };
     }
     })();
-    return inFlight;
+    inFlight = run;
+    void run.finally(() => {
+      if (inFlight === run) inFlight = null;
+    });
+    return run;
   }
 
   function start() {

@@ -1103,3 +1103,62 @@
   font-style: normal;
   color: var(--yb-text-muted);
 }
+
+/* P3/P4：导出产物列表 */
+.bm-artifacts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-8px);
+  font-size: var(--yb-font-md);
+}
+
+.bm-artifact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+  max-height: 360px;
+  overflow: auto;
+}
+
+.bm-artifact-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-10px);
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+}
+
+.bm-artifact-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-2px);
+  min-width: 0;
+  flex: 1;
+}
+
+.bm-artifact-main strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-artifact-meta {
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-artifact-path {
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

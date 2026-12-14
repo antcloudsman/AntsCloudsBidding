@@ -50,6 +50,30 @@ const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>>
 const USER_GUIDE_URL = 'https://github.com/antcloudsman/AntsCloudsBidding/tree/main/docs';
 
 function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps) {
+  /**
+   * P1/P3：监测订阅未读数。
+   * 侧边栏常见于所有页面，因此在这里做全局轻量轮询，用户在任何页面都能看到新命中。
+   */
+  const [inboxUnread, setInboxUnread] = useState(0);
+  useEffect(() => {
+    const bridge = window.yibiao?.inbox;
+    if (!bridge?.unreadCount) return;
+    let cancelled = false;
+    const pull = async () => {
+      try {
+        const count = await bridge.unreadCount();
+        if (!cancelled) setInboxUnread(Number(count) || 0);
+      } catch {
+        // 引擎未就绪时忽略
+      }
+    };
+    void pull();
+    const timer = window.setInterval(pull, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
   const [collapsed, setCollapsed] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const { hasUnread: noticeUnread, markSeen: markNoticeSeen } = useNoticeUnread();
@@ -106,7 +130,12 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
                 <Icon />
               </span>
               <span className="nav-copy">
-                <strong>{item.label}</strong>
+                <strong>
+                  {item.label}
+                  {item.id === 'bid-monitor' && inboxUnread > 0 ? (
+                    <em className="nav-unread-badge">{inboxUnread > 99 ? '99+' : inboxUnread}</em>
+                  ) : null}
+                </strong>
                 <small>{item.description}</small>
               </span>
             </button>
