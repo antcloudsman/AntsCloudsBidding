@@ -13,6 +13,7 @@ import type {
   BidProjectStage,
   BidProjectStageOption,
   BidProjectAction,
+  BidProjectExportArtifact,
   BidProjectFeeStatus,
   StaleOutlineNode,
   TenderAttachment,
@@ -66,6 +67,10 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [regeneratingFor, setRegeneratingFor] = useState('');
   const [staleNodes, setStaleNodes] = useState<StaleOutlineNode[]>([]);
   const [staleCounts, setStaleCounts] = useState<Record<string, number>>({});
+  const [artifactCounts, setArtifactCounts] = useState<Record<string, number>>({});
+  const [artifactOpen, setArtifactOpen] = useState(false);
+  const [artifactProject, setArtifactProject] = useState<BidProject | null>(null);
+  const [artifacts, setArtifacts] = useState<BidProjectExportArtifact[]>([]);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [pipelineOpen, setPipelineOpen] = useState(false);
@@ -199,6 +204,18 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       }));
       if (mountedRef.current) setStaleCounts(counts);
 
+      // P3/P4：统计每个项目的导出产物数量，供行内「产物(N)」入口
+      const artifactMap: Record<string, number> = {};
+      await Promise.all((data.items || []).map(async (item) => {
+        try {
+          const list = await projectBridge.listExportArtifacts(item.projectId);
+          if (list?.length) artifactMap[item.projectId] = list.length;
+        } catch {
+          // 单个项目查询失败不影响列表
+        }
+      }));
+      if (mountedRef.current) setArtifactCounts(artifactMap);
+
       // P0：拉取每个项目当前允许的动作（阻断项带原因，直接渲染成按钮）
       const actions: Record<string, BidProjectAction[]> = {};
       await Promise.all((data.items || []).map(async (item) => {
@@ -257,6 +274,20 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       showToast(error instanceof Error ? error.message : '建档失败', 'error');
     } finally {
       if (mountedRef.current) setCreatingFor('');
+    }
+  };
+
+  /** P3/P4：查看该项目的导出产物（含哈希与绑定版本，可追溯）。 */
+  const handleOpenArtifacts = async (project: BidProject) => {
+    if (!projectBridge) return;
+    setArtifactProject(project);
+    setArtifacts([]);
+    setArtifactOpen(true);
+    try {
+      const list = await projectBridge.listExportArtifacts(project.projectId);
+      if (mountedRef.current) setArtifacts(list || []);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '读取导出产物失败', 'error');
     }
   };
 
@@ -707,6 +738,11 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
                   >
                     一键生成标书
                   </button>
+                  {artifactCounts[project.projectId] ? (
+                    <button type="button" className="text-button" onClick={() => void handleOpenArtifacts(project)}>
+                      {`产物(${artifactCounts[project.projectId]})`}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="text-button"
@@ -865,6 +901,47 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
           </div>
         ) : null}
       </AppDialog>
+      <AppDialog
+        open={artifactOpen}
+        onOpenChange={setArtifactOpen}
+        title="导出产物"
+        description={artifactProject
+          ? `${artifactProject.title}｜产物绑定项目、工作区与招标文件版本，可追溯`
+          : ''}
+        actions={<button type="button" className="primary-action" onClick={() => setArtifactOpen(false)}>关闭</button>}
+      >
+        <div className="bm-artifacts">
+          {artifacts.length ? (
+            <ul className="bm-artifact-list">
+              {artifacts.map((item) => (
+                <li key={item.artifactId}>
+                  <div className="bm-artifact-main">
+                    <strong>{item.filePath.split(/[\\/]/).pop()}</strong>
+                    <span className="bm-artifact-meta">
+                      {`${item.createdAt.slice(0, 16).replace('T', ' ')} · ${(item.fileBytes / 1024).toFixed(0)} KB`}
+                      {item.fileHash ? ` · sha256 ${item.fileHash.slice(0, 10)}…` : ' · 未校验哈希'}
+                      {item.tenderVersionId ? ' · 已绑招标文件版本' : ''}
+                    </span>
+                    <span className="bm-artifact-path">{item.filePath}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={!item.filePath}
+                    onClick={() => void window.yibiao?.export?.openFile(item.filePath)
+                      .catch((error) => showToast(error instanceof Error ? error.message : '打开失败', 'error'))}
+                  >
+                    打开
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="bm-impact-hint">该项目还没有导出记录。导出成功后会自动登记产物与哈希。</p>
+          )}
+        </div>
+      </AppDialog>
+
       <SubscriptionPanel
         open={subscriptionsOpen}
         onOpenChange={setSubscriptionsOpen}
