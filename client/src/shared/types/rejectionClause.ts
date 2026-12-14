@@ -1,0 +1,54 @@
+/** P4 前置：废标条款库类型。 */
+
+export type RejectionClauseCategory = 'invalid' | 'rejection';
+export type RejectionClauseBasis = 'tender' | 'experience';
+
+export interface RejectionClause {
+  clauseId: string;
+  category: RejectionClauseCategory;
+  categoryLabel: string;
+  basis: RejectionClauseBasis;
+  basisLabel: string;
+  text: string;
+  /** 在多少份招标文件中出现过（库厚度指标） */
+  sourceCount: number;
+  projectCount: number;
+  firstSourceTitle: string;
+  lastSourceTitle: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RejectionClauseListResult {
+  total: number;
+  items: RejectionClause[];
+  limit: number;
+  offset: number;
+}
+
+export interface RejectionClauseStats {
+  total: number;
+  repeated: number;
+  byCategory: Record<string, number>;
+  top: RejectionClause[];
+}
+
+export interface ClauseHarvestResult {
+  harvested: boolean;
+  message: string;
+  parsed?: number;
+  added?: number;
+  updated?: number;
+  skipped?: number;
+}
+
+export interface ClauseAutoHarvestSnapshot {
+  at: string;
+  harvested: boolean;
+  projectId?: string;
+  parsed?: number;
+  added?: number;
+  updated?: number;
+  skipped?: number;
+  message: string;
+}

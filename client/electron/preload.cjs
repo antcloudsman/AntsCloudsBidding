@@ -443,6 +443,16 @@ const bridge = {
       return () => ipcRenderer.removeListener('export:word-batch-progress', listener);
     },
   },
+  // P4 前置：废标条款库（从既有解析结果沉淀，不额外调模型）
+  rejectionClauses: {
+    list: (query) => ipcRenderer.invoke('clause:list', query),
+    stats: () => ipcRenderer.invoke('clause:stats'),
+    remove: (clauseId) => ipcRenderer.invoke('clause:remove', clauseId),
+    harvestCurrent: () => ipcRenderer.invoke('clause:harvest-current'),
+    harvestProject: (projectId) => ipcRenderer.invoke('clause:harvest-project', projectId),
+    autoHarvestStatus: () => ipcRenderer.invoke('clause:autoharvest-status'),
+    triggerAutoHarvest: () => ipcRenderer.invoke('clause:trigger-autoharvest'),
+  },
   // P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）
   subscriptions: {
     list: () => ipcRenderer.invoke('subscription:list'),

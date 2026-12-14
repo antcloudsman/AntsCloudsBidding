@@ -173,3 +173,13 @@ export type {
   SubscriptionSaveRequest,
   SubscriptionScanResult,
 } from './subscription';
+
+export type {
+  ClauseAutoHarvestSnapshot,
+  ClauseHarvestResult,
+  RejectionClause,
+  RejectionClauseBasis,
+  RejectionClauseCategory,
+  RejectionClauseListResult,
+  RejectionClauseStats,
+} from './rejectionClause';

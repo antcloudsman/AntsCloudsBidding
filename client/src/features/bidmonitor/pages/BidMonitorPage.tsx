@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
 import ProjectPipelineDialog from '../components/ProjectPipelineDialog';
 import SubscriptionPanel from '../components/SubscriptionPanel';
+import ClauseLibraryDialog from '../components/ClauseLibraryDialog';
 import type { SectionId } from '../../../shared/types/navigation';
 import type {
   BidMonitorEngineStatus,
@@ -72,6 +73,7 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [artifactProject, setArtifactProject] = useState<BidProject | null>(null);
   const [artifacts, setArtifacts] = useState<BidProjectExportArtifact[]>([]);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
+  const [clausesOpen, setClausesOpen] = useState(false);
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [pipelineOpen, setPipelineOpen] = useState(false);
   const [pipelineProject, setPipelineProject] = useState<BidProject | null>(null);
@@ -567,6 +569,9 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         <div className={`bm-engine bm-engine-${statusView.tone}`}>
           <span className="bm-engine-dot" aria-hidden="true" />
           <span className="bm-engine-text">{statusView.text}</span>
+          <button type="button" className="text-button" onClick={() => setClausesOpen(true)}>
+            条款库
+          </button>
           <button type="button" className="text-button bm-subscription-trigger" onClick={() => setSubscriptionsOpen(true)}>
             监测订阅
             {unreadTotal ? <em className="bm-unread-badge">{unreadTotal > 99 ? '99+' : unreadTotal}</em> : null}
@@ -941,6 +946,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
           )}
         </div>
       </AppDialog>
+
+      <ClauseLibraryDialog open={clausesOpen} onOpenChange={setClausesOpen} />
 
       <SubscriptionPanel
         open={subscriptionsOpen}
