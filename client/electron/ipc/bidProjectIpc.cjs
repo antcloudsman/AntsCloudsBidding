@@ -12,7 +12,7 @@ const { openLoginWindow } = require('../services/tenderLoginWindow.cjs');
  * 不传路径时由 fileService 弹出原生选择框，导入成功后把版本记入版本链，
  * 并把项目阶段推进到 tender_uploaded。
  */
-function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar, projectWorkspaceService }) {
+function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar, projectWorkspaceService, checkModuleBridge }) {
   /** 渲染公告页时拿到的会话上下文（projectId -> { cookieHeader, referer }），供下载复用。 */
   const renderContextCache = new Map();
   ipcMain.handle('bidproject:create-from-notice', (_event, payload) => bidProjectStore.createFromNotice(payload || {}));
@@ -76,6 +76,17 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     const projectId = String(payload.projectId || '').trim();
     if (!projectId) throw new Error('缺少项目标识');
     return bidProjectStore.setRequiredChecks(projectId, payload.types || []);
+  });
+/* ---------- P3.1：从三个检查模块同步真实结果 ---------- */
+  ipcMain.handle('bidproject:sync-checks', (_event, projectId) => {
+    const id = String(projectId || '').trim();
+    if (!id) throw new Error('缺少项目标识');
+    return checkModuleBridge.syncFromModules(id);
+  });
+  ipcMain.handle('bidproject:peek-checks', (_event, projectId) => {
+    const id = String(projectId || '').trim();
+    if (!id) throw new Error('缺少项目标识');
+    return checkModuleBridge.peek(id);
   });
   /* ---------- P0：项目 ↔ 工作区强绑定 ---------- */
   ipcMain.handle('bidproject:ensure-workspace', (_event, projectId) => projectWorkspaceService.ensureLoaded(projectId));
