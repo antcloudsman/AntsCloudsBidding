@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
-import type { CheckGateStatus, CheckIssue, CheckSeverity, CheckType } from '../../../shared/types';
+import type { CheckGateStatus, CheckIssue, CheckModuleSyncResult, CheckSeverity, CheckType } from '../../../shared/types';
 
 interface CheckDialogProps {
   open: boolean;
@@ -55,14 +55,44 @@ export default function CheckDialog({
   const [drafts, setDrafts] = useState<DraftIssue[]>([{ severity: 'medium', title: '' }]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<CheckModuleSyncResult | null>(null);
+
+  /** P3.1：从三个检查模块拉真实结果，写入门禁报告（只读模块数据）。 */
+  const sync = async (silent = false) => {
+    const bridge = window.yibiao?.bidprojects;
+    if (!bridge?.syncChecks) return;
+    setSyncing(true);
+    try {
+      const result = await bridge.syncChecks(projectId);
+      setSyncResult(result || null);
+      if (!silent) {
+        const synced = (result?.results || []).filter((item) => item.synced);
+        showToast(
+          synced.length
+            ? `已同步 ${synced.map((item) => item.label).join('、')} 的结果`
+            : '没有可同步的新结果',
+          synced.length ? 'success' : 'info',
+        );
+      }
+      onChanged();
+    } catch (error) {
+      if (!silent) showToast(error instanceof Error ? error.message : '同步检查结果失败', 'error');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   useEffect(() => {
     if (open) {
       setDrafts([{ severity: 'medium', title: '' }]);
       setNote('');
       setFailed(false);
+      // 打开即自动同步一次：用户不必记得先跑一遍"同步"
+      void sync(true);
     }
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, projectId]);
 
   const save = async () => {
     const bridge = window.yibiao?.bidprojects;
@@ -138,6 +168,30 @@ export default function CheckDialog({
             ) : null}
           </div>
         ) : null}
+
+        <div className="bm-check-sync">
+          <div className="bm-check-sync-head">
+            <strong>检查模块同步</strong>
+            <button type="button" className="text-button" disabled={syncing} onClick={() => void sync()}>
+              {syncing ? '同步中…' : '重新同步'}
+            </button>
+          </div>
+          {syncResult ? (
+            <ul className="bm-check-sync-list">
+              {syncResult.results.map((item) => (
+                <li key={item.type}>
+                  <span className={`bm-tag ${item.synced ? 'bm-tag-done' : 'bm-tag-ready'}`}>
+                    {item.synced ? '已同步' : '未同步'}
+                  </span>
+                  <span>{item.label}</span>
+                  <em>{item.synced ? `${item.issueCount ?? 0} 项（高 ${item.high ?? 0}）` : item.reason || ''}</em>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="bm-impact-hint">打开时自动同步一次；也可点「重新同步」。</p>
+          )}
+        </div>
 
         {issues.length ? (
           <div className="bm-check-block">

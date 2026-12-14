@@ -1059,3 +1059,47 @@
   font-size: var(--yb-font-sm);
   color: var(--yb-text-soft);
 }
+
+/* P3.1：检查模块同步 */
+.bm-check-sync {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-bg);
+}
+
+.bm-check-sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yb-space-8px);
+}
+
+.bm-check-sync-head strong {
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text);
+}
+
+.bm-check-sync-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-4px);
+}
+
+.bm-check-sync-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-8px);
+  font-size: var(--yb-font-sm);
+}
+
+.bm-check-sync-list em {
+  font-style: normal;
+  color: var(--yb-text-muted);
+}

@@ -73,6 +73,8 @@ export type {
   BidProjectTenderUploadResult,
   BidProjectAction,
   CheckGateStatus,
+  CheckModuleSyncItem,
+  CheckModuleSyncResult,
   CheckIssue,
   CheckIssueResolution,
   CheckRun,

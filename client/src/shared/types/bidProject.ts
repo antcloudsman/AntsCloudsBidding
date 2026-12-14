@@ -247,3 +247,19 @@ export interface CheckGateStatus {
   pendingMedium: number;
   runs: number;
 }
+
+/** P3.1：单个检查模块的同步结果。 */
+export interface CheckModuleSyncItem {
+  type: CheckType;
+  label: string;
+  synced: boolean;
+  /** 未同步时的原因（没跑过 / 结果一致 / 读取失败） */
+  reason?: string;
+  issueCount?: number;
+  high?: number;
+}
+
+export interface CheckModuleSyncResult {
+  results: CheckModuleSyncItem[];
+  gate: CheckGateStatus;
+}

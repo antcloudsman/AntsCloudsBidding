@@ -70,6 +70,9 @@ const bridge = {
     recordCheck: (payload) => ipcRenderer.invoke('bidproject:record-check', payload),
     resolveCheckIssue: (payload) => ipcRenderer.invoke('bidproject:resolve-check-issue', payload),
     setRequiredChecks: (payload) => ipcRenderer.invoke('bidproject:set-required-checks', payload),
+    // P3.1：从暗标/废标/查重三个模块同步真实结果
+    syncChecks: (projectId) => ipcRenderer.invoke('bidproject:sync-checks', projectId),
+    peekChecks: (projectId) => ipcRenderer.invoke('bidproject:peek-checks', projectId),
     tenderImpact: (payload) => ipcRenderer.invoke('bidproject:tender-impact', payload),
     markStale: (payload) => ipcRenderer.invoke('bidproject:mark-stale', payload),
     clearStale: (payload) => ipcRenderer.invoke('bidproject:clear-stale', payload),
