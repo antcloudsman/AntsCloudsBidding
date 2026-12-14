@@ -40,6 +40,9 @@ const { createBidProjectStore } = require('../services/bidProjectStore.cjs');
 const { createWorkspaceSlotStore } = require('../services/workspaceSlotStore.cjs');
 const { createProjectWorkspaceService } = require('../services/projectWorkspaceService.cjs');
 const { createSubscriptionStore } = require('../services/subscriptionStore.cjs');
+const { createRejectionClauseStore } = require('../services/rejectionClauseStore.cjs');
+const { registerRejectionClauseIpc } = require('./rejectionClauseIpc.cjs');
+const { createClauseAutoHarvest } = require('../services/clauseAutoHarvest.cjs');
 const { createCheckModuleBridge } = require('../services/checkModuleBridge.cjs');
 const { createCheckAutoSync } = require('../services/checkAutoSync.cjs');
 const { createSubscriptionScanner } = require('../services/subscriptionScanner.cjs');
@@ -363,6 +366,8 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   const workspaceSlotStore = createWorkspaceSlotStore({ app, db: sqliteDatabase.db });
   // P0：项目 ↔ 工作区强绑定（切换前保存、任务运行中拒绝切换）
   // P3.1：桥接需在三个检查 store 之后创建（见下方注册前）
+  // P4 前置：废标条款库（从既有解析结果沉淀，不额外调模型）
+  const rejectionClauseStore = createRejectionClauseStore({ db: sqliteDatabase.db });
   // P1：订阅 + 站内收件箱（产品侧数据，不改引擎）
   const subscriptionStore = createSubscriptionStore({ db: sqliteDatabase.db });
   const subscriptionScanner = createSubscriptionScanner({
@@ -422,6 +427,16 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar, projectWorkspaceService, checkModuleBridge, checkAutoSync });
   registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
   registerSubscriptionIpc({ subscriptionStore, subscriptionScanner, bidProjectStore });
+
+  // 招标文件解析成功 → 自动沉淀废标条款（只读既有结果，不额外调模型）
+  const clauseAutoHarvest = createClauseAutoHarvest({
+    rejectionClauseStore,
+    technicalPlanStore,
+    projectWorkspaceService,
+    getTaskService: () => taskService,
+  });
+  clauseAutoHarvest.start();
+  registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest });
   // 已有启用中的订阅 → 随应用启动恢复后台扫描；否则保持惰性（不拉起引擎）
   if (subscriptionStore.listSubscriptions().some((item) => item.enabled)) {
     subscriptionScanner.start();

@@ -20,6 +20,13 @@ import type {
   SubscriptionScanResult,
 } from './subscription';
 import type {
+  ClauseAutoHarvestSnapshot,
+  ClauseHarvestResult,
+  RejectionClause,
+  RejectionClauseListResult,
+  RejectionClauseStats,
+} from './rejectionClause';
+import type {
   BidProject,
   BidProjectTenderUploadResult,
   BidProjectAction,
@@ -1148,6 +1155,16 @@ export interface YibiaoBridge {
     openFile: (filePath: string) => Promise<{ success: boolean }>;
     onWordExportProgress: (callback: (event: WordExportProgressEvent) => void) => () => void;
     onWordBatchProgress: (callback: (event: WordExportBatchProgressEvent) => void) => () => void;
+  };
+  /** P4 前置：废标条款库（从既有解析结果沉淀，不额外调模型）。 */
+  rejectionClauses: {
+    list: (query?: { q?: string; category?: string; limit?: number; offset?: number }) => Promise<RejectionClauseListResult>;
+    stats: () => Promise<RejectionClauseStats>;
+    remove: (clauseId: string) => Promise<{ removed: boolean }>;
+    harvestCurrent: () => Promise<ClauseHarvestResult>;
+    harvestProject: (projectId: string) => Promise<ClauseHarvestResult>;
+    autoHarvestStatus: () => Promise<ClauseAutoHarvestSnapshot | null>;
+    triggerAutoHarvest: () => Promise<ClauseAutoHarvestSnapshot | null>;
   };
   /** P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）。 */
   subscriptions: {
