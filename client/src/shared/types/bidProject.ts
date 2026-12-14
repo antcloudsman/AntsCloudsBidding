@@ -31,6 +31,12 @@ export interface BidProject {
   note: string;
   tenderVersionId: string;
   workspaceSlotId: string;
+  /** P0：缴费状态。unknown 时必须先确认才能上传招标文件。 */
+  feeStatus?: BidProjectFeeStatus;
+  feeStatusLabel?: string;
+  /** P0：审核意见与审核时间（由状态机动作写入）。 */
+  reviewNote?: string;
+  reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -159,4 +165,38 @@ export interface TenderAttachmentDownloadResult {
   downloadedPaths?: string[];
   version?: BidProjectTenderVersion;
   project?: BidProject;
+}
+
+/** P0：缴费状态。unknown 需先确认才能上传招标文件。 */
+export type BidProjectFeeStatus = 'unknown' | 'not_required' | 'unpaid' | 'paid';
+
+/** P0：当前阶段可执行的动作。 */
+export interface BidProjectAction {
+  action: string;
+  label: string;
+  to: BidProjectStage;
+  blocked: boolean;
+  blockedReason: string;
+}
+
+/** P0：导出产物（绑定项目 + 槽位 + 招标文件版本 + 文件哈希）。 */
+export interface BidProjectExportArtifact {
+  artifactId: string;
+  projectId: string;
+  workspaceSlotId: string;
+  tenderVersionId: string;
+  templateId: string;
+  filePath: string;
+  fileHash: string;
+  fileBytes: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface WorkspaceBindingInfo {
+  slotId: string;
+  projectId: string;
+  switched: boolean;
+  created: boolean;
+  saved: boolean;
 }

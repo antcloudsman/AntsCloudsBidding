@@ -11,6 +11,8 @@ import type {
   BidProjectListResult,
   BidProjectStage,
   BidProjectStageOption,
+  BidProjectAction,
+  BidProjectFeeStatus,
   StaleOutlineNode,
   TenderAttachment,
   TenderImpactResult,
@@ -51,6 +53,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [result, setResult] = useState<BidMonitorSearchResult | null>(null);
   const [projects, setProjects] = useState<BidProjectListResult | null>(null);
   const [stageOptions, setStageOptions] = useState<BidProjectStageOption[]>([]);
+  const [actionsByProject, setActionsByProject] = useState<Record<string, BidProjectAction[]>>({});
+  const [transitionFor, setTransitionFor] = useState('');
   const [creatingFor, setCreatingFor] = useState('');
   const [uploadingFor, setUploadingFor] = useState('');
   const [analyzingFor, setAnalyzingFor] = useState('');
@@ -191,6 +195,17 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         }
       }));
       if (mountedRef.current) setStaleCounts(counts);
+
+      // P0：拉取每个项目当前允许的动作（阻断项带原因，直接渲染成按钮）
+      const actions: Record<string, BidProjectAction[]> = {};
+      await Promise.all((data.items || []).map(async (item) => {
+        try {
+          actions[item.projectId] = await projectBridge.allowedActions(item.projectId);
+        } catch {
+          actions[item.projectId] = [];
+        }
+      }));
+      if (mountedRef.current) setActionsByProject(actions);
     } catch (error) {
       if (mountedRef.current) showToast(error instanceof Error ? error.message : '读取投标项目失败', 'error');
     }
@@ -221,13 +236,43 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     }
   };
 
-  const handleStageChange = async (project: BidProject, stage: BidProjectStage) => {
+  /** P0：执行状态机动作。需要填写原因的（舍弃）先弹窗收集。 */
+  const handleTransition = async (project: BidProject, item: BidProjectAction) => {
     if (!projectBridge) return;
+    if (item.blocked) {
+      showToast(item.blockedReason || '当前条件不允许该操作', 'info');
+      return;
+    }
+    let reason: string | undefined;
+    if (item.action === 'discard') {
+      const input = window.prompt('舍弃原因（必填，会记入项目事件）', '');
+      if (input === null) return;
+      reason = input.trim();
+      if (!reason) {
+        showToast('舍弃必须填写原因', 'info');
+        return;
+      }
+    }
+    setTransitionFor(project.projectId);
     try {
-      await projectBridge.setStage({ projectId: project.projectId, stage });
+      await projectBridge.transition({ projectId: project.projectId, action: item.action, reason });
+      showToast(`已${item.label}`, 'success');
       await loadProjects();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '更新阶段失败', 'error');
+      showToast(error instanceof Error ? error.message : '状态流转失败', 'error');
+    } finally {
+      if (mountedRef.current) setTransitionFor('');
+    }
+  };
+
+  /** P0：缴费状态。未确认（unknown）时上传招标文件会被拒绝。 */
+  const handleFeeChange = async (project: BidProject, status: BidProjectFeeStatus) => {
+    if (!projectBridge) return;
+    try {
+      await projectBridge.setFeeStatus({ projectId: project.projectId, status });
+      await loadProjects();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '更新缴费状态失败', 'error');
     }
   };
 
@@ -669,14 +714,29 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
                       {regeneratingFor === project.projectId ? '提交中…' : '重生成失效章节'}
                     </button>
                   ) : null}
+                  {/* P0：阶段不再用下拉框任意修改，只渲染当前阶段允许的动作 */}
+                  {(actionsByProject[project.projectId] || []).map((item) => (
+                    <button
+                      key={item.action}
+                      type="button"
+                      className={item.action === 'approve' ? 'text-button bm-pipeline-trigger' : 'text-button'}
+                      disabled={item.blocked || transitionFor === project.projectId}
+                      title={item.blocked ? item.blockedReason : ''}
+                      onClick={() => void handleTransition(project, item)}
+                    >
+                      {transitionFor === project.projectId ? '提交中…' : item.label}
+                    </button>
+                  ))}
                   <select
                     className="bm-stage-select"
-                    value={project.stage}
-                    onChange={(event) => void handleStageChange(project, event.target.value as BidProjectStage)}
+                    value={project.feeStatus || 'unknown'}
+                    onChange={(event) => void handleFeeChange(project, event.target.value as BidProjectFeeStatus)}
+                    title="缴费状态：未确认时不能上传招标文件"
                   >
-                    {stageOptions.map((option) => (
-                      <option key={option.stage} value={option.stage}>{option.label}</option>
-                    ))}
+                    <option value="unknown">缴费待确认</option>
+                    <option value="not_required">无需缴费</option>
+                    <option value="unpaid">待缴费</option>
+                    <option value="paid">已缴费</option>
                   </select>
                   <button
                     type="button"

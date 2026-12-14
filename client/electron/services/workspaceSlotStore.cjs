@@ -96,6 +96,40 @@ function createWorkspaceSlotStore({ app, db }) {
     return path.join(rootDir, safeSlotId(slotId));
   }
 
+  const CURRENT_FILE = path.join(rootDir, 'current.json');
+
+  /** 判断槽位是否存在（用于"项目已有档则加载，没有则新建"）。 */
+  function exists(slotId) {
+    try {
+      return fs.existsSync(path.join(slotDir(slotId), MANIFEST_FILE));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 当前工作区归属。项目切换时必须先保存旧槽位再加载新槽位，
+   * 因此需要一个持久化的"当前槽位"标记，而不是每次靠猜测。
+   */
+  function getCurrent() {
+    try {
+      return JSON.parse(fs.readFileSync(CURRENT_FILE, 'utf-8'));
+    } catch {
+      return null;
+    }
+  }
+
+  function setCurrent(slotId, projectId = '') {
+    try {
+      fs.mkdirSync(rootDir, { recursive: true });
+      const record = { slotId: String(slotId || ''), projectId: String(projectId || ''), at: nowIso() };
+      fs.writeFileSync(CURRENT_FILE, JSON.stringify(record, null, 2), 'utf-8');
+      return record;
+    } catch (error) {
+      console.warn('[workspace-slot] 记录当前槽位失败', error?.message || String(error));
+      return null;
+    }
+  }
   function readManifest(slotId) {
     try {
       return JSON.parse(fs.readFileSync(path.join(slotDir(slotId), MANIFEST_FILE), 'utf-8'));
@@ -252,7 +286,7 @@ function createWorkspaceSlotStore({ app, db }) {
     return { success: true };
   }
 
-  return { save, load, list, remove, slotDir };
+  return { save, load, list, remove, slotDir, exists, getCurrent, setCurrent };
 }
 
 module.exports = { createWorkspaceSlotStore, SLOT_TABLES };

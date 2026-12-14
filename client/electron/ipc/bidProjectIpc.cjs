@@ -12,7 +12,7 @@ const { openLoginWindow } = require('../services/tenderLoginWindow.cjs');
  * 不传路径时由 fileService 弹出原生选择框，导入成功后把版本记入版本链，
  * 并把项目阶段推进到 tender_uploaded。
  */
-function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar }) {
+function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar, projectWorkspaceService }) {
   /** 渲染公告页时拿到的会话上下文（projectId -> { cookieHeader, referer }），供下载复用。 */
   const renderContextCache = new Map();
   ipcMain.handle('bidproject:create-from-notice', (_event, payload) => bidProjectStore.createFromNotice(payload || {}));
@@ -30,6 +30,34 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     label: bidProjectStore.STAGE_LABELS[stage] || stage,
   })));
   ipcMain.handle('bidproject:tender-versions', (_event, projectId) => bidProjectStore.listTenderVersions(projectId));
+  /* ---------- P0：命令式状态机 ---------- */
+  ipcMain.handle('bidproject:allowed-actions', (_event, projectId) => bidProjectStore.allowedActions(projectId));
+  ipcMain.handle('bidproject:transition', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.transition(projectId, String(payload.action || ''), payload);
+  });
+  ipcMain.handle('bidproject:set-fee-status', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.setFeeStatus(projectId, String(payload.status || ''));
+  });
+  ipcMain.handle('bidproject:set-review-note', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.setReviewNote(projectId, String(payload.note || ''));
+  });
+  ipcMain.handle('bidproject:export-artifacts', (_event, projectId) => bidProjectStore.listExportArtifacts(projectId));
+  ipcMain.handle('bidproject:record-export', (_event, payload = {}) => {
+    const projectId = String(payload.projectId || '').trim();
+    if (!projectId) throw new Error('缺少项目标识');
+    return bidProjectStore.recordExportArtifact(projectId, payload);
+  });
+
+  /* ---------- P0：项目 ↔ 工作区强绑定 ---------- */
+  ipcMain.handle('bidproject:ensure-workspace', (_event, projectId) => projectWorkspaceService.ensureLoaded(projectId));
+  ipcMain.handle('bidproject:assert-workspace', (_event, projectId) => projectWorkspaceService.assertBound(projectId));
+  ipcMain.handle('bidproject:workspace-info', () => projectWorkspaceService.describe());
 
   /** 变更影响分析：比对最近两版招标文件，给出变更条款与受影响章节。 */
   ipcMain.handle('bidproject:tender-impact', (_event, payload = {}) => {
@@ -219,6 +247,21 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     if (!projectId) return { success: false, message: '缺少项目标识' };
     const project = bidProjectStore.get(projectId);
     if (!project) return { success: false, message: '项目不存在' };
+
+    // P0：上传前先把该项目的工作区准备好并校验归属，避免文件导进别的项目。
+    try {
+      projectWorkspaceService.ensureLoaded(projectId);
+      projectWorkspaceService.assertBound(projectId);
+    } catch (error) {
+      return { success: false, message: error?.message || '工作区绑定失败' };
+    }
+
+    // 上传守卫（缴费 + 阶段）在 store 层，这里提前给出可读提示。
+    try {
+      bidProjectStore.assertTenderUploadAllowed(projectId);
+    } catch (error) {
+      return { success: false, message: error?.message || '当前状态不允许上传招标文件' };
+    }
 
     const imported = await taskService.importTenderDocument(Array.isArray(payload.filePaths) ? payload.filePaths : []);
     if (!imported?.success) {

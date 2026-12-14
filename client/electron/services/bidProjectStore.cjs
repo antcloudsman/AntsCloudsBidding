@@ -44,9 +44,90 @@ const STAGE_LABELS = {
   lost: '未中标',
 };
 
-function now() {
-  return new Date().toISOString();
-}
+/**
+ * P0：缴费状态。
+ * - unknown：未确认（老项目默认值，必须先确认才能上传招标文件）
+ * - not_required：无需缴费（免费下载/自有渠道）
+ * - unpaid：需要缴费但尚未完成
+ * - paid：已完成缴费
+ */
+const FEE_STATUSES = ['unknown', 'not_required', 'unpaid', 'paid'];
+const FEE_LABELS = {
+  unknown: '缴费待确认',
+  not_required: '无需缴费',
+  unpaid: '待缴费',
+  paid: '已缴费',
+};
+
+/** 允许上传招标文件的缴费状态。 */
+const FEE_OK_STATUSES = new Set(['not_required', 'paid']);
+
+/**
+ * P0：命令式状态机。
+ *
+ * 每个动作声明：从哪些阶段可以执行、执行后到哪个阶段、额外守卫、写入事件说明。
+ * UI 不再直接改 stage，只允许提交这些动作——这样"未缴费不能上传、未上传不能解析"
+ * 这类业务规则只有一个实现点。
+ */
+const ACTION_DEFS = {
+  'submit-review': {
+    label: '开始评估',
+    from: ['candidate'],
+    to: 'reviewing',
+    detail: (p) => (p.payload?.note ? `开始评估：${p.payload.note}` : '开始评估'),
+  },
+  approve: {
+    label: '确认跟进',
+    from: ['candidate', 'reviewing'],
+    to: 'approved',
+    detail: (p) => (p.payload?.note ? `确认跟进：${p.payload.note}` : '确认跟进'),
+  },
+  discard: {
+    label: '舍弃',
+    from: ['candidate', 'reviewing', 'approved'],
+    to: 'discarded',
+    require: (p) => (String(p.payload?.reason || p.payload?.note || '').trim() ? null : '舍弃必须填写原因'),
+    detail: (p) => `舍弃：${String(p.payload?.reason || p.payload?.note || '').trim()}`,
+  },
+  reopen: {
+    label: '重新打开',
+    from: ['discarded'],
+    to: 'reviewing',
+    detail: () => '重新打开为评估中',
+  },
+  'start-analysis': {
+    label: '启动 AI 解析',
+    from: ['tender_uploaded'],
+    to: 'analyzing',
+    require: (p) => (p.project.tenderVersionId ? null : '请先上传招标文件'),
+    detail: () => '启动 AI 解析',
+  },
+  'start-drafting': {
+    label: '开始编写',
+    from: ['analyzing'],
+    to: 'drafting',
+    detail: () => '进入标书编写',
+  },
+  'mark-checked': {
+    label: '检查完成',
+    from: ['drafting'],
+    to: 'checked',
+    detail: (p) => (p.payload?.note ? `检查完成：${p.payload.note}` : '检查完成'),
+  },
+  'mark-won': {
+    label: '登记中标',
+    from: ['exported', 'checked'],
+    to: 'won',
+    detail: () => '登记中标',
+  },
+  'mark-lost': {
+    label: '登记未中',
+    from: ['exported', 'checked'],
+    to: 'lost',
+    detail: () => '登记未中标',
+  },
+};
+
 
 function createBidProjectStore({ db, app }) {
   function ensureSchema() {
@@ -110,10 +191,41 @@ function createBidProjectStore({ db, app }) {
         created_at TEXT NOT NULL,
         PRIMARY KEY (project_id, node_id)
       );
+      /* 导出产物：每次成功导出记一条，绑定项目 + 槽位 + 招标文件版本 + 文件哈希。
+         这是「导出可追溯」与「检查门禁」的落地依据。 */
+      CREATE TABLE IF NOT EXISTS bid_project_export (
+        artifact_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        workspace_slot_id TEXT NOT NULL DEFAULT '',
+        tender_version_id TEXT NOT NULL DEFAULT '',
+        template_id TEXT NOT NULL DEFAULT '',
+        file_path TEXT NOT NULL DEFAULT '',
+        file_hash TEXT NOT NULL DEFAULT '',
+        file_bytes INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bid_project_export_project
+        ON bid_project_export(project_id, created_at DESC);
     `);
   }
 
-  /** 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段。 */
+  /**
+   * 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段。
+   * 统一走这里，避免每加一个字段就写一遍 PRAGMA 判断。
+   */
+  function ensureColumn(table, column, definition) {
+    try {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+      if (!columns.length) return; // 表还没建，交给 ensureSchema
+      if (!columns.some((item) => item.name === column)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      }
+    } catch {
+      // 补列失败不应阻断启动；后续读不到该列时按默认值处理。
+    }
+  }
+
   function ensureTenderMarkdownColumn() {
     try {
       const columns = db.prepare('PRAGMA table_info(bid_project_tender_version)').all();
@@ -127,6 +239,10 @@ function createBidProjectStore({ db, app }) {
 
   ensureSchema();
   ensureTenderMarkdownColumn();
+  // P0：缴费状态、审核意见、审核时间——命令式状态机的判据字段。
+  ensureColumn('bid_project', 'fee_status', "TEXT NOT NULL DEFAULT 'unknown'");
+  ensureColumn('bid_project', 'review_note', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('bid_project', 'reviewed_at', "TEXT NOT NULL DEFAULT ''");
 
   /** 版本快照目录：每个项目一个目录，便于人工排查与比对。 */
   function tenderSnapshotDir(projectId) {
@@ -179,6 +295,10 @@ function createBidProjectStore({ db, app }) {
       note: row.note,
       tenderVersionId: row.tender_version_id,
       workspaceSlotId: row.workspace_slot_id,
+      feeStatus: row.fee_status || 'unknown',
+      feeStatusLabel: FEE_LABELS[row.fee_status] || FEE_LABELS.unknown,
+      reviewNote: row.review_note || '',
+      reviewedAt: row.reviewed_at || '',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -251,6 +371,118 @@ function createBidProjectStore({ db, app }) {
   function get(projectId) {
     return mapRow(db.prepare('SELECT * FROM bid_project WHERE project_id = ?').get(projectId));
   }
+  /** P0：设置缴费状态。老项目 'unknown' 必须先确认，才能上传招标文件。 */
+  function setFeeStatus(projectId, status) {
+    if (!FEE_STATUSES.includes(status)) throw new Error(`未知缴费状态：${status}`);
+    const current = get(projectId);
+    if (!current) throw new Error('项目不存在');
+    db.prepare('UPDATE bid_project SET fee_status = ?, updated_at = ? WHERE project_id = ?')
+      .run(status, now(), projectId);
+    recordEvent(projectId, 'fee', `${current.feeStatus} -> ${status}`);
+    return get(projectId);
+  }
+
+  /** 写审核意见（不改变阶段）。 */
+  function setReviewNote(projectId, note) {
+    const current = get(projectId);
+    if (!current) throw new Error('项目不存在');
+    const text = String(note || '');
+    db.prepare('UPDATE bid_project SET review_note = ?, reviewed_at = ?, updated_at = ? WHERE project_id = ?')
+      .run(text, now(), now(), projectId);
+    recordEvent(projectId, 'review-note', text.slice(0, 120));
+    return get(projectId);
+  }
+
+  /** 绑定工作区槽位（由 projectWorkspaceService 调用，保证项目与槽位一一对应）。 */
+  function setWorkspaceSlot(projectId, slotId) {
+    const current = get(projectId);
+    if (!current) throw new Error('项目不存在');
+    const value = String(slotId || '');
+    db.prepare('UPDATE bid_project SET workspace_slot_id = ?, updated_at = ? WHERE project_id = ?')
+      .run(value, now(), projectId);
+    return get(projectId);
+  }
+
+  /** 当前阶段可执行的动作（供 UI 渲染按钮，避免前后端各写一套规则）。 */
+  function allowedActions(projectId) {
+    const project = get(projectId);
+    if (!project) return [];
+    const uploadBlocked = !FEE_OK_STATUSES.has(project.feeStatus);
+    return Object.entries(ACTION_DEFS)
+      .filter(([, def]) => def.from.includes(project.stage))
+      .map(([action, def]) => {
+        let blockedReason = '';
+        try {
+          const error = def.require ? def.require({ project, payload: {} }) : null;
+          if (error) blockedReason = error;
+        } catch {
+          blockedReason = '前置条件校验失败';
+        }
+        if (action === 'start-analysis' && uploadBlocked) blockedReason = '';
+        return {
+          action,
+          label: def.label,
+          to: def.to,
+          blocked: Boolean(blockedReason),
+          blockedReason,
+        };
+      });
+  }
+
+  /**
+   * P0：执行一个状态机动作。
+   * 除 upload/export 两个由各自链路内部推进的动作外，所有阶段变化都必须经过这里。
+   */
+  function transition(projectId, action, payload = {}) {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    const def = ACTION_DEFS[action];
+    if (!def) throw new Error(`未知动作：${action}`);
+    if (!def.from.includes(project.stage)) {
+      throw new Error(`当前阶段「${STAGE_LABELS[project.stage] || project.stage}」不能执行「${def.label}」`);
+    }
+    const requirement = def.require ? def.require({ project, payload }) : null;
+    if (requirement) throw new Error(requirement);
+
+    const note = payload && typeof payload.note === 'string' ? payload.note : undefined;
+    const timestamp = now();
+    if (note !== undefined) {
+      db.prepare('UPDATE bid_project SET stage = ?, note = ?, review_note = ?, reviewed_at = ?, updated_at = ? WHERE project_id = ?')
+        .run(def.to, note, note, timestamp, timestamp, projectId);
+    } else if (action === 'discard') {
+      db.prepare('UPDATE bid_project SET stage = ?, review_note = ?, reviewed_at = ?, updated_at = ? WHERE project_id = ?')
+        .run(def.to, String(payload.reason || payload.note || ''), timestamp, timestamp, projectId);
+    } else {
+      db.prepare('UPDATE bid_project SET stage = ?, updated_at = ? WHERE project_id = ?')
+        .run(def.to, timestamp, projectId);
+    }
+    recordEvent(projectId, `action:${action}`, def.detail({ project, payload }));
+    return get(projectId);
+  }
+
+  /**
+   * 上传招标文件时的守卫：必须是「已确认跟进」且缴费状态允许。
+   * 放在 store 层，避免任何调用方绕过（IPC、批处理、脚本都一样）。
+   */
+  function assertTenderUploadAllowed(projectId) {
+    const project = get(projectId);
+    if (!project) throw new Error('项目不存在');
+    if (!FEE_OK_STATUSES.has(project.feeStatus)) {
+      const error = new Error(
+        project.feeStatus === 'unpaid'
+          ? '该项目标记为「待缴费」，请先完成缴费并登记后再上传招标文件'
+          : '请先确认该项目的缴费状态（已缴费 / 无需缴费）后再上传招标文件',
+      );
+      error.code = 'FEE_NOT_READY';
+      throw error;
+    }
+    if (!['approved', 'tender_uploaded', 'analyzing', 'drafting', 'checked', 'exported'].includes(project.stage)) {
+      const error = new Error(`当前阶段「${STAGE_LABELS[project.stage] || project.stage}」不能上传招标文件，请先确认跟进`);
+      error.code = 'STAGE_NOT_READY';
+      throw error;
+    }
+    return project;
+  }
 
   function setStage(projectId, stage, note) {
     if (!STAGES.includes(stage)) throw new Error(`未知阶段：${stage}`);
@@ -288,13 +520,87 @@ function createBidProjectStore({ db, app }) {
       .map((row) => ({ id: row.id, action: row.action, detail: row.detail, createdAt: row.created_at }));
   }
 
+/** 记录一次导出产物并推进到 exported（仅供导出成功回写调用）。 */
+function recordExportArtifact(projectId, payload = {}) {
+  const project = get(projectId);
+  if (!project) throw new Error('项目不存在');
+  if (!project.tenderVersionId) throw new Error('尚未上传招标文件，不能登记导出产物');
+  const filePath = String(payload.filePath || payload.path || '').trim();
+  if (!filePath) throw new Error('缺少导出文件路径');
+  let hash = String(payload.fileHash || '').trim();
+  let bytes = Math.max(0, Math.floor(Number(payload.fileBytes) || 0));
+  if (!hash && fs.existsSync(filePath)) {
+    try {
+      const buffer = fs.readFileSync(filePath);
+      bytes = bytes || buffer.length;
+      hash = crypto.createHash('sha256').update(buffer).digest('hex');
+    } catch {
+      // 读不到文件时不阻断登记，但哈希留空以表示未校验。
+    }
+  }
+  const artifactId = crypto.randomUUID();
+  const timestamp = now();
+  db.prepare(`
+    INSERT INTO bid_project_export (
+      artifact_id, project_id, workspace_slot_id, tender_version_id, template_id,
+      file_path, file_hash, file_bytes, note, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    artifactId,
+    projectId,
+    String(project.workspaceSlotId || ''),
+    String(project.tenderVersionId || ''),
+    String(payload.templateId || ''),
+    filePath,
+    hash,
+    bytes,
+    String(payload.note || ''),
+    timestamp,
+  );
+  db.prepare('UPDATE bid_project SET stage = ?, updated_at = ? WHERE project_id = ?')
+    .run('exported', timestamp, projectId);
+  recordEvent(projectId, 'export', `${path.basename(filePath)}${hash ? ` sha256=${hash.slice(0, 12)}…` : ''}`);
+  return { artifact: getExportArtifact(artifactId), project: get(projectId) };
+}
+
+function getExportArtifact(artifactId) {
+  const row = db.prepare('SELECT * FROM bid_project_export WHERE artifact_id = ?').get(artifactId);
+  return mapExportArtifact(row);
+}
+
+function listExportArtifacts(projectId) {
+  return db.prepare('SELECT * FROM bid_project_export WHERE project_id = ? ORDER BY created_at DESC')
+    .all(projectId)
+    .map(mapExportArtifact);
+}
+
+function mapExportArtifact(row) {
+  if (!row) return null;
+  return {
+    artifactId: row.artifact_id,
+    projectId: row.project_id,
+    workspaceSlotId: row.workspace_slot_id,
+    tenderVersionId: row.tender_version_id,
+    templateId: row.template_id,
+    filePath: row.file_path,
+    fileHash: row.file_hash,
+    fileBytes: row.file_bytes,
+    note: row.note,
+    createdAt: row.created_at,
+  };
+}
+
+function now() {
+  return new Date().toISOString();
+}
+
   /**
    * 记录一次招标文件上传（版本链 + 主档指向最新）。
    * 上传成功同时把阶段推进到 tender_uploaded，避免用户再手动改一次。
    */
   function recordTenderVersion(projectId, payload = {}) {
-    const project = get(projectId);
-    if (!project) throw new Error('项目不存在');
+    // P0 守卫：未确认缴费 / 未确认跟进时不允许上传（任何调用方都绕不过去）
+    const project = assertTenderUploadAllowed(projectId);
     const versionId = crypto.randomUUID();
     const fileNames = Array.isArray(payload.fileNames) ? payload.fileNames.map(String) : [];
     const timestamp = now();
@@ -406,6 +712,9 @@ function createBidProjectStore({ db, app }) {
   return {
     createFromNotice, list, get, setStage, remove, stats, events,
     recordTenderVersion, listTenderVersions, getTenderVersion,
+    setFeeStatus, setReviewNote, setWorkspaceSlot, allowedActions, transition,
+    assertTenderUploadAllowed, recordExportArtifact, listExportArtifacts, getExportArtifact,
+    FEE_STATUSES, FEE_LABELS, ACTION_DEFS,
     markNodesStale, clearStaleNodes, listStaleNodes,
     STAGES, STAGE_LABELS,
   };
