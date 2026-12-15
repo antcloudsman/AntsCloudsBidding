@@ -6,12 +6,34 @@ const { ipcMain } = require('electron');
  * 沉淀来源：解析任务 `discardedBids` 的 markdown（存在 technical_plan_bid_items 里）。
  * 这里只读那份解析结果，不重新调模型——所以沉淀是"顺手完成"，不额外消耗额度。
  */
-function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest }) {
+function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest, clauseGapService }) {
   ipcMain.handle('clause:list', (_event, query) => rejectionClauseStore.list(query || {}));
   ipcMain.handle('clause:stats', () => rejectionClauseStore.stats());
   ipcMain.handle('clause:remove', (_event, clauseId) => rejectionClauseStore.remove(clauseId));
   /** 自动沉淀的最近状态（解析成功后是否写过库）。 */
   ipcMain.handle('clause:autoharvest-status', () => clauseAutoHarvest?.snapshot?.() || null);
+
+  /**
+   * 风险补全：用条款库比对当前招标文件是否漏了同类常见条款。
+   * 不传 markdown 时读当前工作区已解析的废标条款。
+   */
+  ipcMain.handle('clause:gaps', (_event, payload = {}) => {
+    let markdown = String(payload.markdown || '');
+    if (!markdown) {
+      try {
+        const plan = technicalPlanStore.loadTechnicalPlan();
+        markdown = plan?.bidAnalysisTasks?.discardedBids?.content || '';
+      } catch (error) {
+        return { ready: false, reason: 'read-failed', message: `读取解析结果失败：${error?.message || error}`, gaps: [], coveredCount: 0 };
+      }
+    }
+    return clauseGapService.analyze({
+      markdown,
+      minSourceCount: payload.minSourceCount,
+      threshold: payload.threshold,
+      limit: payload.limit,
+    });
+  });
   /** 诊断用：模拟"招标文件解析完成"以触发自动沉淀（只读既有结果，不伪造数据）。 */
   ipcMain.handle('clause:trigger-autoharvest', () => clauseAutoHarvest.handleTaskEvent({
     task: { type: 'bid-analysis', status: 'success', task_id: `diagnostic-${Date.now()}` },

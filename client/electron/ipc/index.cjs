@@ -43,6 +43,7 @@ const { createSubscriptionStore } = require('../services/subscriptionStore.cjs')
 const { createRejectionClauseStore } = require('../services/rejectionClauseStore.cjs');
 const { registerRejectionClauseIpc } = require('./rejectionClauseIpc.cjs');
 const { createClauseAutoHarvest } = require('../services/clauseAutoHarvest.cjs');
+const { createClauseGapService } = require('../services/clauseGapService.cjs');
 const { createCheckModuleBridge } = require('../services/checkModuleBridge.cjs');
 const { createCheckAutoSync } = require('../services/checkAutoSync.cjs');
 const { createSubscriptionScanner } = require('../services/subscriptionScanner.cjs');
@@ -429,6 +430,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   registerSubscriptionIpc({ subscriptionStore, subscriptionScanner, bidProjectStore });
 
   // 招标文件解析成功 → 自动沉淀废标条款（只读既有结果，不额外调模型）
+  const clauseGapService = createClauseGapService({ rejectionClauseStore });
   const clauseAutoHarvest = createClauseAutoHarvest({
     rejectionClauseStore,
     technicalPlanStore,
@@ -436,7 +438,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
     getTaskService: () => taskService,
   });
   clauseAutoHarvest.start();
-  registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest });
+  registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest, clauseGapService });
   // 已有启用中的订阅 → 随应用启动恢复后台扫描；否则保持惰性（不拉起引擎）
   if (subscriptionStore.listSubscriptions().some((item) => item.enabled)) {
     subscriptionScanner.start();

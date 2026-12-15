@@ -21,6 +21,8 @@ import type {
 } from './subscription';
 import type {
   ClauseAutoHarvestSnapshot,
+  ClauseGapItem,
+  ClauseGapResult,
   ClauseHarvestResult,
   RejectionClause,
   RejectionClauseListResult,
@@ -1165,6 +1167,8 @@ export interface YibiaoBridge {
     harvestProject: (projectId: string) => Promise<ClauseHarvestResult>;
     autoHarvestStatus: () => Promise<ClauseAutoHarvestSnapshot | null>;
     triggerAutoHarvest: () => Promise<ClauseAutoHarvestSnapshot | null>;
+    /** 风险补全：用条款库比对当前招标文件是否漏了同类常见条款。 */
+    gaps: (payload?: { markdown?: string; minSourceCount?: number; threshold?: number; limit?: number }) => Promise<ClauseGapResult>;
   };
   /** P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）。 */
   subscriptions: {
