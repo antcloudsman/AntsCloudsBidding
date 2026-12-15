@@ -226,6 +226,26 @@ function createRejectionClauseStore({ db }) {
     return { total, items: rows.map(mapRow), limit: safeLimit, offset: safeOffset };
   }
 
+  /**
+   * 全量读取（仅供风险补全等内部比对使用）。
+   *
+   * `list()` 的 limit 有 500 条硬上限，供 UI 分页是合理的；
+   * 但风险补全必须看完整库，否则库变大后会**静默漏报**（复审 M-4）。
+   * 这里按 500 条分页循环取全，避免一次 SQL 拉爆内存。
+   */
+  function listAll({ q = '', category = '' } = {}) {
+    const pageSize = 500;
+    const all = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const page = list({ q, category, limit: pageSize, offset });
+      all.push(...page.items);
+      if (page.items.length < pageSize) break;
+      // 防御：库异常膨胀时也不无限循环
+      if (offset > 200000) break;
+    }
+    return all;
+  }
+
   function stats() {
     const byCategory = db.prepare('SELECT category, count(*) AS n FROM rejection_clause GROUP BY category').all();
     const total = db.prepare('SELECT count(*) AS n FROM rejection_clause').get().n;
@@ -246,7 +266,7 @@ function createRejectionClauseStore({ db }) {
     return { removed: true };
   }
 
-  return { harvestFromMarkdown, list, stats, remove, parseClauseMarkdown, CATEGORY_LABELS, BASIS_LABELS };
+  return { harvestFromMarkdown, list, listAll, stats, remove, parseClauseMarkdown, CATEGORY_LABELS, BASIS_LABELS };
 }
 
 module.exports = { createRejectionClauseStore, parseClauseMarkdown, normalizeClause, clauseHash };

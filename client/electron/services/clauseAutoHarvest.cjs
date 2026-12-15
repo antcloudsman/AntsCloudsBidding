@@ -24,6 +24,9 @@ function createClauseAutoHarvest({
   getTaskService,
 }) {
   const handled = new Set();
+  /** 任务 id → 启动时项目（同 checkAutoSync：避免运行中切项目导致沉淀归属错误）。 */
+  const projectByTask = new Map();
+  const MAX_TRACKED_TASKS = 200;
   let lastRun = null;
 
   /** 按任务类型取条款 markdown 与来源标题。 */
@@ -44,8 +47,17 @@ function createClauseAutoHarvest({
     const task = event?.task;
     const taskType = String(task?.type || '');
     if (!HARVEST_TASK_TYPES.has(taskType)) return null;
-    if (String(task?.status || '') !== 'success') return null;
     const taskId = String(task.task_id || '');
+    // 先在任何状态事件上锁定归属，再判断是否成功
+    if (taskId && !projectByTask.has(taskId)) {
+      projectByTask.set(taskId, projectWorkspaceService?.describe?.()?.projectId || '');
+      while (projectByTask.size > MAX_TRACKED_TASKS) {
+        const oldest = projectByTask.keys().next().value;
+        if (oldest === undefined) break;
+        projectByTask.delete(oldest);
+      }
+    }
+    if (String(task?.status || '') !== 'success') return null;
     if (taskId && handled.has(taskId)) return null;
 
     let source = null;
@@ -67,7 +79,8 @@ function createClauseAutoHarvest({
     }
 
     const current = projectWorkspaceService?.describe?.();
-    const projectId = current?.projectId || '';
+    const projectId = (taskId && projectByTask.get(taskId)) || current?.projectId || '';
+    if (taskId) projectByTask.delete(taskId);
     if (taskId) handled.add(taskId);
     try {
       const result = rejectionClauseStore.harvestFromMarkdown({

@@ -29,7 +29,27 @@ const TASK_LABELS = {
 function createCheckAutoSync({ checkModuleBridge, projectWorkspaceService, getTaskService }) {
   /** 已经处理过的任务 id（避免同一任务多次事件重复同步）。 */
   const handled = new Set();
+  /**
+   * 任务 id → 启动时所在的项目。
+   * 检查模块是单例，若用户在任务运行中切换项目，完成时 `describe()` 已是新项目，
+   * 结果会被记到错误项目上（复审 M-3）。因此在**第一次看到该任务**时锁定归属。
+   */
+  const projectByTask = new Map();
+  const MAX_TRACKED_TASKS = 200;
   let lastRun = null;
+
+  function rememberTaskProject(taskId, projectId) {
+    if (!taskId) return;
+    if (!projectByTask.has(taskId)) {
+      projectByTask.set(taskId, projectId || '');
+      // 有界：超出后丢弃最早的一条，避免长驻进程无限增长（L-5）
+      while (projectByTask.size > MAX_TRACKED_TASKS) {
+        const oldest = projectByTask.keys().next().value;
+        if (oldest === undefined) break;
+        projectByTask.delete(oldest);
+      }
+    }
+  }
 
   function snapshot() {
     return lastRun ? { ...lastRun } : null;
@@ -40,13 +60,16 @@ function createCheckAutoSync({ checkModuleBridge, projectWorkspaceService, getTa
     const task = event?.task;
     const type = String(task?.type || '');
     if (!CHECK_TASK_TYPES.has(type)) return null;
-    if (String(task?.status || '') !== 'success') return null;
     const taskId = String(task.task_id || '');
+    const currentAtEvent = projectWorkspaceService.describe();
+    // 无论状态如何都先锁定归属（running/queued 事件一定早于 success）
+    rememberTaskProject(taskId, currentAtEvent?.projectId || '');
+    if (String(task?.status || '') !== 'success') return null;
     if (taskId && handled.has(taskId)) return null;
 
-    // 只同步当前工作区所属项目：没有归属就不要凭空写门禁
-    const current = projectWorkspaceService.describe();
-    if (!current?.projectId) {
+    // 用任务启动时锁定的项目，而不是"完成这一刻"的当前工作区
+    const targetProjectId = (taskId ? projectByTask.get(taskId) : '') || currentAtEvent?.projectId || '';
+    if (!targetProjectId) {
       lastRun = {
         at: new Date().toISOString(),
         taskType: type,
@@ -60,13 +83,13 @@ function createCheckAutoSync({ checkModuleBridge, projectWorkspaceService, getTa
 
     if (taskId) handled.add(taskId);
     try {
-      const result = checkModuleBridge.syncFromModules(current.projectId);
+      const result = checkModuleBridge.syncFromModules(targetProjectId);
       const synced = (result?.results || []).filter((item) => item.synced);
       lastRun = {
         at: new Date().toISOString(),
         taskType: type,
         taskLabel: TASK_LABELS[type] || type,
-        projectId: current.projectId,
+        projectId: targetProjectId,
         skipped: false,
         syncedTypes: synced.map((item) => item.type),
         gateOk: Boolean(result?.gate?.ok),
@@ -76,11 +99,12 @@ function createCheckAutoSync({ checkModuleBridge, projectWorkspaceService, getTa
         at: new Date().toISOString(),
         taskType: type,
         taskLabel: TASK_LABELS[type] || type,
-        projectId: current.projectId,
+        projectId: targetProjectId,
         skipped: false,
         error: error?.message || String(error),
       };
     }
+    if (taskId) projectByTask.delete(taskId);
     return lastRun;
   }
 

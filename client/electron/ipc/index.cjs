@@ -426,7 +426,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   checkAutoSync.start();
   // sidecar 在本行之后才创建，用 getter 惰性取，避免 TDZ
   registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStore, getBidMonitorSidecar: () => sharedBidMonitorSidecar, projectWorkspaceService, checkModuleBridge, checkAutoSync });
-  registerWorkspaceSlotIpc({ workspaceSlotStore, taskService });
+  registerWorkspaceSlotIpc({ workspaceSlotStore, taskService, bidProjectStore });
   registerSubscriptionIpc({ subscriptionStore, subscriptionScanner, bidProjectStore });
 
   // 招标文件解析成功 → 自动沉淀废标条款（只读既有结果，不额外调模型）

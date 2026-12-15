@@ -44,8 +44,8 @@ const bridge = {
   bidprojects: {
     createFromNotice: (payload) => ipcRenderer.invoke('bidproject:create-from-notice', payload),
     list: (query) => ipcRenderer.invoke('bidproject:list', query),
+    listWithSummary: (query) => ipcRenderer.invoke('bidproject:list-summary', query),
     get: (projectId) => ipcRenderer.invoke('bidproject:get', projectId),
-    setStage: (payload) => ipcRenderer.invoke('bidproject:set-stage', payload),
     remove: (projectId) => ipcRenderer.invoke('bidproject:remove', projectId),
     stats: () => ipcRenderer.invoke('bidproject:stats'),
     events: (projectId) => ipcRenderer.invoke('bidproject:events', projectId),

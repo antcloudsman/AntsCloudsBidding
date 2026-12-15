@@ -41,6 +41,11 @@ const SLOT_TABLES = [
   'technical_plan_content_sections',
   'technical_plan_content_plans',
   'technical_plan_global_fact_groups',
+  /**
+   * 任务状态必须随项目快照，否则切项目后会把上一个项目的
+   * 「目录生成/正文生成/事实生成/文档调整」状态带进新项目（复审 M-1）。
+   */
+  'technical_plan_tasks',
 ];
 
 const MANIFEST_FILE = 'manifest.json';
@@ -55,6 +60,14 @@ function safeSlotId(value) {
   const text = String(value || '').trim();
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(text)) {
     throw new Error('槽位标识只能包含字母、数字、点、下划线和连字符，长度 1-64');
+  }
+  /**
+   * 拒绝 `.` 与 `..`：正则是逐字符校验，二者都能通过，
+   * 但 path.join(rootDir, '..') 会解析到 rootDir 的上一级（即 userData），
+   * 而 remove()/save() 对该路径做递归删除 —— 等于能删掉整个用户数据目录。
+   */
+  if (text === '.' || text === '..') {
+    throw new Error('槽位标识不能是当前目录或上级目录');
   }
   return text;
 }
@@ -93,7 +106,17 @@ function createWorkspaceSlotStore({ app, db }) {
   const rootDir = path.join(app.getPath('userData'), 'workspace-slots');
 
   function slotDir(slotId) {
-    return path.join(rootDir, safeSlotId(slotId));
+    const dir = path.join(rootDir, safeSlotId(slotId));
+    // 双保险：即使以后放开字符集，也不允许解析到槽位根目录之外。
+    const resolvedRoot = path.resolve(rootDir);
+    const resolved = path.resolve(dir);
+    if (resolved !== resolvedRoot && !resolved.startsWith(`${resolvedRoot}${path.sep}`)) {
+      throw new Error('槽位目录超出允许范围');
+    }
+    if (resolved === resolvedRoot) {
+      throw new Error('槽位目录不能是槽位根目录本身');
+    }
+    return dir;
   }
 
   const CURRENT_FILE = path.join(rootDir, 'current.json');
@@ -227,8 +250,13 @@ function createWorkspaceSlotStore({ app, db }) {
     // 外键含自引用（outline 父子），批量写入不保证顺序，恢复期间关闭检查。
     db.pragma('foreign_keys = OFF');
     try {
+      // 只恢复当前库里真实存在的表：缺表（老版本升级/表结构变更）时跳过而不是整体失败
+      const existingTables = new Set(
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name),
+      );
       const restore = db.transaction(() => {
         for (const table of SLOT_TABLES) {
+          if (!existingTables.has(table)) continue;
           const rows = Array.isArray(payload[table]) ? payload[table] : [];
           db.prepare(`DELETE FROM ${table}`).run();
           if (!rows.length) continue;

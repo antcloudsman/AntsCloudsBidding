@@ -24,6 +24,19 @@ function slotIdForProject(projectId) {
 }
 
 function createProjectWorkspaceService({ bidProjectStore, workspaceSlotStore, getTaskService, resetWorkspace }) {
+  /** 取专用切换守卫；taskService 在 index.cjs 中晚于本服务创建，用 getter 惰性取（避免 TDZ）。 */
+  function assertSwitchIdle() {
+    const taskService = getTaskService?.();
+    const guard = taskService?.assertWorkspaceSwitchIdle || taskService?.assertDocumentMutationIdle;
+    if (typeof guard !== 'function') return null;
+    try {
+      guard.call(taskService);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
   /** 建立/加载项目对应的工作区。返回 { slotId, projectId, switched, created, saved } */
   function ensureLoaded(projectId) {
     const id = String(projectId || '').trim();
@@ -31,22 +44,24 @@ function createProjectWorkspaceService({ bidProjectStore, workspaceSlotStore, ge
     const project = bidProjectStore.get(id);
     if (!project) throw new Error('项目不存在');
 
-    // 有后台任务在跑时不允许切换工作区，否则会覆盖正在写入的数据。
-    // taskService 在 index.cjs 中晚于本服务创建，故用 getter 惰性取（避免 TDZ）。
-    const taskService = getTaskService?.();
-    if (typeof taskService?.assertDocumentMutationIdle === 'function') {
-      taskService.assertDocumentMutationIdle();
-    }
-
     const slotId = project.workspaceSlotId || slotIdForProject(id);
     const current = workspaceSlotStore.getCurrent();
     if (current?.slotId === slotId) {
       // 已在该项目的工作区：绑定缺失就补上（老项目首次进入）
+      // 这里不做"任务运行中"拦截——用户只是回来查看进度，不涉及数据替换。
       if (project.workspaceSlotId !== slotId) {
         bidProjectStore.setWorkspaceSlot(id, slotId);
       }
       return { slotId, projectId: id, switched: false, created: false, saved: false };
     }
+
+    /**
+     * 真正要"换工作区"了：必须等所有会写 technical_plan_* 的任务结束。
+     * 用专用守卫 assertWorkspaceSwitchIdle（覆盖解析/目录/正文/查重/暗标/废标），
+     * 而不是宽松的 assertDocumentMutationIdle——后者被"允许与正文并行"的操作复用。
+     */
+    const idleError = assertSwitchIdle();
+    if (idleError) throw idleError;
 
     // 先保存当前项目的进度，避免切换丢失
     let saved = false;
@@ -107,6 +122,10 @@ function createProjectWorkspaceService({ bidProjectStore, workspaceSlotStore, ge
     const current = workspaceSlotStore.getCurrent();
     if (!current?.slotId) return { bound: false };
     const project = current.projectId ? bidProjectStore.get(current.projectId) : null;
+    // 项目已被删除但 current.json 还指向它：视为未绑定（自愈），避免后续动作拿到悬空项目
+    if (current.projectId && !project) {
+      return { bound: false, staleProjectId: current.projectId, slotId: current.slotId };
+    }
     return {
       bound: true,
       slotId: current.slotId,
@@ -116,7 +135,20 @@ function createProjectWorkspaceService({ bidProjectStore, workspaceSlotStore, ge
     };
   }
 
-  return { ensureLoaded, assertBound, describe };
+  /**
+   * 项目被删除时解除工作区绑定。
+   * 否则 current.json 会指向一个不存在的项目，导致"恢复工作区失败：项目不存在"这类后续故障。
+   */
+  function releaseProject(projectId) {
+    const id = String(projectId || '').trim();
+    if (!id) return { released: false };
+    const current = workspaceSlotStore.getCurrent();
+    if (current?.projectId !== id) return { released: false };
+    workspaceSlotStore.setCurrent(current.slotId, '');
+    return { released: true, slotId: current.slotId };
+  }
+
+  return { ensureLoaded, assertBound, describe, releaseProject };
 }
 
 module.exports = { createProjectWorkspaceService, slotIdForProject };

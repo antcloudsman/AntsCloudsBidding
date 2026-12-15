@@ -241,12 +241,20 @@ export interface CheckIssue {
 export interface CheckGateStatus {
   ok: boolean;
   required: Array<{ type: CheckType; label: string }>;
-  missing: Array<{ type: CheckType; label: string }>;
+  missing: Array<{
+    type: CheckType;
+    label: string;
+    /** not-run=从未检查；stale-version=招标文件换版后需重新检查 */
+    reason?: 'not-run' | 'stale-version';
+    staleRunId?: string;
+  }>;
   failed: Array<{ type: CheckType; label: string; runId: string }>;
   blocking: CheckIssue[];
   pendingMedium: number;
   runs: number;
-}
+  /** 门禁判定的招标文件版本（换版后旧记录自动失效） */
+  tenderVersionId?: string;
+  }
 
 /** P3.1：单个检查模块的同步结果。 */
 export interface CheckModuleSyncItem {

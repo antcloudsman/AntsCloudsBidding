@@ -148,7 +148,11 @@ function collectDuplicate(duplicateCheckStore) {
 function createCheckModuleBridge({ bidProjectStore, blindCheckStore, rejectionCheckStore, duplicateCheckStore }) {
   /** 与最近一次自动记录一致时跳过，避免每次同步都多出一条相同记录。 */
   function isDuplicate(projectId, type, payload) {
-    const runs = bidProjectStore.listCheckRuns(projectId).filter((run) => run.checkType === type);
+    const project = bidProjectStore.get(projectId);
+    const currentVersionId = String(project?.tenderVersionId || '');
+    const runs = bidProjectStore.listCheckRuns(projectId)
+      // 只在"当前招标版本"内去重：换版后必须允许重新写入一条新记录
+      .filter((run) => run.checkType === type && String(run.tenderVersionId || '') === currentVersionId);
     if (!runs.length) return false;
     const latest = runs[0];
     const status = payload.failed ? 'failed' : payload.issues.length ? 'issues' : 'pass';

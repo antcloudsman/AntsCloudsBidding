@@ -197,6 +197,27 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const loadProjects = useCallback(async () => {
     if (!projectBridge) return;
     try {
+      // M-5：优先用聚合接口，一次拿到失效章节/版本/产物/动作，避免 4×N 次 IPC
+      if (typeof projectBridge.listWithSummary === 'function') {
+        const data = await projectBridge.listWithSummary({ limit: 50 });
+        if (!mountedRef.current) return;
+        setProjects(data);
+        const counts: Record<string, number> = {};
+        const versions: Record<string, number> = {};
+        const artifactMap: Record<string, number> = {};
+        const actions: Record<string, BidProjectAction[]> = {};
+        for (const [projectId, summary] of Object.entries(data.summaries || {})) {
+          if (summary.staleCount) counts[projectId] = summary.staleCount;
+          if (summary.versionCount) versions[projectId] = summary.versionCount;
+          if (summary.artifactCount) artifactMap[projectId] = summary.artifactCount;
+          actions[projectId] = summary.actions || [];
+        }
+        setStaleCounts(counts);
+        setVersionCounts(versions);
+        setArtifactCounts(artifactMap);
+        setActionsByProject(actions);
+        return;
+      }
       const data = await projectBridge.list({ limit: 50 });
       if (!mountedRef.current) return;
       setProjects(data);

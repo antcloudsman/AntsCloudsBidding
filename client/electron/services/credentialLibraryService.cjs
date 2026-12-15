@@ -108,6 +108,78 @@ const profileFieldColumns = {
   watermarkContent: 'watermark_content',
 };
 
+/* ================= 敏感字段落库加密（PIPL，复审 M-8） ================= */
+
+/**
+ * 需要加密存储的列：身份证号与银行账号属敏感个人信息，
+ * 明文存在 SQLite 里，数据库文件被复制即泄露。
+ *
+ * 用 Electron `safeStorage`（Windows 下是 DPAPI，绑定当前用户）做字段级加密：
+ * - 写入时加 `enc:v1:` 前缀，读取时透明解密；
+ * - 老数据在服务初始化时一次性就地加密；
+ * - 若当前平台没有可用的系统密钥环（部分 Linux），保持明文并告警一次，
+ *   而不是写入无法解密的密文——可用性优先，但会明确记录该降级。
+ */
+const ENC_PREFIX = 'enc:v1:';
+const ENCRYPTED_COLUMNS = new Set([
+  'legal_representative_id_number',
+  'bank_account_number',
+  'id_number',
+]);
+let encryptionUnavailableWarned = false;
+
+function getSafeStorage() {
+  try {
+    const { safeStorage } = require('electron');
+    if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+      return safeStorage;
+    }
+  } catch {
+    // 非 Electron 环境（如单元测试）视为不可用
+  }
+  return null;
+}
+
+function encryptAtRest(column, value) {
+  const textValue = text(value);
+  if (!textValue) return '';
+  if (!ENCRYPTED_COLUMNS.has(column)) return textValue;
+  if (textValue.startsWith(ENC_PREFIX)) return textValue;
+  const store = getSafeStorage();
+  if (!store) {
+    if (!encryptionUnavailableWarned) {
+      encryptionUnavailableWarned = true;
+      console.warn('[credential-library] 系统密钥环不可用，敏感字段将明文存储');
+    }
+    return textValue;
+  }
+  try {
+    return `${ENC_PREFIX}${store.encryptString(textValue).toString('base64')}`;
+  } catch (error) {
+    console.warn('[credential-library] 敏感字段加密失败', error?.message || String(error));
+    return textValue;
+  }
+}
+
+function decryptAtRest(column, value) {
+  const textValue = text(value);
+  if (!textValue) return '';
+  if (!ENCRYPTED_COLUMNS.has(column)) return textValue;
+  if (!textValue.startsWith(ENC_PREFIX)) return textValue;
+  const store = getSafeStorage();
+  if (!store) {
+    // 能读到密文但当前环境解不开：返回占位而不是把密文当明文展示
+    console.warn('[credential-library] 系统密钥环不可用，无法解密敏感字段');
+    return '';
+  }
+  try {
+    return store.decryptString(Buffer.from(textValue.slice(ENC_PREFIX.length), 'base64'));
+  } catch (error) {
+    console.warn('[credential-library] 敏感字段解密失败', error?.message || String(error));
+    return '';
+  }
+}
+
 const recordConfigs = {
   certificate: {
     table: 'credential_library_certificates',
@@ -348,7 +420,7 @@ function profileFromRow(row) {
     insuredEmployeeCount: row?.insured_employee_count || '',
     postalCode: row?.postal_code || '',
     fax: row?.fax || '',
-    legalRepresentativeIdNumber: row?.legal_representative_id_number || '',
+    legalRepresentativeIdNumber: decryptAtRest('legal_representative_id_number', row?.legal_representative_id_number),
     lastYearEmployeeCount: row?.last_year_employee_count || '',
     lastYearRevenue: row?.last_year_revenue || '',
     lastYearTotalAssets: row?.last_year_total_assets || '',
@@ -360,7 +432,7 @@ function profileFromRow(row) {
     socialSecurityCertificateDate: row?.social_security_certificate_date || '',
     socialSecurityCertificateNote: row?.social_security_certificate_note || '',
     bankAccountName: row?.bank_account_name || '',
-    bankAccountNumber: row?.bank_account_number || '',
+    bankAccountNumber: decryptAtRest('bank_account_number', row?.bank_account_number),
     bankName: row?.bank_name || '',
     bankRoutingNumber: row?.bank_routing_number || '',
     watermarkEnabled: Boolean(row?.watermark_enabled),
@@ -389,7 +461,7 @@ function employeeFromRow(row) {
   return {
     employeeId: row.employee_id,
     name: row.name || '',
-    idNumber: row.id_number || '',
+    idNumber: decryptAtRest('id_number', row.id_number),
     position: row.position || '',
     professionalTitle: row.professional_title || '',
     gender: row.gender || '',
@@ -440,6 +512,43 @@ function otherMaterialFromRow(row) {
 function createCredentialLibraryService({ app, db }) {
   const rootDir = getCredentialLibraryDir(app);
   const imagesDir = path.join(rootDir, 'images');
+
+  /**
+   * 老数据就地加密：把历史明文敏感字段补上 `enc:v1:` 前缀。
+   * 幂等——已加密的值不会再次加密；密钥环不可用时整体跳过（保持明文且已告警）。
+   */
+  function encryptExistingRows() {
+    if (!getSafeStorage()) return { migrated: 0 };
+    let migrated = 0;
+    const apply = db.transaction(() => {
+      const profile = db.prepare('SELECT * FROM credential_library_profile WHERE id = 1').get();
+      if (profile) {
+        const updates = {};
+        for (const column of Object.keys(profile)) {
+          if (!ENCRYPTED_COLUMNS.has(column)) continue;
+          const current = profile[column];
+          if (!current || String(current).startsWith(ENC_PREFIX)) continue;
+          updates[column] = encryptAtRest(column, current);
+        }
+        const columns = Object.keys(updates);
+        if (columns.length) {
+          db.prepare(`UPDATE credential_library_profile SET ${columns.map((c) => `${c} = @${c}`).join(', ')} WHERE id = 1`)
+            .run(updates);
+          migrated += columns.length;
+        }
+      }
+      const employees = db.prepare('SELECT employee_id, id_number FROM credential_library_employees').all();
+      for (const row of employees) {
+        const current = row.id_number;
+        if (!current || String(current).startsWith(ENC_PREFIX)) continue;
+        db.prepare('UPDATE credential_library_employees SET id_number = ? WHERE employee_id = ?')
+          .run(encryptAtRest('id_number', current), row.employee_id);
+        migrated += 1;
+      }
+    });
+    apply();
+    return { migrated };
+  }
 
   /** 读取资信库完整快照。 */
   function load() {
@@ -544,7 +653,9 @@ function createCredentialLibraryService({ app, db }) {
     if (entries.length) {
       const values = { updated_at: timestamp };
       const assignments = entries.map(([property, column]) => {
-        values[column] = property === 'watermarkEnabled' ? (partial[property] ? 1 : 0) : text(partial[property]);
+        values[column] = property === 'watermarkEnabled'
+          ? (partial[property] ? 1 : 0)
+          : encryptAtRest(column, partial[property]);
         return `${column} = @${column}`;
       });
       db.prepare(`UPDATE credential_library_profile SET ${assignments.join(', ')}, updated_at = @updated_at WHERE id = 1`).run(values);
@@ -579,7 +690,7 @@ function createCredentialLibraryService({ app, db }) {
       updated_at: timestamp,
     };
     for (const [property, column] of Object.entries(config.fields)) {
-      values[column] = text(record[property]);
+      values[column] = encryptAtRest(column, record[property]);
     }
     const columns = [config.idColumn, ...Object.values(config.fields), 'created_at', 'updated_at'];
     db.prepare(`
@@ -658,9 +769,9 @@ function createCredentialLibraryService({ app, db }) {
       created_at: timestamp,
       updated_at: timestamp,
     };
-    for (const [property, column] of Object.entries(config.fields)) {
-      values[column] = text(record[property]);
-    }
+  for (const [property, column] of Object.entries(config.fields)) {
+    values[column] = encryptAtRest(column, record[property]);
+  }
     const columns = [config.idColumn, ...Object.values(config.fields), 'created_at', 'updated_at'];
     const updates = [...Object.values(config.fields), 'updated_at'].map((column) => `${column} = excluded.${column}`);
 
@@ -723,6 +834,16 @@ function createCredentialLibraryService({ app, db }) {
       snapshot: load(),
       fileDeleteFailures,
     };
+  }
+
+  // 启动即把历史明文敏感字段就地加密（幂等；密钥环不可用时跳过）
+  try {
+    const migration = encryptExistingRows();
+    if (migration.migrated) {
+      console.log(`[credential-library] 已加密 ${migration.migrated} 个敏感字段`);
+    }
+  } catch (error) {
+    console.warn('[credential-library] 敏感字段加密迁移失败', error?.message || String(error));
   }
 
   return {

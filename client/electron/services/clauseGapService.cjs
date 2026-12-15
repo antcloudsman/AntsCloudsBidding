@@ -69,7 +69,8 @@ function createClauseGapService({ rejectionClauseStore }) {
       basis: item.basis,
     }));
 
-    const library = rejectionClauseStore.list({ limit: 5000 }).items
+    // 用 listAll 取全量：list() 有 500 条硬上限，库变大后会静默漏报（复审 M-4）
+    const library = rejectionClauseStore.listAll()
       .filter((item) => item.sourceCount >= minSourceCount);
 
     const gaps = [];
