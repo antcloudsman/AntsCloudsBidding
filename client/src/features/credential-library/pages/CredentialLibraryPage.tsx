@@ -770,6 +770,13 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
           </div>
         </header>
 
+        {snapshot?.atRestEncryption && snapshot.atRestEncryption.available === false ? (
+          <p className="credential-encryption-warning">
+            当前系统密钥环不可用：身份证号、银行账号等敏感字段将**无法保存**（保存时会被拒绝），
+            以防止敏感信息以明文落库。请在有系统密钥环的桌面环境中使用。
+          </p>
+        ) : null}
+
         <div className="document-switch-tabs generation-settings-tabs credential-library-tabs" role="tablist" aria-label="资信库分类">
           {tabs.map((tab, index) => {
             const active = activeTab === tab.id;

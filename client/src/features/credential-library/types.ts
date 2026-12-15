@@ -137,6 +137,8 @@ export interface CredentialImage {
 }
 
 export interface CredentialLibrarySnapshot {
+  /** 敏感字段落库加密是否可用；不可用时写入会被主进程拒绝（M-8 fail-closed） */
+  atRestEncryption?: { available: boolean };
   profile: CredentialLibraryProfile;
   certificates: CredentialCertificate[];
   employees: CredentialEmployee[];

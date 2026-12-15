@@ -24,6 +24,17 @@ function createClauseAutoHarvest({
   getTaskService,
 }) {
   const handled = new Set();
+  const MAX_HANDLED = 200;
+  /** 有界记忆（复审 L-5）。 */
+  function rememberHandled(taskId) {
+    if (!taskId) return;
+    handled.add(taskId);
+    while (handled.size > MAX_HANDLED) {
+      const oldest = handled.values().next().value;
+      if (oldest === undefined) break;
+      handled.delete(oldest);
+    }
+  }
   /** 任务 id → 启动时项目（同 checkAutoSync：避免运行中切项目导致沉淀归属错误）。 */
   const projectByTask = new Map();
   const MAX_TRACKED_TASKS = 200;
@@ -81,7 +92,7 @@ function createClauseAutoHarvest({
     const current = projectWorkspaceService?.describe?.();
     const projectId = (taskId && projectByTask.get(taskId)) || current?.projectId || '';
     if (taskId) projectByTask.delete(taskId);
-    if (taskId) handled.add(taskId);
+    rememberHandled(taskId);
     try {
       const result = rejectionClauseStore.harvestFromMarkdown({
         projectId,

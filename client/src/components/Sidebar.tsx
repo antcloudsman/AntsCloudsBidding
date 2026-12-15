@@ -3,6 +3,7 @@ import { useEffect, useState, type ComponentType, type ReactElement, type SVGPro
 import { getAppMenuItems, getParentMenuItemBySection } from '../app/menuConfig';
 import NoticeBoardDialog from '../features/notice/components/NoticeBoardDialog';
 import { useNoticeUnread } from '../features/notice/hooks/useNoticeUnread';
+import { useInboxUnread } from '../shared/hooks/useInboxUnread';
 import type { AppMenuItem, SectionId } from '../shared/types/navigation';
 import { useNoticeToast } from '../shared/ui';
 import SidebarAdCard from './SidebarAdCard';
@@ -52,28 +53,10 @@ const USER_GUIDE_URL = 'https://github.com/antcloudsman/AntsCloudsBidding/tree/m
 function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps) {
   /**
    * P1/P3：监测订阅未读数。
-   * 侧边栏常见于所有页面，因此在这里做全局轻量轮询，用户在任何页面都能看到新命中。
+   * 侧边栏常见于所有页面，因此全局徽标以此为来源；
+   * 轮询本身收敛到 useInboxUnread 的模块级单例，页面内计数共用同一个 30s 定时器（L-6）。
    */
-  const [inboxUnread, setInboxUnread] = useState(0);
-  useEffect(() => {
-    const bridge = window.yibiao?.inbox;
-    if (!bridge?.unreadCount) return;
-    let cancelled = false;
-    const pull = async () => {
-      try {
-        const count = await bridge.unreadCount();
-        if (!cancelled) setInboxUnread(Number(count) || 0);
-      } catch {
-        // 引擎未就绪时忽略
-      }
-    };
-    void pull();
-    const timer = window.setInterval(pull, 30000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+  const inboxUnread = useInboxUnread();
   const [collapsed, setCollapsed] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const { hasUnread: noticeUnread, markSeen: markNoticeSeen } = useNoticeUnread();
