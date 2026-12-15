@@ -1,0 +1,77 @@
+{
+  "at": "2026-12-15T08:09:36.550Z",
+  "total": 6,
+  "pass": 6,
+  "fail": 0,
+  "results": [
+    {
+      "id": "UNIT-01",
+      "title": "条款解析：分类与依据",
+      "status": "PASS",
+      "detail": {
+        "total": 5,
+        "invalid": 3,
+        "rejection": 2,
+        "tender": 3
+      }
+    },
+    {
+      "id": "UNIT-02",
+      "title": "归一化与哈希忽略标点差异",
+      "status": "PASS",
+      "detail": {
+        "hashStable": true
+      }
+    },
+    {
+      "id": "UNIT-03",
+      "title": "同来源重复沉淀不虚增",
+      "status": "PASS",
+      "detail": {
+        "first": {
+          "parsed": 5,
+          "added": 5,
+          "updated": 0,
+          "skipped": 0
+        },
+        "second": {
+          "parsed": 5,
+          "added": 0,
+          "updated": 0,
+          "skipped": 5
+        },
+        "total": 5
+      }
+    },
+    {
+      "id": "UNIT-04",
+      "title": "跨来源合并递增出现次数",
+      "status": "PASS",
+      "detail": {
+        "updated": 5,
+        "sourceCount": 2
+      }
+    },
+    {
+      "id": "UNIT-05",
+      "title": "风险补全：覆盖/缺失计算与阈值",
+      "status": "PASS",
+      "detail": {
+        "library": 5,
+        "covered": 1,
+        "gaps": 4,
+        "strictCovered": 1,
+        "summary": "库中 5 条高频条款，本次已覆盖 1 条，疑似漏掉 4 条"
+      }
+    },
+    {
+      "id": "UNIT-06",
+      "title": "类别过滤与删除",
+      "status": "PASS",
+      "detail": {
+        "invalidTotal": 3,
+        "afterDeleteTotal": 4
+      }
+    }
+  ]
+}

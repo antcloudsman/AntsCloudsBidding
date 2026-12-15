@@ -1,0 +1,339 @@
+{
+  "at": "2026-12-15T08:13:30.024Z",
+  "appVersion": "0.1.0",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 蚁创云智慧标书系统/0.1.0 Chrome/146.0.7680.216 Electron/41.10.2 Safari/537.36",
+  "platform": "win32",
+  "port": 19920,
+  "titleA": "QA-复测-A-mxofbzpp",
+  "titleB": "QA-复测-B-mxofbzpp",
+  "total": 24,
+  "pass": 24,
+  "fail": 0,
+  "results": [
+    {
+      "id": "APP-01",
+      "title": "应用标题与版本",
+      "status": "PASS",
+      "detail": {
+        "title": "蚁创云智慧标书系统",
+        "version": "0.1.0"
+      },
+      "durationMs": 3
+    },
+    {
+      "id": "APP-02",
+      "title": "桥接命名空间齐全",
+      "status": "PASS",
+      "detail": {
+        "namespaces": 13
+      },
+      "durationMs": 1
+    },
+    {
+      "id": "ENG-01",
+      "title": "监测引擎启动并就绪",
+      "status": "PASS",
+      "detail": {
+        "status": "ready"
+      },
+      "durationMs": 2
+    },
+    {
+      "id": "ENG-02",
+      "title": "公告检索返回数据",
+      "status": "PASS",
+      "detail": {
+        "total": 33476,
+        "returned": 5,
+        "firstTitle": "祁东煤矿洗衣机设备维修项目(四次)采购公告(安徽"
+      },
+      "durationMs": 41
+    },
+    {
+      "id": "PROJ-01",
+      "title": "公告建档与幂等",
+      "status": "PASS",
+      "detail": {
+        "projectId": "726dcdb3",
+        "created": true,
+        "dedupe": true,
+        "allowedActions": [
+          "submit-review",
+          "approve",
+          "discard"
+        ]
+      },
+      "durationMs": 6
+    },
+    {
+      "id": "PROJ-02",
+      "title": "缴费与阶段上传门禁",
+      "status": "PASS",
+      "detail": {
+        "feeGate": "unknown/unpaid 均被拦截",
+        "stage": "tender_uploaded",
+        "versionId": "15638d89",
+        "markdownChars": 143,
+        "contentHash": "b557618547"
+      },
+      "durationMs": 129
+    },
+    {
+      "id": "PROJ-03",
+      "title": "状态机流转与非法流转拒绝",
+      "status": "PASS",
+      "detail": {
+        "flow": "approved→tender_uploaded→analyzing→drafting",
+        "illegalTransitionRejected": true
+      },
+      "durationMs": 15
+    },
+    {
+      "id": "CHK-01",
+      "title": "未检查时禁止标记完成/导出",
+      "status": "PASS",
+      "detail": {
+        "markBlocked": true,
+        "exportBlocked": true,
+        "missing": [
+          "blind",
+          "duplicate",
+          "rejection"
+        ]
+      },
+      "durationMs": 7
+    },
+    {
+      "id": "CHK-02",
+      "title": "记录必查项后门禁放行、阶段自动/手动推进",
+      "status": "PASS",
+      "detail": {
+        "gateAfterAllPass": true,
+        "stage": "checked"
+      },
+      "durationMs": 10
+    },
+    {
+      "id": "CHK-03",
+      "title": "高风险问题阻塞与处理",
+      "status": "PASS",
+      "detail": {
+        "blockedBeforeResolve": true,
+        "resolvedResolution": "fixed",
+        "gateOkAfter": true
+      },
+      "durationMs": 10
+    },
+    {
+      "id": "CHK-04",
+      "title": "必查项项目级配置读写",
+      "status": "PASS",
+      "detail": {
+        "custom": "blind",
+        "restored": "blind,rejection,duplicate"
+      },
+      "durationMs": 8
+    },
+    {
+      "id": "CHK-05",
+      "title": "导出登记留痕与产物列表",
+      "status": "PASS",
+      "detail": {
+        "artifactId": "f5f58d87",
+        "hash": "c0b567d1fc80",
+        "bytes": 75732,
+        "stage": "exported",
+        "eventKinds": 15
+      },
+      "durationMs": 6
+    },
+    {
+      "id": "VER-01",
+      "title": "第二版上传与影响分析",
+      "status": "PASS",
+      "detail": {
+        "versions": 2,
+        "added": 5,
+        "removed": 0,
+        "risks": [
+          "资格/资质条件",
+          "时间节点",
+          "采购需求/范围"
+        ],
+        "summary": "较上一版：新增 5 行、删除 0 行；涉及 资格/资质条件、时间节点、采购需求/范围"
+      },
+      "durationMs": 72
+    },
+    {
+      "id": "ISO-01",
+      "title": "多项目工作区隔离与恢复",
+      "status": "PASS",
+      "detail": {
+        "bEmpty": true,
+        "mismatchRejected": true,
+        "restoredAFiles": 2,
+        "currentProject": "726dcdb3"
+      },
+      "durationMs": 78
+    },
+    {
+      "id": "ISO-02",
+      "title": "B 的跳过检查导出与备注留痕",
+      "status": "PASS",
+      "detail": {
+        "blocked": true,
+        "overrideRecorded": "跳过检查门禁：QA 跳过检查"
+      },
+      "durationMs": 131
+    },
+    {
+      "id": "SYNC-01",
+      "title": "检查模块桥接同步（只读真实模块状态）",
+      "status": "PASS",
+      "detail": {
+        "results": [
+          "暗标合规:synced",
+          "废标项:尚未运行废标项检查",
+          "查重:与最近一次结果一致，已跳过"
+        ],
+        "gateOk": false
+      },
+      "durationMs": 10
+    },
+    {
+      "id": "SYNC-02",
+      "title": "检查任务完成自动同步钩子",
+      "status": "PASS",
+      "detail": {
+        "before": "duplicate-analysis",
+        "snapshot": {
+          "taskType": "blind-check-run",
+          "projectId": "726dcdb3",
+          "syncedTypes": [],
+          "gateOk": false
+        }
+      },
+      "durationMs": 7
+    },
+    {
+      "id": "CLAUSE-01",
+      "title": "条款库统计/列表/风险补全",
+      "status": "PASS",
+      "detail": {
+        "total": 34,
+        "byCategory": {
+          "invalid": 19,
+          "rejection": 15
+        },
+        "gap": {
+          "library": 34,
+          "covered": 0,
+          "gaps": 34,
+          "threshold": 0.4,
+          "exampleGap": "逾期递交或未按平台要求提交：响应文件递交截止时间为2026年"
+        },
+        "harvestCurrent": {
+          "harvested": false,
+          "message": "当前工作区还没有「无效标与废标项」解析结果，请先完成招标文件解析"
+        }
+      },
+      "durationMs": 14
+    },
+    {
+      "id": "CLAUSE-02",
+      "title": "真实解析未产出时自动沉淀给可读原因",
+      "status": "PASS",
+      "detail": {
+        "rejectionState": {
+          "extraction": "idle",
+          "contentLen": 0
+        },
+        "snapshot": {
+          "harvested": false,
+          "message": "本次解析未产出废标条款内容"
+        },
+        "libraryTotal": 34
+      },
+      "durationMs": 12
+    },
+    {
+      "id": "DUP-01",
+      "title": "查重任务全链路与自动同步",
+      "status": "PASS",
+      "detail": {
+        "status": "success",
+        "sections": [
+          "metadataAnalysis=success",
+          "outlineAnalysis=success",
+          "contentAnalysis=success",
+          "imageAnalysis=success"
+        ],
+        "duplicateSentences": 0,
+        "pairs": 1,
+        "autoSync": {
+          "taskType": "duplicate-analysis",
+          "syncedTypes": [],
+          "gateOk": false,
+          "skipped": false
+        }
+      },
+      "durationMs": 4535
+    },
+    {
+      "id": "SUB-01",
+      "title": "订阅匹配、收件箱审核与未读徽标",
+      "status": "PASS",
+      "detail": {
+        "scan": {
+          "scanned": 500,
+          "matched": 3
+        },
+        "initialUnread": 3,
+        "afterDiscardUnread": 2,
+        "badge": "2",
+        "discarded": "ignored"
+      },
+      "durationMs": 20384
+    },
+    {
+      "id": "UI-01",
+      "title": "商机监测页列表布局与渲染",
+      "status": "PASS",
+      "detail": {
+        "itemCount": 40,
+        "overlaps": 0,
+        "lists": 2,
+        "scrollHeight": 3608,
+        "clientHeight": 811
+      },
+      "durationMs": 7431
+    },
+    {
+      "id": "UI-02",
+      "title": "向导检查入口与必查项弹窗",
+      "status": "PASS",
+      "detail": {
+        "hasRequired": true,
+        "checked": [
+          "暗标合规",
+          "废标项",
+          "查重"
+        ],
+        "gate": "门禁未通过： 高风险未处理：文档属性中残留「作者」 ×1"
+      },
+      "durationMs": 7860
+    },
+    {
+      "id": "CLEAN-01",
+      "title": "测试数据清理与工作区恢复",
+      "status": "PASS",
+      "detail": {
+        "removedProjects": 2,
+        "restoredWorkspace": "ebed8dd1",
+        "restoredTenderFiles": 0,
+        "unreadAfterCleanup": 0
+      },
+      "durationMs": 50
+    }
+  ]
+}
