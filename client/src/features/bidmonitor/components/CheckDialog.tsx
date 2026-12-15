@@ -138,6 +138,21 @@ export default function CheckDialog({
       showToast('至少保留一项必查项', 'info');
       return;
     }
+    /**
+     * 削弱必查项会让门禁更容易通过（复审 M-6）：
+     * 减少必查项时必须二次确认，避免在导出受阻时被当成绕过手段。
+     */
+    const previous = (gate?.required || []).map((item) => item.type);
+    const removed = previous.filter((type) => !required.includes(type));
+    if (removed.length) {
+      const names = removed
+        .map((type) => CHECK_OPTIONS.find((option) => option.value === type)?.label || type)
+        .join('、');
+      const confirmed = window.confirm(
+        `将从必查项中移除：${names}。\n移除后这些检查不再阻塞导出，操作会记入项目事件。确定继续？`,
+      );
+      if (!confirmed) return;
+    }
     setSavingRequired(true);
     try {
       await bridge.setRequiredChecks({ projectId, types: required });
@@ -189,7 +204,13 @@ export default function CheckDialog({
             {gate.ok ? '门禁已通过：可以标记检查完成并导出' : '门禁未通过：'}
             {!gate.ok ? (
               <ul>
-                {gate.missing.map((item) => <li key={`m-${item.type}`}>{`缺少检查：${item.label}`}</li>)}
+                {gate.missing.map((item) => (
+                  <li key={`m-${item.type}`}>
+                    {item.reason === 'stale-version'
+                      ? `${item.label}：招标文件已换版，需重新检查`
+                      : `缺少检查：${item.label}`}
+                  </li>
+                ))}
                 {gate.failed.map((item) => <li key={`f-${item.type}`}>{`检查未通过：${item.label}`}</li>)}
                 {gate.blocking.map((item) => <li key={item.issueId}>{`高风险未处理：${item.title || item.checkLabel}`}</li>)}
               </ul>

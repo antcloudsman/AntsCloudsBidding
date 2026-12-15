@@ -188,6 +188,11 @@ export interface WorkspaceSlotManifest {
   hasAgentTaskFiles: boolean;
   bytes: number;
   note: string;
+  /** 是否为当前正在使用的工作区 */
+  isCurrent?: boolean;
+  /** 被哪个投标项目占用（非空表示不能在此恢复/删除） */
+  boundProjectId?: string;
+  boundProjectTitle?: string;
 }
 
 export interface WorkspaceSlotListResult {
@@ -803,8 +808,13 @@ export interface YibiaoBridge {
   bidprojects: {
     createFromNotice: (payload: { notice: Record<string, unknown>; sourceKey?: string }) => Promise<BidProjectCreateResult>;
     list: (query?: { stage?: string; q?: string; limit?: number; offset?: number }) => Promise<BidProjectListResult>;
+    /** 列表页聚合：一次返回失效章节数/版本数/产物数/可执行动作，避免 4×N 次 IPC（复审 M-5）。 */
+    listWithSummary?: (query?: { stage?: string; q?: string; limit?: number; offset?: number }) => Promise<
+      BidProjectListResult & {
+        summaries: Record<string, { staleCount: number; versionCount: number; artifactCount: number; actions: BidProjectAction[] }>;
+      }
+    >;
     get: (projectId: string) => Promise<BidProject | null>;
-    setStage: (payload: { projectId: string; stage: BidProjectStage; note?: string }) => Promise<BidProject>;
     remove: (projectId: string) => Promise<{ removed: boolean }>;
     stats: () => Promise<{ total: number; byStage: Record<string, number> }>;
     events: (projectId: string) => Promise<BidProjectEvent[]>;

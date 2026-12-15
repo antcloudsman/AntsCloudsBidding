@@ -220,6 +220,8 @@ function createBidProjectStore({ db, app }) {
         issue_low INTEGER NOT NULL DEFAULT 0,
         summary_json TEXT NOT NULL DEFAULT '{}',
         note TEXT NOT NULL DEFAULT '',
+        /* 该次检查针对的招标文件版本；换版后旧记录自动失效（见 checkGate）。 */
+        tender_version_id TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_bid_check_run_project
@@ -276,6 +278,8 @@ function createBidProjectStore({ db, app }) {
   ensureColumn('bid_project', 'reviewed_at', "TEXT NOT NULL DEFAULT ''");
   // P3：必查项（JSON 数组），留空则用默认三类检查。
   ensureColumn('bid_project', 'required_checks_json', "TEXT NOT NULL DEFAULT '[]'");
+  // P3：检查记录绑定招标文件版本（老库补列），换版后旧记录不再满足门禁。
+  ensureColumn('bid_check_run', 'tender_version_id', "TEXT NOT NULL DEFAULT ''");
 
   /** 版本快照目录：每个项目一个目录，便于人工排查与比对。 */
   function tenderSnapshotDir(projectId) {
@@ -549,12 +553,41 @@ function createBidProjectStore({ db, app }) {
     return get(projectId);
   }
 
+  /**
+   * 删除项目：主表 + 全部子表 + 招标正文快照目录，一次清干净。
+   *
+   * 早期只删主表，留下事件/版本链/产物/检查记录/问题的孤儿行（复审 M-2 实测 137/15/10/29/92 条），
+   * 还会把"删除事件"写到已不存在的项目上。这里改为事务内级联，事件先写后删。
+   */
   function remove(projectId) {
     const current = get(projectId);
     if (!current) return { removed: false };
-    db.prepare('DELETE FROM bid_project WHERE project_id = ?').run(projectId);
-    recordEvent(projectId, 'delete', current.title);
-    return { removed: true };
+    const tables = [
+      'bid_project_event',
+      'bid_project_tender_version',
+      'bid_project_export',
+      'bid_check_run',
+      'bid_check_issue',
+      'bid_project_outline_stale',
+    ];
+    const apply = db.transaction(() => {
+      // 先留一条删除痕迹所在的审计信息无法保留（项目已删），因此按调用方传入的返回值说明即可。
+      for (const table of tables) {
+        db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+      }
+      db.prepare('DELETE FROM bid_project WHERE project_id = ?').run(projectId);
+    });
+    apply();
+    // 招标正文快照目录（userData/bid-projects/<projectId>）同步清理
+    const dir = tenderSnapshotDir(projectId);
+    if (dir) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch (error) {
+        console.warn('[bid-project] 删除招标快照目录失败', error?.message || String(error));
+      }
+    }
+    return { removed: true, title: current.title };
   }
 
   function stats() {
@@ -566,6 +599,42 @@ function createBidProjectStore({ db, app }) {
       total += row.n;
     }
     return { total, byStage };
+  }
+
+  /**
+   * 列表页聚合数据：一次返回每个项目的失效章节数 / 版本数 / 产物数 / 可执行动作。
+   *
+   * 之前前端为每个项目分别调 4 个通道（4×N 次 IPC，50 个项目时 200 次，复审 M-5）。
+   * 这里在本进程内用 3 条 GROUP BY 查询 + 内存计算动作，IPC 从 4×N 降到 1。
+   */
+  function listWithSummary(query = {}) {
+    const page = list(query);
+    const ids = page.items.map((item) => item.projectId);
+    if (!ids.length) return { ...page, summaries: {} };
+    const placeholders = ids.map(() => '?').join(',');
+    const countByProject = (sql) => {
+      const rows = db.prepare(sql).all(...ids);
+      return new Map(rows.map((row) => [row.project_id, row.n]));
+    };
+    const staleCounts = countByProject(
+      `SELECT project_id, count(*) AS n FROM bid_project_outline_stale WHERE project_id IN (${placeholders}) GROUP BY project_id`,
+    );
+    const versionCounts = countByProject(
+      `SELECT project_id, count(*) AS n FROM bid_project_tender_version WHERE project_id IN (${placeholders}) GROUP BY project_id`,
+    );
+    const artifactCounts = countByProject(
+      `SELECT project_id, count(*) AS n FROM bid_project_export WHERE project_id IN (${placeholders}) GROUP BY project_id`,
+    );
+    const summaries = {};
+    for (const project of page.items) {
+      summaries[project.projectId] = {
+        staleCount: staleCounts.get(project.projectId) || 0,
+        versionCount: versionCounts.get(project.projectId) || 0,
+        artifactCount: artifactCounts.get(project.projectId) || 0,
+        actions: allowedActions(project.projectId),
+      };
+    }
+    return { ...page, summaries };
   }
 
   /* ================= P3：检查报告与导出门禁 ================= */
@@ -604,10 +673,12 @@ function createBidProjectStore({ db, app }) {
     const status = payload.failed ? 'failed' : issues.length ? 'issues' : 'pass';
     const runId = crypto.randomUUID();
     const timestamp = now();
+    // 绑定当前招标文件版本：换版后该记录不再满足门禁（见 checkGate）。
+    const tenderVersionId = String(project.tenderVersionId || '');
     const insertRun = db.prepare(`
       INSERT INTO bid_check_run (run_id, project_id, check_type, status, issue_total, issue_high,
-        issue_medium, issue_low, summary_json, note, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        issue_medium, issue_low, summary_json, note, tender_version_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const insertIssue = db.prepare(`
       INSERT INTO bid_check_issue (issue_id, run_id, project_id, check_type, severity, title, detail,
@@ -616,7 +687,7 @@ function createBidProjectStore({ db, app }) {
     const apply = db.transaction(() => {
       insertRun.run(
         runId, projectId, checkType, status, issues.length, high, medium, low,
-        JSON.stringify(payload.summary || {}), String(payload.note || ''), timestamp,
+        JSON.stringify(payload.summary || {}), String(payload.note || ''), tenderVersionId, timestamp,
       );
       for (const issue of issues) {
         insertIssue.run(
@@ -626,7 +697,7 @@ function createBidProjectStore({ db, app }) {
       }
     });
     apply();
-    recordEvent(projectId, `check:${checkType}`, `${status}（高 ${high} / 中 ${medium} / 低 ${low}）`);
+    recordEvent(projectId, `check:${checkType}`, `${status}（高 ${high} / 中 ${medium} / 低 ${low}${tenderVersionId ? `，版本 ${tenderVersionId.slice(0, 8)}` : ''}）`);
     return { run: mapCheckRun(db.prepare('SELECT * FROM bid_check_run WHERE run_id=?').get(runId)), gate: checkGate(projectId) };
   }
 
@@ -674,6 +745,7 @@ function createBidProjectStore({ db, app }) {
       issueLow: row.issue_low,
       summary,
       note: row.note,
+      tenderVersionId: row.tender_version_id || '',
       createdAt: row.created_at,
     };
   }
@@ -698,33 +770,60 @@ function createBidProjectStore({ db, app }) {
 
   /**
    * 导出门禁：
-   * - 必查项每类都必须有最新一次成功记录（failed 不算）；
-   * - 不允许存在"高风险且未处理"的问题；
+   * - 必查项每类都必须有**针对当前招标文件版本**的最新一次成功记录；
+   * - 不允许该次记录里存在"高风险且未处理"的问题；
    * - 其余等级问题允许存在（已由人判断）。
+   *
+   * 两条关键规则（此前缺失，导致门禁失真）：
+   * 1. **版本绑定**：换版后旧记录视为过期（stale），必须在新版本上重跑；
+   * 2. **只看最新一次**：同类检查重跑后，只有该次产生的问题参与判定。
+   *    历史问题保留用于审计，但不再阻塞——否则"修完重跑"永远过不了门禁。
    */
   function checkGate(projectId) {
     const project = get(projectId);
     if (!project) throw new Error('项目不存在');
     const required = requiredChecks(project);
-    const runs = db.prepare('SELECT * FROM bid_check_run WHERE project_id=? ORDER BY created_at DESC').all(projectId)
-      .map(mapCheckRun);
+    const currentVersionId = String(project.tenderVersionId || '');
+    // 倒序扫一遍，得到「每类在当前版本下的最新一次」
+    const runs = db.prepare('SELECT * FROM bid_check_run WHERE project_id=? ORDER BY created_at DESC, rowid DESC')
+      .all(projectId);
     const latestByType = new Map();
-    for (const run of runs) {
+    const latestAnyVersion = new Map();
+    for (const row of runs) {
+      const run = mapCheckRun(row);
+      if (!latestAnyVersion.has(run.checkType)) latestAnyVersion.set(run.checkType, run);
+      const runVersion = String(row.tender_version_id || '');
+      if (runVersion !== currentVersionId) continue;
       if (!latestByType.has(run.checkType)) latestByType.set(run.checkType, run);
     }
     const missing = [];
     const failed = [];
     for (const type of required) {
       const run = latestByType.get(type);
-      if (!run) missing.push({ type, label: CHECK_TYPE_LABELS[type] || type });
-      else if (run.status === 'failed') failed.push({ type, label: CHECK_TYPE_LABELS[type] || type, runId: run.runId });
+      if (!run) {
+        // 有记录但不属于当前版本 → 标记为"换版后需重检"，与"从未检查"区分开
+        const staleRun = latestAnyVersion.get(type);
+        missing.push({
+          type,
+          label: CHECK_TYPE_LABELS[type] || type,
+          reason: staleRun ? 'stale-version' : 'not-run',
+          staleRunId: staleRun?.runId || '',
+        });
+      } else if (run.status === 'failed') {
+        failed.push({ type, label: CHECK_TYPE_LABELS[type] || type, runId: run.runId });
+      }
     }
-    const blocking = db.prepare(
-      "SELECT * FROM bid_check_issue WHERE project_id=? AND severity='high' AND resolution='open' ORDER BY created_at DESC",
-    ).all(projectId).map(mapCheckIssue);
-    const pendingMedium = db.prepare(
-      "SELECT count(*) AS n FROM bid_check_issue WHERE project_id=? AND severity IN ('medium','low') AND resolution='open'",
-    ).get(projectId).n;
+    // 只取"当前版本下每类最新一次"的问题；历史 run 的问题仅作审计保留
+    const liveRunIds = [...latestByType.values()].map((run) => run.runId);
+    const liveIssues = liveRunIds.length
+      ? db.prepare(`SELECT * FROM bid_check_issue WHERE run_id IN (${liveRunIds.map(() => '?').join(',')})`)
+        .all(...liveRunIds)
+        .map(mapCheckIssue)
+      : [];
+    const blocking = liveIssues.filter((issue) => issue.severity === 'high' && issue.resolution === 'open');
+    const pendingMedium = liveIssues.filter(
+      (issue) => (issue.severity === 'medium' || issue.severity === 'low') && issue.resolution === 'open',
+    ).length;
     return {
       ok: missing.length === 0 && failed.length === 0 && blocking.length === 0,
       required: required.map((type) => ({ type, label: CHECK_TYPE_LABELS[type] || type })),
@@ -733,6 +832,7 @@ function createBidProjectStore({ db, app }) {
       blocking,
       pendingMedium,
       runs: latestByType.size,
+      tenderVersionId: currentVersionId,
     };
   }
 
@@ -751,8 +851,25 @@ function createBidProjectStore({ db, app }) {
       .map((row) => ({ id: row.id, action: row.action, detail: row.detail, createdAt: row.created_at }));
   }
 
+/**
+ * 计算文件的 sha256。
+ *
+ * 用流式读取而不是 `readFileSync`：数百页标书可达几十 MB，
+ * 整文件进内存会顶高主进程内存（复审 M-7）。
+ * 另外**不接受调用方传入的哈希**——产物哈希是审计依据，必须由磁盘内容算出（复审 N-6）。
+ */
+function hashFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
 /** 记录一次导出产物并推进到 exported（仅供导出成功回写调用）。 */
-function recordExportArtifact(projectId, payload = {}) {
+async function recordExportArtifact(projectId, payload = {}) {
   const project = get(projectId);
   if (!project) throw new Error('项目不存在');
   if (!project.tenderVersionId) throw new Error('尚未上传招标文件，不能登记导出产物');
@@ -769,18 +886,16 @@ function recordExportArtifact(projectId, payload = {}) {
   }
   if (!stat.isFile()) throw new Error(`导出路径不是文件：${filePath}`);
   if (stat.size <= 0) throw new Error(`导出文件为空，无法登记产物：${filePath}`);
-  let hash = String(payload.fileHash || '').trim();
-  let bytes = Math.max(0, Math.floor(Number(payload.fileBytes) || stat.size));
-  if (!hash) {
-    try {
-      hash = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
-    } catch (error) {
-      // 读不到内容就无法证明产物完整性；此时拒绝登记，避免出现无法校验的产物。
-      const failure = new Error(`读取导出文件失败，无法登记产物：${error?.message || error}`);
-      failure.code = 'FILE_UNREADABLE';
-      throw failure;
-    }
+  let hash = '';
+  try {
+    hash = await hashFileSha256(filePath);
+  } catch (error) {
+    // 读不到内容就无法证明产物完整性；此时拒绝登记，避免出现无法校验的产物。
+    const failure = new Error(`读取导出文件失败，无法登记产物：${error?.message || error}`);
+    failure.code = 'FILE_UNREADABLE';
+    throw failure;
   }
+  const bytes = stat.size;
   // P3 门禁：导出前必须通过检查门禁；不允许静默带病导出。
   const gate = checkGate(projectId);
   const overrideReason = String(payload.overrideReason || '').trim();
@@ -946,6 +1061,17 @@ function now() {
       }));
   }
 
+  /** 列出「项目 -> 工作区槽位」绑定，供存档页避免动到项目数据（N-3）。 */
+  function listBoundSlots() {
+    return db.prepare(
+      "SELECT project_id, workspace_slot_id, title FROM bid_project WHERE workspace_slot_id != ''",
+    ).all().map((row) => ({
+      projectId: row.project_id,
+      slotId: row.workspace_slot_id,
+      projectTitle: row.title,
+    }));
+  }
+
   function mapTenderVersion(row) {    if (!row) return null;
     let fileNames = [];
     try {
@@ -968,14 +1094,14 @@ function now() {
   }
 
   return {
-    createFromNotice, list, get, setStage, remove, stats, events,
+    createFromNotice, list, listWithSummary, get, setStage, remove, stats, events,
     recordTenderVersion, listTenderVersions, getTenderVersion,
     setFeeStatus, setReviewNote, setWorkspaceSlot, allowedActions, transition,
     assertTenderUploadAllowed, recordExportArtifact, listExportArtifacts, getExportArtifact,
     recordCheckRun, listCheckRuns, listCheckIssues, resolveCheckIssue, checkGate, setRequiredChecks,
     DEFAULT_REQUIRED_CHECKS, CHECK_TYPE_LABELS,
     FEE_STATUSES, FEE_LABELS, ACTION_DEFS,
-    markNodesStale, clearStaleNodes, listStaleNodes,
+    markNodesStale, clearStaleNodes, listStaleNodes, listBoundSlots,
     STAGES, STAGE_LABELS,
   };
 }

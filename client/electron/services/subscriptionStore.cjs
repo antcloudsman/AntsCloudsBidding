@@ -65,6 +65,8 @@ function createSubscriptionStore({ db }) {
       matched_words_json TEXT NOT NULL DEFAULT '[]',
       status TEXT NOT NULL DEFAULT 'unread',
       project_id TEXT NOT NULL DEFAULT '',
+      /* 舍弃原因：强制填写且必须留痕（复审 N-5） */
+      discard_reason TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       UNIQUE(subscription_id, notice_key)
@@ -88,6 +90,8 @@ function createSubscriptionStore({ db }) {
     }
   }
   ensureColumn('bid_subscription', 'include_history', 'INTEGER NOT NULL DEFAULT 0');
+  // 老库补列：舍弃原因（N-5）
+  ensureColumn('bid_inbox', 'discard_reason', "TEXT NOT NULL DEFAULT ''");
 
   function parseJson(text, fallback) {
     try {
@@ -141,6 +145,7 @@ function createSubscriptionStore({ db }) {
       matchedWords: parseJson(row.matched_words_json, []),
       status: row.status,
       projectId: row.project_id,
+      discardReason: row.discard_reason || '',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -237,6 +242,12 @@ function createSubscriptionStore({ db }) {
   function insertInbox(subscriptionId, notice, matchedWords = []) {
     const noticeKey = String(notice.id || notice.key || notice.url || '').trim();
     if (!noticeKey) return false;
+    /**
+     * 订阅可能在扫描过程中被删除：此时不要再写回收件箱，
+     * 否则会留下找不到订阅的孤儿行，并且这些行仍计入未读数（复审发现）。
+     */
+    const owner = db.prepare('SELECT 1 AS ok FROM bid_subscription WHERE subscription_id = ?').get(subscriptionId);
+    if (!owner) return false;
     const existing = db.prepare('SELECT item_id FROM bid_inbox WHERE subscription_id=? AND notice_key=?')
       .get(subscriptionId, noticeKey);
     if (existing) return false;
@@ -292,9 +303,15 @@ function createSubscriptionStore({ db }) {
     return db.prepare("SELECT count(*) AS n FROM bid_inbox WHERE status='unread'").get().n;
   }
 
-  function updateInboxStatus(itemId, status) {
+  /**
+   * 更新收件箱状态。舍弃时把原因一并落库（复审 N-5）：
+   * 此前 IPC 只校验非空、随后丢弃，导致"为什么舍弃"无法审计。
+   */
+  function updateInboxStatus(itemId, status, options = {}) {
     if (!['unread', 'read', 'ignored'].includes(status)) throw new Error(`未知状态：${status}`);
-    db.prepare('UPDATE bid_inbox SET status=?, updated_at=? WHERE item_id=?').run(status, now(), itemId);
+    const reason = status === 'ignored' ? String(options.reason || '').trim() : '';
+    db.prepare('UPDATE bid_inbox SET status=?, discard_reason=?, updated_at=? WHERE item_id=?')
+      .run(status, reason, now(), itemId);
     const row = db.prepare('SELECT * FROM bid_inbox WHERE item_id=?').get(itemId);
     return mapInbox(row);
   }

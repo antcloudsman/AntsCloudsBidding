@@ -349,6 +349,9 @@ function ProjectArchivePage() {
                   <div className="pa-item-title">
                     <strong>{slot.name}</strong>
                     {loadedSlotId === slot.slotId ? <span className="pa-tag pa-tag-active">已载入</span> : null}
+                    {slot.boundProjectId ? (
+                      <span className="pa-tag">项目占有：{slot.boundProjectTitle || slot.boundProjectId.slice(0, 8)}</span>
+                    ) : null}
                   </div>
                   <div className="pa-item-meta">
                     <span>保存于 {formatTime(slot.savedAt)}</span>
@@ -361,7 +364,8 @@ function ProjectArchivePage() {
                   <button
                     type="button"
                     className="text-button"
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || Boolean(slot.boundProjectId)}
+                    title={slot.boundProjectId ? '属于投标项目的工作区，请到商机监测的项目里进入' : ''}
                     onClick={() => void handleLoad(slot)}
                   >
                     {busy === `load:${slot.slotId}` ? '载入中…' : '载入'}
@@ -369,7 +373,10 @@ function ProjectArchivePage() {
                   <button
                     type="button"
                     className="text-button pa-danger"
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || Boolean(slot.boundProjectId) || Boolean(slot.isCurrent)}
+                    title={slot.boundProjectId
+                      ? '属于投标项目的工作区，请先删除项目'
+                      : slot.isCurrent ? '当前正在使用，不能删除' : ''}
                     onClick={() => setPendingDelete(slot)}
                   >
                     删除

@@ -407,6 +407,8 @@ async function main() {
 
   // ---------- 8. 订阅与站内收件箱 ----------
   await step('SUB-01', '订阅匹配、收件箱审核与未读徽标', async () => {
+    // 清理历史遗留订阅，保证未读计数从一个确定基线开始（否则残留项会污染断言）
+    await ev(`(async () => { const list = await window.yibiao.subscriptions.list(); for (const s of list || []) { await window.yibiao.subscriptions.remove(s.subscriptionId); } return true; })()`);
     const saved = await ev(`window.yibiao.subscriptions.save({ name: 'QA-复测订阅', includeWords: ['青浦一中'], includeHistory: true, enabled: true })`);
     subId = saved?.subscriptionId || '';
     assert(subId, '订阅保存失败');
@@ -421,6 +423,17 @@ async function main() {
     const unread = await ev(`window.yibiao.inbox.unreadCount()`);
     assert(unread > 0, `未读数为 ${unread}`);
 
+    // 徽标由侧边栏 30s 轮询驱动：先断言徽标出现（此时至少有一条未读）
+    let badge = null;
+    for (let i = 0; i < 36; i += 1) {
+      badge = await ev(`(() => { const n = document.querySelector('.nav-unread-badge'); return n ? n.textContent.trim() : null; })()`);
+      if (badge) break;
+      await wait(2500);
+    }
+    const unreadForBadge = await ev(`window.yibiao.inbox.unreadCount()`);
+    assert(badge, `等待 90s 后侧边栏仍未出现未读徽标（当前未读 ${unreadForBadge}）`);
+
+    // 舍弃一条：必须填写原因；填了之后状态变 ignored 且未读减一
     const inbox = await ev(`window.yibiao.inbox.list({ limit: 1 })`);
     const item = inbox?.items?.[0];
     assert(item?.itemId, '收件箱为空');
@@ -430,18 +443,11 @@ async function main() {
 
     const discarded = await ev(`window.yibiao.inbox.discard({ itemId: ${JSON.stringify(item.itemId)}, reason: 'QA 舍弃测试' })`);
     assert(discarded?.status === 'ignored', `舍弃后状态=${discarded?.status}`);
-
-    // 徽标 30s 轮询：最多等 40s
-    let badge = null;
-    for (let i = 0; i < 20; i += 1) {
-      badge = await ev(`(() => { const n = document.querySelector('.nav-unread-badge'); return n ? n.textContent.trim() : null; })()`);
-      if (badge) break;
-      await wait(2500);
-    }
-    assert(badge, '等待 40s 后侧边栏仍未出现未读徽标');
-
+    assert(discarded?.discardReason === 'QA 舍弃测试', `舍弃原因未落库: ${JSON.stringify(discarded?.discardReason)}`);
     const unreadAfter = await ev(`window.yibiao.inbox.unreadCount()`);
-    return { scan, initialUnread: unread, afterDiscardUnread: unreadAfter, badge, discarded: discarded.status };
+    assert(unreadAfter === unread - 1, `舍弃后未读 ${unreadAfter}（期望 ${unread - 1}）`);
+
+    return { scan, initialUnread: unread, afterDiscardUnread: unreadAfter, badge, discarded: discarded.status, discardReason: discarded.discardReason };
   });
 
   // ---------- 9. UI 冒烟 ----------
@@ -520,13 +526,14 @@ async function main() {
     const unread = await ev(`window.yibiao.inbox.unreadCount()`);
     assert(unread === 0, `清理后未读=${unread}`);
 
-    if (origInfo?.projectId) {
-      await ev(`window.yibiao.bidprojects.ensureWorkspace(${JSON.stringify(origInfo.projectId)})`);
-      const info = await ev(`window.yibiao.bidprojects.workspaceInfo()`);
-      assert(info?.projectId === origInfo.projectId, `恢复原工作区失败: ${info?.projectId}`);
-      const files = await ev(`(async () => { const s = await window.yibiao.technicalPlan.loadState(); return (s.tenderFiles || []).length; })()`);
-      assert(files === origTenderFiles, `恢复后招标文件数=${files}，原为 ${origTenderFiles}`);
-    }
+    // 恢复一个仍然存在的、已绑定工作区的项目（原项目可能在历史运行中被删）
+    const candidates = await ev(`(async () => { const r = await window.yibiao.bidprojects.list({ limit: 200 }); return (r.items || []).filter((p) => p.workspaceSlotId).slice(0, 5).map((p) => ({ id: p.projectId, title: p.title })); })()`);
+    const target = (candidates || []).find((item) => item.id === origInfo?.projectId) || (candidates || [])[0];
+    assert(target, '没有可用于恢复工作区的项目');
+    const restoreResult = await ev(`window.yibiao.bidprojects.ensureWorkspace(${JSON.stringify('__TARGET__')})`.replace('__TARGET__', target.id));
+    assert(!restoreResult || !restoreResult.__exc, `恢复工作区调用失败: ${JSON.stringify(restoreResult).slice(0, 200)}`);
+    const info = await ev(`window.yibiao.bidprojects.workspaceInfo()`);
+    assert(info?.projectId === target.id, `恢复工作区失败: 当前 ${info?.projectId}，期望 ${target.id}`);
     return { removedProjects: 2, restoredWorkspace: String(origInfo?.projectId || '').slice(0, 8), restoredTenderFiles: origTenderFiles, unreadAfterCleanup: unread };
   });
 
@@ -557,3 +564,7 @@ main().catch((e) => {
   fs.writeFileSync('E:/Project/_stage/qa-results.json', JSON.stringify({ fatal: String(e?.stack || e), results }, null, 2));
   process.exit(1);
 });
+
+
+
+

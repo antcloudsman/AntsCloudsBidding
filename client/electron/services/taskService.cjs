@@ -392,6 +392,32 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
     }
   }
 
+  /**
+   * 切换"项目工作区"时使用的**专用**守卫。
+   *
+   * 与 assertDocumentMutationIdle 分开的原因：后者被商务模版编辑等
+   * "允许与正文并行"的操作复用（见 saveBusinessFillReview），放宽它会造成功能退化；
+   * 而切换工作区会整体替换 technical_plan_* 与文件目录，必须等所有会写这些数据的任务结束。
+   */
+  const WORKSPACE_MUTATION_GROUPS = new Set([
+    'technical-plan',
+    'duplicate-check',
+    'blind-check',
+    'rejection-check',
+  ]);
+
+  function assertWorkspaceSwitchIdle() {
+    assertDocumentMutationIdle();
+    const busy = [...activeTasks.values()]
+      .find((task) => WORKSPACE_MUTATION_GROUPS.has(task.group) && isActiveTaskStatus(task.status));
+    if (busy) {
+      const label = getTaskDefinition(busy.type)?.label || busy.type;
+      const error = new Error(`「${label}」任务执行中，请等待完成后再切换项目`);
+      error.code = 'WORKSPACE_SWITCH_BUSY';
+      throw error;
+    }
+  }
+
   function findBusyTechnicalPlanTask() {
     return [...activeTasks.values()].find(task => task.group === 'technical-plan' && isActiveTaskStatus(task.status));
   }
@@ -1822,6 +1848,7 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
   return {
     beginTechnicalPlanExport,
     assertDocumentMutationIdle,
+    assertWorkspaceSwitchIdle,
     getDocumentAdjustmentEnableBlocker,
     getDocumentAdjustmentBlocker,
     startBidDocumentAdjustment,

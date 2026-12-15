@@ -78,7 +78,8 @@ function registerSubscriptionIpc({ subscriptionStore, subscriptionScanner, bidPr
     if (!itemId) throw new Error('缺少收件箱条目标识');
     const reason = String(payload.reason || '').trim();
     if (!reason) throw new Error('舍弃必须填写原因');
-    return subscriptionStore.updateInboxStatus(itemId, 'ignored');
+    // 原因必须落库，否则"为什么舍弃"无迹可查（复审 N-5）
+    return subscriptionStore.updateInboxStatus(itemId, 'ignored', { reason });
   });
 }
 

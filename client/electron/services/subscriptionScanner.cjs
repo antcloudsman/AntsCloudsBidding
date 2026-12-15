@@ -12,10 +12,12 @@
  * 4. 扫描失败只记录在订阅上（scan_error），不影响其他订阅。
  */
 
-const SCAN_INTERVAL_MS = 60 * 1000;
-const SCAN_OVERLAP_HOURS = 6;
-const PAGE_SIZE = 100;
-const MAX_PAGES = 5;
+  const SCAN_INTERVAL_MS = 60 * 1000;
+  const SCAN_OVERLAP_HOURS = 6;
+  const PAGE_SIZE = 100;
+  const MAX_PAGES = 5;
+  /** 有订阅要求回填历史时的单次上限（比常规扫描大，但不无限拉取）。 */
+  const HISTORY_MAX_PAGES = 30;
 
 /** 视为"已结束"的公告类型/标题特征（与引擎 availability 语义保持一致）。 */
 const ENDED_TYPE_HINTS = ['中标', '成交', '结果', '合同', '验收', '废标', '终止', '流标'];
@@ -103,23 +105,32 @@ function createSubscriptionScanner({ subscriptionStore, getSidecar }) {
   let timer = null;
   let inFlight = null;
 
-  /** 拉取最近一段时间的新公告（分页，直到不足一页或到上限）。 */
-  async function fetchRecentNotices({ dateFrom }) {
+  /**
+   * 拉取公告（分页，直到不足一页或到上限）。
+   *
+   * 之前无论是否 `includeHistory` 都只取「近 6 小时」，导致勾选"回填历史公告"
+   * 仍然拿不到历史（复审 N-4）。现在由调用方决定 `dateFrom` 与页数上限，
+   * 并在达到上限且仍有数据时返回 truncated 标记，便于上层告警而不是静默丢弃。
+   */
+  async function fetchRecentNotices({ dateFrom = '', maxPages = MAX_PAGES } = {}) {
     const sidecar = getSidecar?.();
     if (!sidecar) throw new Error('监测引擎未就绪，无法扫描公告');
     const collected = [];
-    for (let page = 0; page < MAX_PAGES; page += 1) {
-      const result = await sidecar.searchNotices({
-        date_from: dateFrom,
+    let truncated = false;
+    for (let page = 0; page < maxPages; page += 1) {
+      const params = {
         availability: 'active', // 只要未截止/截止待核实，已结束的直接不取
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
-      });
+      };
+      if (dateFrom) params.date_from = dateFrom;
+      const result = await sidecar.searchNotices(params);
       const items = Array.isArray(result?.items) ? result.items : [];
       collected.push(...items);
       if (items.length < PAGE_SIZE) break;
+      if (page === maxPages - 1) truncated = true;
     }
-    return collected;
+    return { notices: collected, truncated };
   }
 
   async function scanSubscription(subscription, notices) {
@@ -160,10 +171,20 @@ function createSubscriptionScanner({ subscriptionStore, getSidecar }) {
     try {
       const subscriptions = subscriptionStore.listSubscriptions().filter((item) => item.enabled);
       if (!subscriptions.length) return { scanned: 0, matched: 0 };
-      const dateFrom = toChinaDate(Date.now() - SCAN_OVERLAP_HOURS * 60 * 60 * 1000);
+      /**
+       * 历史回填是**一次性**动作：只有在"开启回填且还没扫过"时才放开时间下界。
+       * 否则 includeHistory 的订阅会让每 60 秒的例行扫描都拉一次全量（实测 3000 条），
+       * 既拖慢扫描，也会让后台反复写入/刷新，干扰其它操作。
+       */
+      const needsHistory = subscriptions.some((item) => item.includeHistory && !item.lastScanAt);
+      const dateFrom = needsHistory ? '' : toChinaDate(Date.now() - SCAN_OVERLAP_HOURS * 60 * 60 * 1000);
+      const maxPages = needsHistory ? HISTORY_MAX_PAGES : MAX_PAGES;
       let notices = [];
+      let truncated = false;
       try {
-        notices = await fetchRecentNotices({ dateFrom });
+        const fetched = await fetchRecentNotices({ dateFrom, maxPages });
+        notices = fetched.notices;
+        truncated = fetched.truncated;
       } catch (error) {
         const message = error?.message || String(error);
         for (const subscription of subscriptions) {
@@ -181,7 +202,7 @@ function createSubscriptionScanner({ subscriptionStore, getSidecar }) {
           subscriptionStore.touchScan(subscription.subscriptionId, { error: error?.message || String(error) });
         }
       }
-      return { scanned: notices.length, matched: total };
+      return { scanned: notices.length, matched: total, truncated };
     } catch (error) {
       return { scanned: 0, matched: 0, error: error?.message || String(error) };
     }

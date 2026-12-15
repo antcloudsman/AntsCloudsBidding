@@ -17,12 +17,23 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
   const renderContextCache = new Map();
   ipcMain.handle('bidproject:create-from-notice', (_event, payload) => bidProjectStore.createFromNotice(payload || {}));
   ipcMain.handle('bidproject:list', (_event, query) => bidProjectStore.list(query || {}));
+  /** M-5：列表页聚合（失效章节/版本/产物/动作），把 4×N 次 IPC 合并为 1 次。 */
+  ipcMain.handle('bidproject:list-summary', (_event, query) => bidProjectStore.listWithSummary(query || {}));
   ipcMain.handle('bidproject:get', (_event, projectId) => bidProjectStore.get(projectId));
-  ipcMain.handle('bidproject:set-stage', (_event, payload) => {
-    const { projectId, stage, note } = payload || {};
-    return bidProjectStore.setStage(projectId, stage, note);
+  /**
+   * 不再暴露 `bidproject:set-stage`。
+   * 直接写 stage 会绕过缴费门禁、上传门禁与检查门禁（可一步置为 checked/exported），
+   * 阶段变化只允许通过 `bidproject:transition` 的状态机动作发生。
+   * store 内的 setStage 仅保留给迁移脚本，IPC 与 preload 均不暴露。
+   */
+  ipcMain.handle('bidproject:remove', (_event, projectId) => {
+    const id = String(projectId || '').trim();
+    if (!id) throw new Error('缺少项目标识');
+    const result = bidProjectStore.remove(id);
+    // 解除工作区绑定，避免 current.json 悬空指向已删除项目（复审发现）
+    projectWorkspaceService.releaseProject(id);
+    return result;
   });
-  ipcMain.handle('bidproject:remove', (_event, projectId) => bidProjectStore.remove(projectId));
   ipcMain.handle('bidproject:stats', () => bidProjectStore.stats());
   ipcMain.handle('bidproject:events', (_event, projectId) => bidProjectStore.events(projectId));
   ipcMain.handle('bidproject:stages', () => bidProjectStore.STAGES.map((stage) => ({
@@ -51,6 +62,7 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
   ipcMain.handle('bidproject:record-export', (_event, payload = {}) => {
     const projectId = String(payload.projectId || '').trim();
     if (!projectId) throw new Error('缺少项目标识');
+    // 异步：产物哈希改为流式计算（大文件不进内存），不接受调用方传入的哈希
     return bidProjectStore.recordExportArtifact(projectId, payload);
   });
 
