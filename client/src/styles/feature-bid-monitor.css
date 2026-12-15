@@ -15,6 +15,14 @@
   overflow: auto;
 }
 
+/* 子区块在 flex 列容器里禁止收缩。
+ * 否则公告列表 / 项目列表都加载后，`.bm-page` 高度受限会把两个 `.bm-result`
+ * 压扁（实测从 1329px 压到 232px），而列表是 overflow:visible，内容直接溢出
+ * 盖到下一个区块上 —— 表现为「列表行错位覆盖」。 */
+.bm-page > * {
+  flex-shrink: 0;
+}
+
 .bm-header {
   display: flex;
   align-items: flex-start;
