@@ -3,6 +3,7 @@ import { AppDialog, useToast } from '../../../shared/ui';
 import ProjectPipelineDialog from '../components/ProjectPipelineDialog';
 import SubscriptionPanel from '../components/SubscriptionPanel';
 import ClauseLibraryDialog from '../components/ClauseLibraryDialog';
+import TenderVersionsDialog from '../components/TenderVersionsDialog';
 import type { SectionId } from '../../../shared/types/navigation';
 import type {
   BidMonitorEngineStatus,
@@ -69,6 +70,9 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [staleNodes, setStaleNodes] = useState<StaleOutlineNode[]>([]);
   const [staleCounts, setStaleCounts] = useState<Record<string, number>>({});
   const [artifactCounts, setArtifactCounts] = useState<Record<string, number>>({});
+  const [versionCounts, setVersionCounts] = useState<Record<string, number>>({});
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionsProject, setVersionsProject] = useState<BidProject | null>(null);
   const [artifactOpen, setArtifactOpen] = useState(false);
   const [artifactProject, setArtifactProject] = useState<BidProject | null>(null);
   const [artifacts, setArtifacts] = useState<BidProjectExportArtifact[]>([]);
@@ -205,6 +209,18 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         }
       }));
       if (mountedRef.current) setStaleCounts(counts);
+
+      // P4：统计招标文件版本数，供行内「版本(N)」入口
+      const versionMap: Record<string, number> = {};
+      await Promise.all((data.items || []).map(async (item) => {
+        try {
+          const list = await projectBridge.listTenderVersions(item.projectId);
+          if (list?.length) versionMap[item.projectId] = list.length;
+        } catch {
+          // 单个项目查询失败不影响列表
+        }
+      }));
+      if (mountedRef.current) setVersionCounts(versionMap);
 
       // P3/P4：统计每个项目的导出产物数量，供行内「产物(N)」入口
       const artifactMap: Record<string, number> = {};
@@ -743,6 +759,15 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
                   >
                     一键生成标书
                   </button>
+                  {versionCounts[project.projectId] > 1 ? (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => { setVersionsProject(project); setVersionsOpen(true); }}
+                    >
+                      {`版本(${versionCounts[project.projectId]})`}
+                    </button>
+                  ) : null}
                   {artifactCounts[project.projectId] ? (
                     <button type="button" className="text-button" onClick={() => void handleOpenArtifacts(project)}>
                       {`产物(${artifactCounts[project.projectId]})`}
@@ -948,6 +973,13 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       </AppDialog>
 
       <ClauseLibraryDialog open={clausesOpen} onOpenChange={setClausesOpen} />
+
+      <TenderVersionsDialog
+        open={versionsOpen}
+        project={versionsProject}
+        onOpenChange={setVersionsOpen}
+        onMarked={() => void loadProjects()}
+      />
 
       <SubscriptionPanel
         open={subscriptionsOpen}

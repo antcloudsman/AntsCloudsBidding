@@ -1305,3 +1305,78 @@
   color: var(--yb-accent-deep);
   font-weight: var(--yb-weight-semibold);
 }
+
+/* P4：招标文件版本链 */
+.bm-versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-10px);
+  font-size: var(--yb-font-md);
+}
+
+.bm-version-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+  max-height: 300px;
+  overflow: auto;
+}
+
+.bm-version-list li {
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+}
+
+.bm-version-list li.is-current {
+  border-color: var(--yb-accent-border);
+  background: var(--yb-accent-soft);
+}
+
+.bm-version-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-2px);
+  min-width: 0;
+}
+
+.bm-version-head {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  flex-wrap: wrap;
+}
+
+.bm-version-head strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+}
+
+.bm-version-files {
+  margin: 0;
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-version-meta {
+  margin: 0;
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+.bm-version-impact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-8px);
+  padding: var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border);
+  background: var(--yb-bg);
+}
