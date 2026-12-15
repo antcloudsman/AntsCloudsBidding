@@ -147,11 +147,21 @@ function encryptAtRest(column, value) {
   if (textValue.startsWith(ENC_PREFIX)) return textValue;
   const store = getSafeStorage();
   if (!store) {
+    /**
+     * M-8 密钥策略：**失败关闭（fail-closed）**。
+     * 系统密钥环不可用时拒绝写入敏感字段，而不是明文落库——
+     * 数据一旦明文写入又被备份/复制，就无法挽回；拒绝写入至少让用户立刻知道。
+     */
     if (!encryptionUnavailableWarned) {
       encryptionUnavailableWarned = true;
-      console.warn('[credential-library] 系统密钥环不可用，敏感字段将明文存储');
+      console.warn('[credential-library] 系统密钥环不可用，敏感字段写入已拒绝');
     }
-    return textValue;
+    const error = new Error(
+      '当前系统密钥环不可用，无法安全保存身份证号/银行账号等敏感字段。'
+      + '请改用有系统密钥环的桌面环境，或先留空这些字段。',
+    );
+    error.code = 'SENSITIVE_STORAGE_UNAVAILABLE';
+    throw error;
   }
   try {
     return `${ENC_PREFIX}${store.encryptString(textValue).toString('base64')}`;
@@ -553,6 +563,8 @@ function createCredentialLibraryService({ app, db }) {
   /** 读取资信库完整快照。 */
   function load() {
     return {
+      /** 暴露给 UI：密钥环是否可用（不可用时敏感字段写入会被拒绝）。 */
+      atRestEncryption: { available: Boolean(getSafeStorage()) },
       profile: profileFromRow(db.prepare('SELECT * FROM credential_library_profile WHERE id = 1').get()),
       certificates: db.prepare('SELECT * FROM credential_library_certificates ORDER BY updated_at DESC, created_at DESC').all().map(certificateFromRow),
       employees: db.prepare('SELECT * FROM credential_library_employees ORDER BY updated_at DESC, created_at DESC').all().map(employeeFromRow),

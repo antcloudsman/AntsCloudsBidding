@@ -32,7 +32,12 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
   const [gaps, setGaps] = useState<ClauseGapResult | null>(null);
   const [gapping, setGapping] = useState(false);
   const [view, setView] = useState<'library' | 'gap'>('library');
-  const [minSourceCount, setMinSourceCount] = useState('2');
+  /**
+   * 默认只看出现 ≥1 次的条款（复审 N-7）。
+   * 早期默认 2 次：新库（全部条款只出现 1 次）点"开始比对"直接得到空结果，
+   * 功能看起来像"没效果"。库足够厚时用户可以自己调到 2/3。
+   */
+  const [minSourceCount, setMinSourceCount] = useState('1');
 
   const bridge = window.yibiao?.rejectionClauses;
 
@@ -63,7 +68,7 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
     if (!bridge?.gaps) return;
     setGapping(true);
     try {
-      const result = await bridge.gaps({ minSourceCount: Number(minSourceCount) || 2, limit: 100 });
+      const result = await bridge.gaps({ minSourceCount: Number(minSourceCount) || 1, limit: 100 });
       setGaps(result || null);
       setView('gap');
       if (result?.ready) {

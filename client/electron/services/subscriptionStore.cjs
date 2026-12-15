@@ -240,7 +240,16 @@ function createSubscriptionStore({ db }) {
 
   /** 写入一条命中的公告；同订阅同公告只保留一条（返回是否新增）。 */
   function insertInbox(subscriptionId, notice, matchedWords = []) {
-    const noticeKey = String(notice.id || notice.key || notice.url || '').trim();
+    /**
+     * 通知键：优先引擎 id，其次 url；都缺失时用「标题+发布时间+来源」兜底（复审 L-7）。
+     * 早期直接返回 false，会让没有 id/url 的公告被静默丢弃，用户永远看不到。
+     */
+    let noticeKey = String(notice.id || notice.key || notice.url || '').trim();
+    if (!noticeKey) {
+      const fallback = [notice.title, notice.published_at, notice.source].map((v) => String(v || '').trim()).join('|');
+      if (!fallback.replace(/\|/g, '').trim()) return false;
+      noticeKey = `synth:${crypto.createHash('sha1').update(fallback).digest('hex').slice(0, 20)}`;
+    }
     if (!noticeKey) return false;
     /**
      * 订阅可能在扫描过程中被删除：此时不要再写回收件箱，

@@ -66,7 +66,7 @@ export default function TenderVersionsDialog({ open, project, onOpenChange, onMa
       walk(((state?.outlineData?.outline as unknown as Array<Record<string, unknown>>) || []));
       const result = await bridge.tenderImpact({
         projectId,
-        outlineTitles: nodes as unknown as string[],
+        outlineTitles: nodes,
       });
       setImpact(result);
       if (!result?.ready) showToast(result?.message || '无法对比', 'info');

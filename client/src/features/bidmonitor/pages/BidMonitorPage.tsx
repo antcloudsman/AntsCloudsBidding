@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
+import { useInboxUnread } from '../../../shared/hooks/useInboxUnread';
 import ProjectPipelineDialog from '../components/ProjectPipelineDialog';
 import SubscriptionPanel from '../components/SubscriptionPanel';
 import ClauseLibraryDialog from '../components/ClauseLibraryDialog';
@@ -272,26 +273,28 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     }
   }, [projectBridge, showToast]);
 
-  // P1：未读提醒计数（轻量轮询，避免用户漏看新命中）
+  // P1：未读提醒计数。轮询收敛到 useInboxUnread 单例，与侧边栏徽标共用同一个定时器（L-6）。
+  const inboxUnreadShared = useInboxUnread();
   useEffect(() => {
-    const inboxBridge = window.yibiao?.inbox;
-    if (!inboxBridge) return;
-    let cancelled = false;
-    const pull = async () => {
-      try {
-        const count = await inboxBridge.unreadCount();
-        if (!cancelled && mountedRef.current) setUnreadTotal(Number(count) || 0);
-      } catch {
-        // 引擎未就绪时忽略
-      }
+    setUnreadTotal(inboxUnreadShared);
+  }, [inboxUnreadShared]);
+
+  /**
+   * N-9：窗口重新获得焦点时刷新项目列表。
+   * 列表此前只在挂载与自身动作后加载，外部变化（另一个窗口/后台任务）不会反映出来。
+   * 用节流避免频繁切窗口造成重复请求。
+   */
+  useEffect(() => {
+    let lastRefresh = 0;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastRefresh < 5000) return;
+      lastRefresh = now;
+      void loadProjects();
     };
-    void pull();
-    const timer = window.setInterval(pull, 30000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadProjects]);
 
   useEffect(() => {
     if (!projectBridge) return;
@@ -579,7 +582,7 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       walk((state?.outlineData?.outline as unknown as Array<Record<string, unknown>>) || []);
       const impact = await projectBridge.tenderImpact({
         projectId: project.projectId,
-        outlineTitles: flat as unknown as string[],
+        outlineTitles: flat,
       });
       setImpactProjectId(project.projectId);
       setImpactResult(impact);

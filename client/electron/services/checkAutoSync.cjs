@@ -29,6 +29,17 @@ const TASK_LABELS = {
 function createCheckAutoSync({ checkModuleBridge, projectWorkspaceService, getTaskService }) {
   /** 已经处理过的任务 id（避免同一任务多次事件重复同步）。 */
   const handled = new Set();
+  const MAX_HANDLED = 200;
+  /** 有界记忆：长驻进程里 Set 不能无限增长（复审 L-5）。 */
+  function rememberHandled(taskId) {
+    if (!taskId) return;
+    handled.add(taskId);
+    while (handled.size > MAX_HANDLED) {
+      const oldest = handled.values().next().value;
+      if (oldest === undefined) break;
+      handled.delete(oldest);
+    }
+  }
   /**
    * 任务 id → 启动时所在的项目。
    * 检查模块是单例，若用户在任务运行中切换项目，完成时 `describe()` 已是新项目，
@@ -81,7 +92,7 @@ function createCheckAutoSync({ checkModuleBridge, projectWorkspaceService, getTa
       return lastRun;
     }
 
-    if (taskId) handled.add(taskId);
+    rememberHandled(taskId);
     try {
       const result = checkModuleBridge.syncFromModules(targetProjectId);
       const synced = (result?.results || []).filter((item) => item.synced);

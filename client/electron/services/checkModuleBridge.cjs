@@ -1,3 +1,5 @@
+const crypto = require('node:crypto');
+
 /**
  * 检查模块 → 门禁报告 的桥接（P3.1）。
  *
@@ -16,6 +18,15 @@ const MODULE_LABELS = {
   rejection: '废标项',
   duplicate: '查重',
 };
+
+/** 问题内容摘要：用于"计数相同但内容不同"的去重判定（L-4）。 */
+function issuesDigest(issues = []) {
+  const canonical = (issues || [])
+    .map((item) => `${String(item?.severity || 'medium')}|${String(item?.title || '').trim()}`)
+    .sort()
+    .join('\n');
+  return crypto.createHash('sha1').update(canonical).digest('hex').slice(0, 16);
+}
 
 function truncate(text, limit = 120) {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
@@ -159,10 +170,16 @@ function createCheckModuleBridge({ bidProjectStore, blindCheckStore, rejectionCh
     const high = payload.issues.filter((item) => item.severity === 'high').length;
     const medium = payload.issues.filter((item) => item.severity === 'medium').length;
     const low = payload.issues.filter((item) => item.severity === 'low').length;
+    /**
+     * 只比计数会吞掉"计数相同但内容不同"的新结果（复审 L-4）。
+     * 记录时把问题标题摘要写进 summary.issuesDigest，这里一并比对。
+     */
+    const digest = issuesDigest(payload.issues);
     return latest.status === status
       && latest.issueHigh === high
       && latest.issueMedium === medium
-      && latest.issueLow === low;
+      && latest.issueLow === low
+      && String(latest.summary?.issuesDigest || '') === digest;
   }
 
   function apply(projectId, type, payload) {
@@ -177,6 +194,7 @@ function createCheckModuleBridge({ bidProjectStore, blindCheckStore, rejectionCh
       failed: payload.failed,
       issues: payload.issues,
       note: payload.note,
+      summary: { ...(payload.summary || {}), issuesDigest: issuesDigest(payload.issues) },
     });
     return {
       type,

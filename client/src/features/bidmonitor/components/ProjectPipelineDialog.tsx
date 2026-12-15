@@ -55,6 +55,8 @@ export default function ProjectPipelineDialog({
   const [checkDialogOpen, setCheckDialogOpen] = useState(false);
   const [bindingError, setBindingError] = useState('');
   const mountedRef = useRef(true);
+  /** 上一次门禁是否通过：用于把"自动标记检查完成"做成边缘触发（N-8）。 */
+  const previousGateOkRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -75,9 +77,15 @@ export default function ProjectPipelineDialog({
       if (!mountedRef.current) return;
       setGate(status || null);
       setCheckIssues((issues || []).filter((item) => item.resolution === 'open'));
-      // 门禁通过后自动把阶段推进到「检查完成」：
-      // 阶段与真实检查结果保持一致，而不是靠用户再点一次按钮。
-      if (status?.ok) {
+      /**
+       * 门禁通过后自动把阶段推进到「检查完成」。
+       * 只在「未通过 → 通过」的跳变时触发一次（复审 N-8）：
+       * 早期实现每 2.5 秒轮询都会调用，阶段已是 checked 后每次都被状态机拒绝、
+       * 产生大量注定失败的 IPC。
+       */
+      const becameOk = Boolean(status?.ok) && !previousGateOkRef.current;
+      previousGateOkRef.current = Boolean(status?.ok);
+      if (becameOk) {
         void window.yibiao?.bidprojects
           ?.transition({ projectId, action: 'mark-checked' })
           .catch(() => undefined);

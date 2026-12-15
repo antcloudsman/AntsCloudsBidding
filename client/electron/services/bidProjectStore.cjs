@@ -453,7 +453,6 @@ function createBidProjectStore({ db, app }) {
   function allowedActions(projectId) {
     const project = get(projectId);
     if (!project) return [];
-    const uploadBlocked = !FEE_OK_STATUSES.has(project.feeStatus);
     return Object.entries(ACTION_DEFS)
       .filter(([, def]) => def.from.includes(project.stage))
       .map(([action, def]) => {
@@ -464,7 +463,6 @@ function createBidProjectStore({ db, app }) {
         } catch {
           blockedReason = '前置条件校验失败';
         }
-        if (action === 'start-analysis' && uploadBlocked) blockedReason = '';
         return {
           action,
           label: def.label,

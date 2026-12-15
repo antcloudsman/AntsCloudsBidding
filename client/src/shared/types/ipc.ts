@@ -853,7 +853,14 @@ export interface YibiaoBridge {
     /** 诊断用：模拟某类检查任务完成以触发自动同步（只同步真实结果，不伪造检查数据）。 */
     triggerCheckAutoSync: (taskType: string) => Promise<CheckAutoSyncSnapshot | null>;
     /** 变更影响分析：比对最近两版招标文件（可传当前目录标题用于定位受影响章节）。 */
-    tenderImpact: (payload: { projectId: string; outlineTitles?: string[] }) => Promise<TenderImpactResult>;
+    tenderImpact: (payload: {
+      projectId: string;
+      /**
+       * 目录标题：可传字符串，也可传 `{ nodeId, title }`（后端 matchOutlineNodes 两种都支持）。
+       * 传对象才能在结果里拿到 nodeId，用于「标记失效」（L-3）。
+       */
+      outlineTitles?: Array<string | { nodeId?: string; title: string }>;
+    }) => Promise<TenderImpactResult>;
     /** 把命中的章节标记为失效（驱动「只重做失效章节」）。 */
     markStale: (payload: { projectId: string; nodes: Array<{ nodeId: string; title: string }>; reason?: string }) => Promise<StaleOutlineNode[]>;
     clearStale: (payload: { projectId: string; nodeIds?: string[] }) => Promise<StaleOutlineNode[]>;
