@@ -1,50 +1,84 @@
 /**
- * 招标文件解析完成后，自动把废标条款沉淀进条款库。
+ * 检查任务完成 → 自动沉淀废标条款（P5 前置）。
  *
- * 为什么放这里而不是让用户点按钮：条款库的价值在于"越跑越厚"，
- * 依赖用户主动沉淀就永远攒不起来。解析结果本来就已经在库里，顺手写一次几乎零成本。
+ * 两个来源：
+ * 1. `bid-analysis`（技术方案里的招标文件解析）→ technical_plan_bid_items.discardedBids
+ * 2. `rejection-items-extraction`（废标项检查里的"无效与废标项解析"）
+ *    → rejectionCheckStore.loadRejectionCheck().invalidBidAndRejectionItems.content
  *
- * 约束：
- * - 只处理 `bid-analysis` 的 success；
- * - 只读既有解析结果，不额外调用模型；
- * - 失败静默（不打断解析链路），但记录最近一次状态供排查。
+ * 为什么两个都要：两条解析链路各自产出同样格式的条款 markdown，
+ * 用户实际用哪条不应该影响条款库的积累速度。
+ *
+ * 约束：只读既有解析结果，不额外调模型；失败静默，仅记录最近状态。
  */
 
 const BID_ANALYSIS_TASK_TYPE = 'bid-analysis';
+const REJECTION_EXTRACTION_TASK_TYPE = 'rejection-items-extraction';
+const HARVEST_TASK_TYPES = new Set([BID_ANALYSIS_TASK_TYPE, REJECTION_EXTRACTION_TASK_TYPE]);
 
-function createClauseAutoHarvest({ rejectionClauseStore, technicalPlanStore, projectWorkspaceService, getTaskService }) {
+function createClauseAutoHarvest({
+  rejectionClauseStore,
+  technicalPlanStore,
+  rejectionCheckStore,
+  projectWorkspaceService,
+  getTaskService,
+}) {
   const handled = new Set();
   let lastRun = null;
 
+  /** 按任务类型取条款 markdown 与来源标题。 */
+  function readSource(taskType) {
+    if (taskType === REJECTION_EXTRACTION_TASK_TYPE) {
+      const state = rejectionCheckStore?.loadRejectionCheck?.();
+      const content = state?.invalidBidAndRejectionItems?.content || '';
+      const tenderName = state?.tenderDocument?.fileName || '';
+      return { content, sourceTitle: tenderName || '废标项解析·未命名招标文件', from: 'rejection-check' };
+    }
+    const plan = technicalPlanStore?.loadTechnicalPlan?.();
+    const content = plan?.bidAnalysisTasks?.discardedBids?.content || '';
+    const sourceTitle = plan?.outlineData?.project_name || plan?.tenderFile?.fileName || '未命名项目';
+    return { content, sourceTitle, from: 'technical-plan' };
+  }
+
   function handleTaskEvent(event) {
     const task = event?.task;
-    if (String(task?.type || '') !== BID_ANALYSIS_TASK_TYPE) return null;
+    const taskType = String(task?.type || '');
+    if (!HARVEST_TASK_TYPES.has(taskType)) return null;
     if (String(task?.status || '') !== 'success') return null;
     const taskId = String(task.task_id || '');
     if (taskId && handled.has(taskId)) return null;
 
-    let plan = null;
+    let source = null;
     try {
-      plan = technicalPlanStore.loadTechnicalPlan();
+      source = readSource(taskType);
     } catch (error) {
       lastRun = { at: new Date().toISOString(), harvested: false, message: `读取解析结果失败：${error?.message || error}` };
       return lastRun;
     }
-    const content = plan?.bidAnalysisTasks?.discardedBids?.content || '';
-    if (!String(content).trim()) {
-      lastRun = { at: new Date().toISOString(), harvested: false, message: '本次解析未包含废标条款结果' };
+    if (!String(source.content || '').trim()) {
+      lastRun = {
+        at: new Date().toISOString(),
+        harvested: false,
+        message: taskType === REJECTION_EXTRACTION_TASK_TYPE
+          ? '本次解析未产出废标条款内容'
+          : '本次解析未包含废标条款结果',
+      };
       return lastRun;
     }
 
-    const current = projectWorkspaceService.describe();
+    const current = projectWorkspaceService?.describe?.();
     const projectId = current?.projectId || '';
-    const sourceTitle = plan?.outlineData?.project_name || plan?.tenderFile?.fileName || '未命名项目';
     if (taskId) handled.add(taskId);
     try {
-      const result = rejectionClauseStore.harvestFromMarkdown({ projectId, sourceTitle, markdown: content });
+      const result = rejectionClauseStore.harvestFromMarkdown({
+        projectId,
+        sourceTitle: source.sourceTitle,
+        markdown: source.content,
+      });
       lastRun = {
         at: new Date().toISOString(),
         harvested: true,
+        from: source.from,
         projectId,
         ...result,
         message: `新增 ${result.added} 条，合并 ${result.updated} 条`,
@@ -70,4 +104,9 @@ function createClauseAutoHarvest({ rejectionClauseStore, technicalPlanStore, pro
   return { start, handleTaskEvent, snapshot: () => (lastRun ? { ...lastRun } : null) };
 }
 
-module.exports = { createClauseAutoHarvest, BID_ANALYSIS_TASK_TYPE };
+module.exports = {
+  createClauseAutoHarvest,
+  BID_ANALYSIS_TASK_TYPE,
+  REJECTION_EXTRACTION_TASK_TYPE,
+  HARVEST_TASK_TYPES,
+};

@@ -451,7 +451,7 @@ const bridge = {
     harvestCurrent: () => ipcRenderer.invoke('clause:harvest-current'),
     harvestProject: (projectId) => ipcRenderer.invoke('clause:harvest-project', projectId),
     autoHarvestStatus: () => ipcRenderer.invoke('clause:autoharvest-status'),
-    triggerAutoHarvest: () => ipcRenderer.invoke('clause:trigger-autoharvest'),
+    triggerAutoHarvest: (taskType) => ipcRenderer.invoke('clause:trigger-autoharvest', taskType),
     gaps: (payload) => ipcRenderer.invoke('clause:gaps', payload),
   },
   // P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）

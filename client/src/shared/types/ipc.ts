@@ -1166,7 +1166,7 @@ export interface YibiaoBridge {
     harvestCurrent: () => Promise<ClauseHarvestResult>;
     harvestProject: (projectId: string) => Promise<ClauseHarvestResult>;
     autoHarvestStatus: () => Promise<ClauseAutoHarvestSnapshot | null>;
-    triggerAutoHarvest: () => Promise<ClauseAutoHarvestSnapshot | null>;
+    triggerAutoHarvest: (taskType?: string) => Promise<ClauseAutoHarvestSnapshot | null>;
     /** 风险补全：用条款库比对当前招标文件是否漏了同类常见条款。 */
     gaps: (payload?: { markdown?: string; minSourceCount?: number; threshold?: number; limit?: number }) => Promise<ClauseGapResult>;
   };
