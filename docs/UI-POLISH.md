@@ -235,3 +235,19 @@ feature-bid-monitor.css                 3        120         40.0   ← 范例
 ## 5. 与上游升级的兼容
 
 本方案全部落在 `client/src/styles/` 与共享组件、不改 `electron/services/*.cjs` 业务逻辑、不碰 `sql`。季度 rebase 上游时，样式冲突集中在 `styles/` 与若干 `.tsx`，可用「令牌优先、逐文件覆盖」策略控制冲突面；每处有意偏离仍打 `【整合差异】` 注释。
+---
+
+## 列表错位覆盖修复（2026-12-15）
+
+**现象**：商机监测页公告列表与投标项目列表都加载后（实测 20 条公告 + 18 个项目），
+行与行错位覆盖，公告内容压在项目区上。
+
+**根因**：`.bm-page` 是 `height:100%; overflow:auto` 的 flex 列容器，子项默认
+`flex-shrink:1`；`.bm-result` 又设了 `min-height:0`。内容总高超出时两个区块被压扁
+（实测 section 从 1329px 压到 232px），而 `.bm-list` 是 `overflow:visible`，
+列表内容直接溢出盖到下一个区块上。
+
+**修复**：`.bm-page > * { flex-shrink: 0; }`（子区块保持内容高度，滚动由 `.bm-page` 负责）。
+
+**验证**（打包产物 + CDP）：注入前 section 232/266px、列表 1329/1614px；修复后
+section 1434/1676px，38 个 `.bm-item` 垂直重叠计数 0，`scrollHeight 3423 > clientHeight 811` 正常滚动。
