@@ -1,0 +1,245 @@
+{
+  "at": "2026-12-15T15:13:45.519Z",
+  "total": 24,
+  "pass": 24,
+  "fail": 0,
+  "results": [
+    {
+      "id": "H-1",
+      "level": "高",
+      "title": "状态机直通后门已移除",
+      "status": "PASS",
+      "evidence": {
+        "ipc": "removed",
+        "preload": "removed"
+      }
+    },
+    {
+      "id": "H-2",
+      "level": "高",
+      "title": "检查结果绑定招标版本",
+      "status": "PASS",
+      "evidence": {
+        "column": true,
+        "staleReason": true,
+        "ui": true
+      }
+    },
+    {
+      "id": "H-3",
+      "level": "高",
+      "title": "切工作区守卫覆盖文档变更任务",
+      "status": "PASS",
+      "evidence": {
+        "guard": true,
+        "groups": 4,
+        "sameProjectFastPath": true
+      }
+    },
+    {
+      "id": "M-1",
+      "level": "中",
+      "title": "任务表纳入槽位快照",
+      "status": "PASS",
+      "evidence": {
+        "table": true,
+        "missingTableSafe": true
+      }
+    },
+    {
+      "id": "M-2",
+      "level": "中",
+      "title": "删除项目级联清理",
+      "status": "PASS",
+      "evidence": {
+        "cascadeTables": 6,
+        "snapshotDir": true
+      }
+    },
+    {
+      "id": "M-3",
+      "level": "中",
+      "title": "自动同步归属在任务启动时锁定",
+      "status": "PASS",
+      "evidence": {
+        "checkSync": true,
+        "clauseHarvest": true
+      }
+    },
+    {
+      "id": "M-4",
+      "level": "中",
+      "title": "条款库全量读取",
+      "status": "PASS",
+      "evidence": {
+        "listAll": true,
+        "gapUsesAll": true
+      }
+    },
+    {
+      "id": "M-5",
+      "level": "中",
+      "title": "列表聚合接口",
+      "status": "PASS",
+      "evidence": {
+        "store": true,
+        "ipc": true,
+        "frontendFallback": true
+      }
+    },
+    {
+      "id": "M-6",
+      "level": "中",
+      "title": "削弱必查项需确认",
+      "status": "PASS",
+      "evidence": {
+        "confirm": true
+      }
+    },
+    {
+      "id": "M-7",
+      "level": "中",
+      "title": "产物哈希流式且不可伪造",
+      "status": "PASS",
+      "evidence": {
+        "streaming": true,
+        "ignoresPayloadHash": true
+      }
+    },
+    {
+      "id": "M-8",
+      "level": "中",
+      "title": "敏感字段加密 + 失败关闭策略",
+      "status": "PASS",
+      "evidence": {
+        "columns": 3,
+        "failClosed": true,
+        "migration": true,
+        "uiWarning": true
+      }
+    },
+    {
+      "id": "M-9",
+      "level": "中",
+      "title": "检查问题按最新一次计算（原 N-2）",
+      "status": "PASS",
+      "evidence": {
+        "latestRunOnly": true
+      }
+    },
+    {
+      "id": "M-10",
+      "level": "中",
+      "title": "存档载入不绕过绑定（原 N-3）",
+      "status": "PASS",
+      "evidence": {
+        "saveBefore": true,
+        "clearBinding": true,
+        "blockProjectSlot": true,
+        "ui": true
+      }
+    },
+    {
+      "id": "M-11",
+      "level": "中",
+      "title": "历史回填放开窗口（原 N-4）",
+      "status": "PASS",
+      "evidence": {
+        "oneShot": true,
+        "bounded": true
+      }
+    },
+    {
+      "id": "M-12",
+      "level": "中",
+      "title": "舍弃原因落库（原 N-5）",
+      "status": "PASS",
+      "evidence": {
+        "column": true,
+        "persisted": true
+      }
+    },
+    {
+      "id": "L-1",
+      "level": "低",
+      "title": "allowedActions 死逻辑已删",
+      "status": "PASS",
+      "evidence": {
+        "removed": true
+      }
+    },
+    {
+      "id": "L-3",
+      "level": "低",
+      "title": "outlineTitles 类型与无强制转换",
+      "status": "PASS",
+      "evidence": {
+        "typed": true,
+        "casts": 0
+      }
+    },
+    {
+      "id": "L-4",
+      "level": "低",
+      "title": "去重比较问题内容",
+      "status": "PASS",
+      "evidence": {
+        "digest": true
+      }
+    },
+    {
+      "id": "L-5",
+      "level": "低",
+      "title": "handled 有界",
+      "status": "PASS",
+      "evidence": {
+        "bounded": 2
+      }
+    },
+    {
+      "id": "L-6",
+      "level": "低",
+      "title": "未读轮询单例",
+      "status": "PASS",
+      "evidence": {
+        "singlePoller": true
+      }
+    },
+    {
+      "id": "L-7",
+      "level": "低",
+      "title": "通知键兜底",
+      "status": "PASS",
+      "evidence": {
+        "fallback": true
+      }
+    },
+    {
+      "id": "N-7",
+      "level": "低",
+      "title": "风险补全默认阈值 1",
+      "status": "PASS",
+      "evidence": {
+        "default": 1
+      }
+    },
+    {
+      "id": "N-8",
+      "level": "低",
+      "title": "自动检查完成边缘触发",
+      "status": "PASS",
+      "evidence": {
+        "edge": true
+      }
+    },
+    {
+      "id": "N-9",
+      "level": "低",
+      "title": "窗口聚焦刷新",
+      "status": "PASS",
+      "evidence": {
+        "focusRefresh": true
+      }
+    }
+  ]
+}
