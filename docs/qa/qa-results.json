@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-15T14:01:45.329Z",
+  "at": "2026-12-15T15:16:22.329Z",
   "appVersion": "0.1.0",
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 蚁创云智慧标书系统/0.1.0 Chrome/146.0.7680.216 Electron/41.10.2 Safari/537.36",
   "platform": "win32",
-  "port": 19990,
-  "titleA": "QA-复测-A-mxorrefd",
-  "titleB": "QA-复测-B-mxorrefd",
+  "port": 20020,
+  "titleA": "QA-复测-A-mxoufce0",
+  "titleB": "QA-复测-B-mxoufce0",
   "total": 24,
   "pass": 24,
   "fail": 0,
@@ -36,7 +36,7 @@
       "detail": {
         "status": "ready"
       },
-      "durationMs": 4779
+      "durationMs": 4711
     },
     {
       "id": "ENG-02",
@@ -47,14 +47,14 @@
         "returned": 5,
         "firstTitle": "淮北聚能发电有限公司2026年12月热控备件采购"
       },
-      "durationMs": 48
+      "durationMs": 35
     },
     {
       "id": "PROJ-01",
       "title": "公告建档与幂等",
       "status": "PASS",
       "detail": {
-        "projectId": "21cf45fa",
+        "projectId": "d904fae6",
         "created": true,
         "dedupe": true,
         "allowedActions": [
@@ -63,7 +63,7 @@
           "discard"
         ]
       },
-      "durationMs": 6
+      "durationMs": 5
     },
     {
       "id": "PROJ-02",
@@ -72,11 +72,11 @@
       "detail": {
         "feeGate": "unknown/unpaid 均被拦截",
         "stage": "tender_uploaded",
-        "versionId": "280c6a64",
+        "versionId": "a50e5cfe",
         "markdownChars": 143,
         "contentHash": "b557618547"
       },
-      "durationMs": 736
+      "durationMs": 564
     },
     {
       "id": "PROJ-03",
@@ -86,7 +86,7 @@
         "flow": "approved→tender_uploaded→analyzing→drafting",
         "illegalTransitionRejected": true
       },
-      "durationMs": 14
+      "durationMs": 13
     },
     {
       "id": "CHK-01",
@@ -111,7 +111,7 @@
         "gateAfterAllPass": true,
         "stage": "checked"
       },
-      "durationMs": 12
+      "durationMs": 11
     },
     {
       "id": "CHK-03",
@@ -132,20 +132,20 @@
         "custom": "blind",
         "restored": "blind,rejection,duplicate"
       },
-      "durationMs": 6
+      "durationMs": 5
     },
     {
       "id": "CHK-05",
       "title": "导出登记留痕与产物列表",
       "status": "PASS",
       "detail": {
-        "artifactId": "0201974b",
+        "artifactId": "4206092f",
         "hash": "c0b567d1fc80",
         "bytes": 75732,
         "stage": "exported",
         "eventKinds": 15
       },
-      "durationMs": 6
+      "durationMs": 5
     },
     {
       "id": "VER-01",
@@ -162,7 +162,7 @@
         ],
         "summary": "较上一版：新增 5 行、删除 0 行；涉及 资格/资质条件、时间节点、采购需求/范围"
       },
-      "durationMs": 79
+      "durationMs": 73
     },
     {
       "id": "ISO-01",
@@ -172,9 +172,9 @@
         "bEmpty": true,
         "mismatchRejected": true,
         "restoredAFiles": 2,
-        "currentProject": "21cf45fa"
+        "currentProject": "d904fae6"
       },
-      "durationMs": 77
+      "durationMs": 67
     },
     {
       "id": "ISO-02",
@@ -184,7 +184,7 @@
         "blocked": true,
         "overrideRecorded": "跳过检查门禁：QA 跳过检查"
       },
-      "durationMs": 147
+      "durationMs": 119
     },
     {
       "id": "SYNC-01",
@@ -198,7 +198,7 @@
         ],
         "gateOk": false
       },
-      "durationMs": 13
+      "durationMs": 10
     },
     {
       "id": "SYNC-02",
@@ -208,12 +208,12 @@
         "before": null,
         "snapshot": {
           "taskType": "blind-check-run",
-          "projectId": "21cf45fa",
+          "projectId": "d904fae6",
           "syncedTypes": [],
           "gateOk": false
         }
       },
-      "durationMs": 10
+      "durationMs": 8
     },
     {
       "id": "CLAUSE-01",
@@ -254,7 +254,7 @@
         },
         "libraryTotal": 34
       },
-      "durationMs": 14
+      "durationMs": 16
     },
     {
       "id": "DUP-01",
@@ -277,7 +277,7 @@
           "skipped": false
         }
       },
-      "durationMs": 4569
+      "durationMs": 4556
     },
     {
       "id": "SUB-01",
@@ -295,7 +295,7 @@
         "discarded": "ignored",
         "discardReason": "QA 舍弃测试"
       },
-      "durationMs": 35748
+      "durationMs": 36761
     },
     {
       "id": "UI-01",
@@ -308,7 +308,7 @@
         "scrollHeight": 3608,
         "clientHeight": 811
       },
-      "durationMs": 7456
+      "durationMs": 7537
     },
     {
       "id": "UI-02",
@@ -323,7 +323,7 @@
         ],
         "gate": "门禁未通过： 废标项：招标文件已换版，需重新检查 高风险未处理：文档属性中残留「作者」 ×1"
       },
-      "durationMs": 7884
+      "durationMs": 7913
     },
     {
       "id": "CLEAN-01",
@@ -331,11 +331,11 @@
       "status": "PASS",
       "detail": {
         "removedProjects": 2,
-        "restoredWorkspace": "",
-        "restoredTenderFiles": 2,
+        "restoredWorkspace": "ebed8dd1",
+        "restoredTenderFiles": 0,
         "unreadAfterCleanup": 0
       },
-      "durationMs": 183
+      "durationMs": 46
     }
   ]
 }
