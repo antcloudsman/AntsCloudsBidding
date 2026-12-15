@@ -55,6 +55,9 @@ export default function CheckDialog({
   const [drafts, setDrafts] = useState<DraftIssue[]>([{ severity: 'medium', title: '' }]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  /** P3：项目级必查项（默认三类，可增减错别字/逻辑） */
+  const [required, setRequired] = useState<CheckType[]>([]);
+  const [savingRequired, setSavingRequired] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<CheckModuleSyncResult | null>(null);
   const [autoSync, setAutoSync] = useState<CheckAutoSyncSnapshot | null>(null);
@@ -91,6 +94,7 @@ export default function CheckDialog({
       setFailed(false);
       // 打开即自动同步一次：用户不必记得先跑一遍"同步"
       void sync(true);
+      setRequired(((gate?.required || []).map((item) => item.type)) as CheckType[]);
       void window.yibiao?.bidprojects?.checkAutoSyncStatus?.()
         .then((snapshot) => { if (snapshot) setAutoSync(snapshot); })
         .catch(() => undefined);
@@ -123,6 +127,26 @@ export default function CheckDialog({
       showToast(error instanceof Error ? error.message : '记录检查结果失败', 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** 保存项目级必查项。门禁会按新配置重算。 */
+  const saveRequired = async () => {
+    const bridge = window.yibiao?.bidprojects;
+    if (!bridge?.setRequiredChecks) return;
+    if (!required.length) {
+      showToast('至少保留一项必查项', 'info');
+      return;
+    }
+    setSavingRequired(true);
+    try {
+      await bridge.setRequiredChecks({ projectId, types: required });
+      showToast('必查项已保存', 'success');
+      onChanged();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '保存必查项失败', 'error');
+    } finally {
+      setSavingRequired(false);
     }
   };
 
@@ -172,6 +196,37 @@ export default function CheckDialog({
             ) : null}
           </div>
         ) : null}
+
+        <div className="bm-check-required">
+          <div className="bm-check-required-head">
+            <strong>本项目的必查项</strong>
+            <button type="button" className="text-button" disabled={savingRequired} onClick={() => void saveRequired()}>
+              {savingRequired ? '保存中…' : '保存'}
+            </button>
+          </div>
+          <div className="bm-check-required-list">
+            {CHECK_OPTIONS.map((option) => {
+              const checked = required.includes(option.value);
+              return (
+                <label key={option.value} className={checked ? 'is-checked' : ''}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => {
+                      setRequired((prev) => (prev.includes(option.value)
+                        ? prev.filter((item) => item !== option.value)
+                        : [...prev, option.value]));
+                    }}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="bm-impact-hint">
+            必查项未全部通过前，无法标记「检查完成」；导出也会被门禁拦住（可填跳过原因）。
+          </p>
+        </div>
 
         <div className="bm-check-sync">
           <div className="bm-check-sync-head">

@@ -1380,3 +1380,77 @@
   border: 1px solid var(--yb-border);
   background: var(--yb-bg);
 }
+
+/* P4：产物按招标文件版本分组 */
+.bm-artifact-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+}
+
+.bm-artifact-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yb-space-8px);
+  padding-bottom: var(--yb-space-4px);
+  border-bottom: 1px solid var(--yb-border-soft);
+}
+
+.bm-artifact-group-head strong {
+  font-size: var(--yb-font-md);
+  color: var(--yb-text);
+}
+
+.bm-artifact-group-head span {
+  font-size: var(--yb-font-xs);
+  color: var(--yb-text-muted);
+}
+
+/* P3：项目级必查项配置 */
+.bm-check-required {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yb-space-6px);
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border-radius: var(--yb-radius-sm);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+}
+
+.bm-check-required-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yb-space-8px);
+}
+
+.bm-check-required-head strong {
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text);
+}
+
+.bm-check-required-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--yb-space-8px);
+}
+
+.bm-check-required-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-4px);
+  padding: var(--yb-space-4px) var(--yb-space-8px);
+  border-radius: var(--yb-radius-pill);
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-bg);
+  font-size: var(--yb-font-sm);
+  color: var(--yb-text-soft);
+  cursor: pointer;
+}
+
+.bm-check-required-list label.is-checked {
+  border-color: var(--yb-primary);
+  background: var(--yb-accent-soft);
+  color: var(--yb-accent-deep);
+}
