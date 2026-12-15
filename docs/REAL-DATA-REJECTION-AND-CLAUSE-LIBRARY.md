@@ -16,7 +16,8 @@
 
 **配对**：BiddingFile.pdf（招标）× 光大报价文件（投标）→ 跑废标项检查。
 
-> 两个 `.doc`（询比采购文件、维保方案）本机无 LibreOffice，无法转换，未使用。
+> 两个 `.doc`（询比采购文件、维保方案）最初因本机无 LibreOffice 未使用；
+> 后续装上 LibreOffice 26.8.3 后已验证可用（见第 8 节）。
 
 ---
 
@@ -119,8 +120,42 @@ preload 的 `triggerAutoHarvest()` 没有透传参数，导致想验证"废标�
 
 1. **未确认实际使用的模型通道**：配置里 `components` 只有 `file_parser: local`，没有模型条目，
    但解析与检查都能跑通——说明另有一条我未识别的模型通道。**建议明确它是什么**，否则额度与可用性不可控。
-2. **`.doc` 不支持**：本机无 LibreOffice，两个 `.doc`（询价采购文件、维保方案）未参与。
+2. **`.doc` 依赖本地转换组件**：本机装上 LibreOffice 后已可用（见第 8 节）。
 3. **findings 质量未逐条复核**：6 条问题看着合理（身份证号填错栏、人员名称不一致），
    但没有与原文逐条核对，不能断言无误报。
 4. **南溪项目目前只有招标、配的是织金投标**：这条检查结果无业务意义，仅用于验证链路。
 5. **条款库仍是单机积累**：34 条来自 2 个真实项目，尚不足以做"行业高频条款"统计。
+---
+
+## 8. `.doc` 支持与 LibreOffice 策略（补记）
+
+### 实测
+
+安装 LibreOffice（winget `TheDocumentFoundation.LibreOffice` 26.8.3.1）后：
+
+```
+soffice --headless --convert-to docx 平塘…询比采购文件9-3.doc → 成功（167.6 KB docx）
+应用内导入 .doc 招标文件 → success，解析出 97,159 字
+正文抽样：**平塘、贵定县项目消防设施检测与维护保养服务项目** **询比采购文件**
+        （采购编号：014940-26XB0043/01）…
+```
+
+`.doc` → `.docx` → markdown 链路打通（`doc2markdown/convert.mjs` 自动发现
+`C:\Program Files\LibreOffice\program\soffice.exe`；装完无需改代码）。
+
+### 策略决定：保持现状，不打包
+
+**决定**：继续沿用"检测本机 Word / WPS Office / LibreOffice，缺了提示用户安装或手动另存为 .docx"，
+**不做**内置便携版、也不做按需下载依赖。
+
+理由与备选（留档）：
+
+| 方案 | 优点 | 代价 |
+|---|---|---|
+| **保持检测+提示（已采用）** | 零额外体积；多数办公机已有 WPS/Word | 三者都没有的机器打不开 .doc/.wps |
+| 内置便携版 | 开箱即用、离线可用 | 安装包从 237.9 MB 增到约 550–650 MB；需附 MPL-2.0 许可 |
+| 按需下载（复用 dependencyService） | 安装包不变 | 需联网与依赖服务登记；离线不可用 |
+| 纯 JS 提取 .doc 文本 | 零安装 | 拿不到格式信息（盲标合规等用不了）；.wps 不支持 |
+
+后续若面向"无 Office 的客户"，优先走按需下载路径（改动只在 `findLibreOfficeCommand`
+候选路径 + dependencyService 登记）。
