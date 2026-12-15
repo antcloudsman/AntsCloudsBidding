@@ -35,8 +35,12 @@ function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, 
     });
   });
   /** 诊断用：模拟"招标文件解析完成"以触发自动沉淀（只读既有结果，不伪造数据）。 */
-  ipcMain.handle('clause:trigger-autoharvest', () => clauseAutoHarvest.handleTaskEvent({
-    task: { type: 'bid-analysis', status: 'success', task_id: `diagnostic-${Date.now()}` },
+  ipcMain.handle('clause:trigger-autoharvest', (_event, taskType) => clauseAutoHarvest.handleTaskEvent({
+    task: {
+      type: String(taskType || 'bid-analysis'),
+      status: 'success',
+      task_id: `diagnostic-${Date.now()}`,
+    },
   }));
 
   /**

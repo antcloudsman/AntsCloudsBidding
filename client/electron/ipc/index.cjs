@@ -434,6 +434,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   const clauseAutoHarvest = createClauseAutoHarvest({
     rejectionClauseStore,
     technicalPlanStore,
+    rejectionCheckStore,
     projectWorkspaceService,
     getTaskService: () => taskService,
   });
