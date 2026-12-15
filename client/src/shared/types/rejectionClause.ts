@@ -52,3 +52,33 @@ export interface ClauseAutoHarvestSnapshot {
   skipped?: number;
   message: string;
 }
+
+/** 风险补全：库中条款与当前招标文件的覆盖情况。 */
+export interface ClauseGapItem {
+  clauseId: string;
+  category: RejectionClauseCategory;
+  categoryLabel: string;
+  basis: RejectionClauseBasis;
+  basisLabel: string;
+  text: string;
+  /** 库中出现次数（库厚度） */
+  sourceCount: number;
+  /** 与当前文件中最接近条款的相似度（0~1） */
+  bestScore: number;
+  /** 最接近的当前条款（为空表示完全没有同类表述） */
+  closestText: string;
+}
+
+export interface ClauseGapResult {
+  ready: boolean;
+  reason?: 'no-current-clauses' | 'read-failed';
+  message?: string;
+  threshold?: number;
+  minSourceCount?: number;
+  currentCount?: number;
+  libraryCount?: number;
+  coveredCount?: number;
+  gapCount?: number;
+  gaps?: ClauseGapItem[];
+  summary?: string;
+}

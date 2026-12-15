@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
 import type {
   ClauseAutoHarvestSnapshot,
+  ClauseGapResult,
   RejectionClause,
   RejectionClauseStats,
 } from '../../../shared/types';
@@ -28,6 +29,10 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
   const [loading, setLoading] = useState(false);
   const [harvesting, setHarvesting] = useState(false);
   const [autoStatus, setAutoStatus] = useState<ClauseAutoHarvestSnapshot | null>(null);
+  const [gaps, setGaps] = useState<ClauseGapResult | null>(null);
+  const [gapping, setGapping] = useState(false);
+  const [view, setView] = useState<'library' | 'gap'>('library');
+  const [minSourceCount, setMinSourceCount] = useState('2');
 
   const bridge = window.yibiao?.rejectionClauses;
 
@@ -52,6 +57,26 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
     setLoading(true);
     void refresh().finally(() => setLoading(false));
   }, [open, refresh]);
+
+  /** 风险补全：用条款库比对当前招标文件，列出疑似漏掉的常见条款。 */
+  const runGap = async () => {
+    if (!bridge?.gaps) return;
+    setGapping(true);
+    try {
+      const result = await bridge.gaps({ minSourceCount: Number(minSourceCount) || 2, limit: 100 });
+      setGaps(result || null);
+      setView('gap');
+      if (result?.ready) {
+        showToast(result.summary || `疑似漏掉 ${result.gapCount ?? 0} 条`, (result.gapCount ?? 0) ? 'success' : 'info');
+      } else {
+        showToast(result?.message || '无法分析', 'info');
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '风险补全失败', 'error');
+    } finally {
+      setGapping(false);
+    }
+  };
 
   const harvest = async () => {
     if (!bridge) return;
@@ -102,7 +127,25 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
           <p className="bm-impact-hint">招标文件解析成功后会自动沉淀，无需手动操作。</p>
         )}
 
-        <div className="bm-clause-toolbar">
+        <div className="bm-clause-viewtabs">
+          <button type="button" className={`text-button${view === 'library' ? ' is-active' : ''}`} onClick={() => setView('library')}>条款库</button>
+          <button type="button" className={`text-button${view === 'gap' ? ' is-active' : ''}`} onClick={() => setView('gap')}>风险补全</button>
+          <span className="bm-clause-threshold">
+            只看出现 ≥
+            <input
+              type="number"
+              min={1}
+              value={minSourceCount}
+              onChange={(event) => setMinSourceCount(event.target.value)}
+            />
+            次的条款
+            <button type="button" className="text-button" disabled={gapping} onClick={() => void runGap()}>
+              {gapping ? '分析中…' : '开始比对'}
+            </button>
+          </span>
+        </div>
+
+        <div className="bm-clause-toolbar" hidden={view !== 'library'}>
           <input
             type="text"
             value={query}
@@ -116,7 +159,43 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
           </select>
         </div>
 
-        {loading ? (
+        {view === 'gap' ? (
+          <div className="bm-gap">
+            {gaps ? (
+              <>
+                <p className="bm-gap-summary">{gaps.ready ? gaps.summary : gaps.message}</p>
+                {(gaps.gaps || []).length ? (
+                  <ul className="bm-gap-list">
+                    {(gaps.gaps || []).map((item) => (
+                      <li key={item.clauseId}>
+                        <div className="bm-gap-head">
+                          <span className={`bm-tag ${item.category === 'invalid' ? 'bm-tag-stale' : 'bm-tag-attention'}`}>
+                            {item.categoryLabel}
+                          </span>
+                          <span className="bm-tag">{`库中 ${item.sourceCount} 次`}</span>
+                          <span className="bm-gap-score">{`相似度 ${item.bestScore}`}</span>
+                        </div>
+                        <p className="bm-clause-text">{item.text}</p>
+                        <p className="bm-clause-source">
+                          {item.closestText
+                            ? `本文件最接近：${item.closestText.slice(0, 60)}`
+                            : '本文件中没有同类表述'}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : gaps.ready ? (
+                  <p className="bm-impact-hint">没有发现疑似遗漏的常见条款。</p>
+                ) : null}
+              </>
+            ) : (
+              <p className="bm-impact-hint">
+                点「开始比对」：用条款库里的高频条款，检查当前招标文件是否漏了同类标书常见的废标条款。
+                相似度低于阈值的会被列出（这是提示，不是判定）。
+              </p>
+            )}
+          </div>
+        ) : loading ? (
           <p className="bm-impact-hint">读取中…</p>
         ) : items.length ? (
           <ul className="bm-clause-list">
