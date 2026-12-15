@@ -348,7 +348,15 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
         checkpointTask({ status: 'error', progress: 100, error: message, logs: [message] }, failedSections);
         return;
       }
-      if (signal?.aborted || !isCurrentDuplicateCheckSignature(signature)) {
+      if (signal?.aborted) return;
+      if (!isCurrentDuplicateCheckSignature(signature)) {
+        /**
+         * 签名不一致说明「分析期间文件被换过」：结果已作废。
+         * 这里必须显式结束任务——早期实现是静默 return，
+         * 结果任务永远停在 running/100%，UI 显示"进行中"且自动同步永不触发。
+         */
+        const message = '查重文件在分析期间发生变化，本次结果已作废，请重新分析';
+        checkpointTask({ status: 'error', progress: 100, error: message, logs: [message] });
         return;
       }
       const doneLog = finalStatus === 'success' ? '标书查重分析完成。' : '标书查重分析完成，部分结果失败。';
