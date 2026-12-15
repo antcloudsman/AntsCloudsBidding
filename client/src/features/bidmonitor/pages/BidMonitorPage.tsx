@@ -76,6 +76,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [artifactOpen, setArtifactOpen] = useState(false);
   const [artifactProject, setArtifactProject] = useState<BidProject | null>(null);
   const [artifacts, setArtifacts] = useState<BidProjectExportArtifact[]>([]);
+  /** 产物按招标文件版本分组：versionId -> 展示名（v2/v1…） */
+  const [versionLabels, setVersionLabels] = useState<Record<string, string>>({});
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [clausesOpen, setClausesOpen] = useState(false);
   const [unreadTotal, setUnreadTotal] = useState(0);
@@ -300,13 +302,46 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     if (!projectBridge) return;
     setArtifactProject(project);
     setArtifacts([]);
+    setVersionLabels({});
     setArtifactOpen(true);
     try {
-      const list = await projectBridge.listExportArtifacts(project.projectId);
-      if (mountedRef.current) setArtifacts(list || []);
+      const [list, versions] = await Promise.all([
+        projectBridge.listExportArtifacts(project.projectId),
+        projectBridge.listTenderVersions(project.projectId),
+      ]);
+      // 版本链按时间倒序：最新一版是 vN，最早是 v1
+      const labels: Record<string, string> = {};
+      (versions || []).forEach((version, index) => {
+        labels[version.versionId] = `v${(versions || []).length - index}`;
+      });
+      if (mountedRef.current) {
+        setArtifacts(list || []);
+        setVersionLabels(labels);
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '读取导出产物失败', 'error');
     }
+  };
+
+  /** 把产物按招标文件版本分组（未绑定版本的归到最后）。 */
+  const groupArtifacts = (list: BidProjectExportArtifact[]) => {
+    const groups = new Map<string, BidProjectExportArtifact[]>();
+    for (const item of list) {
+      const key = item.tenderVersionId || '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(item);
+    }
+    return [...groups.entries()]
+      .sort((a, b) => {
+        if (!a[0]) return 1;
+        if (!b[0]) return -1;
+        return String(b[1][0]?.createdAt || '').localeCompare(String(a[1][0]?.createdAt || ''));
+      })
+      .map(([versionId, items]) => ({
+        versionId,
+        label: versionId ? (versionLabels[versionId] || '未知版本') : '未绑定版本',
+        items,
+      }));
   };
 
   /** P0：执行状态机动作。需要填写原因的（舍弃）先弹窗收集。 */
@@ -942,8 +977,14 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       >
         <div className="bm-artifacts">
           {artifacts.length ? (
-            <ul className="bm-artifact-list">
-              {artifacts.map((item) => (
+            groupArtifacts(artifacts).map((group) => (
+              <div key={group.versionId || 'unbound'} className="bm-artifact-group">
+                <div className="bm-artifact-group-head">
+                  <strong>{group.label}</strong>
+                  <span>{`${group.items.length} 份产物`}</span>
+                </div>
+                <ul className="bm-artifact-list">
+                  {group.items.map((item) => (
                 <li key={item.artifactId}>
                   <div className="bm-artifact-main">
                     <strong>{item.filePath.split(/[\\/]/).pop()}</strong>
@@ -963,9 +1004,11 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
                   >
                     打开
                   </button>
-                </li>
-              ))}
-            </ul>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
           ) : (
             <p className="bm-impact-hint">该项目还没有导出记录。导出成功后会自动登记产物与哈希。</p>
           )}

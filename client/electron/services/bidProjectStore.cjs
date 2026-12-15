@@ -331,6 +331,15 @@ function createBidProjectStore({ db, app }) {
       feeStatus: row.fee_status || 'unknown',
       feeStatusLabel: FEE_LABELS[row.fee_status] || FEE_LABELS.unknown,
       reviewNote: row.review_note || '',
+      /** P3：项目级必查项（空数组表示用默认三类） */
+      requiredChecks: (() => {
+        try {
+          const list = JSON.parse(row.required_checks_json || '[]');
+          return Array.isArray(list) ? list : [];
+        } catch {
+          return [];
+        }
+      })(),
       reviewedAt: row.reviewed_at || '',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -573,12 +582,9 @@ function createBidProjectStore({ db, app }) {
   const SEVERITY_LABELS = { high: '高', medium: '中', low: '低' };
 
   function requiredChecks(project) {
-    try {
-      const list = JSON.parse(project?.requiredChecksJson || '[]');
-      return Array.isArray(list) && list.length ? list : DEFAULT_REQUIRED_CHECKS;
-    } catch {
-      return DEFAULT_REQUIRED_CHECKS;
-    }
+    // 读 mapRow 映射后的字段（早期版本误读 requiredChecksJson，导致项目级配置永远不生效）
+    const list = Array.isArray(project?.requiredChecks) ? project.requiredChecks : [];
+    return list.length ? list : DEFAULT_REQUIRED_CHECKS;
   }
 
   /**
