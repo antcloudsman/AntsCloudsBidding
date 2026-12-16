@@ -155,6 +155,18 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
     return () => { mounted = false; };
   }, [showToast]);
 
+  /** 切换敏感字段存储策略（prefer-encrypt / encrypt-only）并重新加载快照。 */
+  const changeStoragePolicy = async (policy: 'prefer-encrypt' | 'encrypt-only') => {
+    try {
+      await window.yibiao.credentialLibrary.setStoragePolicy(policy);
+      const data = await window.yibiao.credentialLibrary.load();
+      setSnapshot(data);
+      showToast(policy === 'encrypt-only' ? '已切换为严格加密策略' : '已切换为优先加密策略', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '切换存储策略失败', 'error');
+    }
+  };
+
   const visibleEmployees = useMemo(() => {
     const keyword = employeeSearch.trim().toLowerCase();
     if (!keyword) return snapshot?.employees || [];
@@ -770,11 +782,26 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
           </div>
         </header>
 
-        {snapshot?.atRestEncryption && snapshot.atRestEncryption.available === false ? (
-          <p className="credential-encryption-warning">
-            当前系统密钥环不可用：身份证号、银行账号等敏感字段将**无法保存**（保存时会被拒绝），
-            以防止敏感信息以明文落库。请在有系统密钥环的桌面环境中使用。
-          </p>
+        {snapshot?.atRestEncryption ? (
+          <div className={`credential-encryption-bar${snapshot.atRestEncryption.available ? '' : ' is-warning'}`}>
+            <span>
+              {snapshot.atRestEncryption.available
+                ? `敏感字段已启用系统密钥环加密${snapshot.atRestEncryption.hasPlaintext ? '（检测到部分历史明文，保存或重启后会自动加密）' : ''}`
+                : snapshot.atRestEncryption.policy === 'encrypt-only'
+                  ? '当前系统密钥环不可用，严格模式下身份证号/银行账号将无法保存。'
+                  : '当前系统密钥环不可用：身份证号/银行账号将以明文保存在本机（可切换到严格模式拒绝明文）。'}
+            </span>
+            <label>
+              <span>存储策略</span>
+              <select
+                value={snapshot.atRestEncryption.policy || 'prefer-encrypt'}
+                onChange={(event) => void changeStoragePolicy(event.target.value === 'encrypt-only' ? 'encrypt-only' : 'prefer-encrypt')}
+              >
+                <option value="prefer-encrypt">优先加密（无密钥环时允许明文并提示）</option>
+                <option value="encrypt-only">严格加密（无密钥环禁止保存）</option>
+              </select>
+            </label>
+          </div>
         ) : null}
 
         <div className="document-switch-tabs generation-settings-tabs credential-library-tabs" role="tablist" aria-label="资信库分类">

@@ -682,6 +682,43 @@ interface SettingsPageProps {
 function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, registerLeaveGuard }: SettingsPageProps) {
   const [state, setState] = useState<SettingsPageState>(initialState);
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => request?.tab ?? 'general');
+  /** 第二轮：文档解析组件探测结果（.doc/.wps 依赖本机 LibreOffice/WPS/Word）。 */
+  const [docParserStatus, setDocParserStatus] = useState<{
+    ready: boolean;
+    backends: Array<{ type: string; label: string }>;
+    configuredPath: string;
+    downloadUrl: string;
+    error?: string;
+  } | null>(null);
+  const [libreOfficePath, setLibreOfficePath] = useState('');
+  const [savingLibreOfficePath, setSavingLibreOfficePath] = useState(false);
+  const loadDocParserStatus = async () => {
+    try {
+      const status = await window.yibiao?.documentParser?.status();
+      if (status) {
+        setDocParserStatus(status);
+        setLibreOfficePath(status.configuredPath || '');
+      }
+    } catch {
+      // 探测失败不影响设置页
+    }
+  };
+  const saveLibreOfficePath = async () => {
+    setSavingLibreOfficePath(true);
+    try {
+      await window.yibiao?.documentParser?.setLibreOfficePath(libreOfficePath);
+      await loadDocParserStatus();
+      showToast('已保存 LibreOffice 路径', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '保存路径失败', 'error');
+    } finally {
+      setSavingLibreOfficePath(false);
+    }
+  };
+  useEffect(() => {
+    if (activeTab === 'general') void loadDocParserStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
   const textProviderRef = useRef<HTMLSelectElement>(null);
   const [savedConfig, setSavedConfig] = useState<ClientConfig | null>(null);
   const [officialApiTab, setOfficialApiTab] = useState<OfficialApiTab>('statement');
@@ -1836,6 +1873,49 @@ function SettingsPage({ onDeveloperModeChange, request, onRequestHandled, regist
               <select value="classic" disabled>
                 <option value="classic">经典布局</option>
               </select>
+            </div>
+          </div>
+
+          <div className="settings-group-title">文档解析组件</div>
+          <div className="settings-list">
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <strong>旧版 Word / WPS 转换</strong>
+                <span>
+                  {docParserStatus?.ready
+                    ? `已检测到：${docParserStatus.backends.map((backend) => backend.label).join('、')}`
+                    : '.doc/.wps 需要本机安装 LibreOffice、WPS Office 或 Microsoft Word 才能识别（当前未检测到）'}
+                </span>
+              </div>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <strong>LibreOffice 路径（可选）</strong>
+                <span>留空则自动探测；也可填写 soffice.exe 的完整路径后保存</span>
+              </div>
+              <div className="settings-inline-controls">
+                <input
+                  type="text"
+                  value={libreOfficePath}
+                  onChange={(event) => setLibreOfficePath(event.target.value)}
+                  placeholder="C:\\Program Files\\LibreOffice\\program\\soffice.exe"
+                />
+                <button
+                  type="button"
+                  className="secondary-action"
+                  disabled={savingLibreOfficePath}
+                  onClick={() => void saveLibreOfficePath()}
+                >
+                  {savingLibreOfficePath ? '保存中…' : '保存路径'}
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => void window.yibiao?.openExternal(docParserStatus?.downloadUrl || 'https://zh-tw.libreoffice.org/download/')}
+                >
+                  下载 LibreOffice
+                </button>
+              </div>
             </div>
           </div>
 

@@ -1462,3 +1462,64 @@
   background: var(--yb-accent-soft);
   color: var(--yb-accent-deep);
 }
+
+/* 第二轮：商机项目列表的刷新/批量导出/自动刷新 */
+.bm-result-head {
+  flex-wrap: wrap;
+}
+
+.bm-result-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  flex-wrap: wrap;
+}
+
+.bm-result-head-actions select {
+  height: var(--yb-control-height-sm);
+  font-size: var(--yb-font-sm);
+}
+
+.bm-item-select {
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: 2px;
+}
+
+.bm-batch-export-message {
+  margin: 0 0 var(--yb-space-8px);
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: var(--yb-radius-sm);
+  background: var(--yb-bg);
+  color: var(--yb-text-soft);
+  font-size: var(--yb-font-xs);
+  line-height: var(--yb-leading-normal);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 180px;
+  overflow: auto;
+}
+
+/* 第二轮：风险补全处置按钮与工具栏 */
+.bm-gap-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yb-space-6px);
+  flex-wrap: wrap;
+  margin-bottom: var(--yb-space-6px);
+}
+
+.bm-gap-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--yb-space-6px);
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.bm-gap-actions.is-ignored .bm-clause-text {
+  text-decoration: line-through;
+  opacity: 0.65;
+}

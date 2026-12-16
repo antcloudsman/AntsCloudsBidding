@@ -3,7 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const AdmZip = require('adm-zip');
 const mimeTypes = require('mime-types');
-const { formatDocumentParseError, isLibreOfficeMissingError, normalizeDocumentParseError } = require('./documentParseErrors.cjs');
+const { classifyDocumentParseError, normalizeDocumentParseError } = require('./documentParseErrors.cjs');
 const { compactLogError, createDeveloperLogger, textMetrics } = require('../utils/developerLog.cjs');
 const { getImportedImagesDir } = require('../utils/paths.cjs');
 const { copyFileToWorkspace } = require('../utils/workspaceFile.cjs');
@@ -125,12 +125,12 @@ async function parseLocalDocument(filePath, options = {}) {
 }
 
 function formatImportError(error, filePath) {
-  const normalized = normalizeDocumentParseError(error, filePath);
-  if (isLibreOfficeMissingError(normalized)) {
-    return normalized.message;
-  }
+  // 第二轮：先归类（缺组件 / 加密 / 超时 / 转换失败），给用户可执行的下一步
+  const classified = classifyDocumentParseError(error, filePath);
+  // 归类后的消息本身就是给用户看的完整句子（缺组件/加密/超时/转换失败）
+  if (classified.code !== 'other') return classified.message;
 
-  const rawMessage = formatDocumentParseError(normalized, filePath);
+  const rawMessage = classified.message;
   if (/Can't find end of central directory|is this a zip file/i.test(rawMessage)) {
     return '文件解析失败：该文件不是有效的 DOCX 文档，请用 Word/WPS 另存为标准 DOCX 后重试';
   }

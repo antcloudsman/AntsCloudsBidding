@@ -1,0 +1,100 @@
+{
+  "at": "2026-12-16T02:44:02.830Z",
+  "results": [
+    {
+      "k": "projectId",
+      "v": "b842e4b8-833f-4955-9cb9-04ac0077a89b"
+    },
+    {
+      "k": "start-analysis",
+      "v": "ok"
+    },
+    {
+      "k": "modelConfig",
+      "v": {
+        "textProvider": "deepseek",
+        "model": "deepseek-flash",
+        "baseUrl": "api.deepseek.com",
+        "hasKey": true
+      }
+    },
+    {
+      "k": "analysisStart",
+      "v": "ok"
+    },
+    {
+      "k": "analysis",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 9,
+        "taskIds": [
+          "projectOverview",
+          "techRequirements",
+          "projectInfo",
+          "partAInfo",
+          "deliveryAndServiceRequirements",
+          "responseFileRequirements"
+        ],
+        "taskStatuses": {
+          "projectOverview": "success",
+          "techRequirements": "success",
+          "projectInfo": "success",
+          "partAInfo": "success",
+          "deliveryAndServiceRequirements": "success",
+          "responseFileRequirements": "success"
+        },
+        "overviewLen": 223,
+        "techLen": 98,
+        "discardedLen": 0
+      }
+    },
+    {
+      "k": "outlineStart",
+      "v": "ok"
+    },
+    {
+      "k": "outlineSelection",
+      "v": {
+        "ok": true,
+        "error": "",
+        "items": 14
+      }
+    },
+    {
+      "k": "outline",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 136,
+        "topNodes": 14,
+        "totalNodes": 241,
+        "hasSnapshot": true
+      }
+    },
+    {
+      "k": "globalFactsStart",
+      "v": "ok"
+    },
+    {
+      "k": "globalFacts",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 39,
+        "count": 15
+      }
+    },
+    {
+      "k": "contentStart",
+      "v": "ok"
+    },
+    {
+      "k": "contentFull",
+      "v": {
+        "error": "",
+        "seconds": 2527
+      }
+    }
+  ]
+}

@@ -84,6 +84,7 @@ electron-builder 才会落盘（该次运行会因符号链接失败，但 rcedi
         --set-product-version $Version `
         --set-version-string 'ProductName' $ProductName `
         --set-version-string 'FileDescription' "$ProductName（AntsClouds Bidding System）" `
+        --set-version-string 'OriginalFilename' "$ProductName.exe" `
         --set-version-string 'CompanyName' 'AntsClouds contributors' `
         --set-version-string 'LegalCopyright' 'Copyright (C) 2026 mark / yibiaoai; integration (C) AntsClouds contributors'
     if ($LASTEXITCODE -ne 0) { throw 'rcedit 盖章失败' }

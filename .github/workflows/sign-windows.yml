@@ -1,0 +1,215 @@
+# 手工运行：构建 Windows 产物并提交 SignPath 免费签名申请。
+#
+# 依赖（由仓库管理员在 GitHub Settings 配置，首次获批后生效）：
+#   Secrets : SIGNPATH_API_TOKEN                    —— SignPath 用户的 API Token（submitter 权限）
+#   Variables: SIGNPATH_ORGANIZATION_ID             —— SignPath 组织 ID
+#              SIGNPATH_PROJECT_SLUG                —— SignPath 项目 slug
+#              SIGNPATH_SIGNING_POLICY_SLUG         —— 签名策略 slug（如 release-signing）
+#              SIGNPATH_ARTIFACT_CONFIGURATION_SLUG —— 制品配置 slug（可选；见 docs/SIGNPATH-APPLICATION.md）
+#   SignPath 侧需：安装 SignPath GitHub App、配置 GitHub Connector、制品配置（带产品名/版本元数据约束）。
+#
+# 未配置 Secrets/Variables 时，本工作流只做“构建 + 上传未签名产物”，不提交签名请求。
+# 设计说明见 docs/SIGNPATH-APPLICATION.md；政策见 docs/CODE-SIGNING-POLICY.md。
+name: Sign Windows (SignPath)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '要签名的 release tag（例如 v0.1.0）；留空则用当前分支'
+        required: false
+        type: string
+      publish:
+        description: '签名验证通过后，把已签名产物上传到对应的 GitHub Release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  build-and-sign:
+    name: Build, sign (SignPath), verify
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        working-directory: client
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag_name || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Cache Electron build downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: ${{ runner.os }}-x64-electron-${{ hashFiles('client/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-x64-electron-
+
+      - name: Cache Open XML helper
+        id: cache-openxml-helper
+        uses: actions/cache@v4
+        with:
+          path: client/vendor/openxml-tools/win32-x64
+          key: ${{ runner.os }}-x64-openxml-${{ hashFiles('openxmlhelper/**/*', 'client/scripts/prepare-openxml-helper.cjs') }}
+
+      - name: Setup .NET
+        if: steps.cache-openxml-helper.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Verify Agent tools
+        run: node scripts/verify-agent-tools.cjs --platform win32 --arch x64
+
+      - name: Publish Open XML helper
+        if: steps.cache-openxml-helper.outputs.cache-hit != 'true'
+        run: node scripts/prepare-openxml-helper.cjs --platform win32 --arch x64
+
+      - name: Smoke test Electron native dependencies
+        run: npm run smoke:electron-native
+
+      - name: Sync package version from tag
+        env:
+          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            npm version "$VERSION" --no-git-tag-version --allow-same-version
+          fi
+
+      - name: Generate build attestation
+        env:
+          YIBIAO_LICENSE_PRIVATE_KEY_JWK: ${{ secrets.YIBIAO_LICENSE_PRIVATE_KEY_JWK }}
+          YIBIAO_LICENSE_KEY_ID: ${{ vars.YIBIAO_LICENSE_KEY_ID || 'official-build-key-2026-01' }}
+        run: |
+          if [ -z "$YIBIAO_LICENSE_PRIVATE_KEY_JWK" ]; then
+            echo "YIBIAO_LICENSE_PRIVATE_KEY_JWK is required for official release builds."
+            exit 1
+          fi
+          npm run generate-build-attestation
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Prepare diagnosis source
+        run: node scripts/prepare-diagnosis-source.cjs
+
+      - name: Build Windows NSIS and ZIP artifacts
+        run: npx electron-builder --win nsis zip --publish never -c.npmRebuild=false
+
+      - name: Build Windows MSI artifact
+        run: npx electron-builder --win msi --publish never -c.npmRebuild=false -c.productName=OpenBidKit_Yibiao -c.extraMetadata.author=mark -c.copyright="Copyright (c) 2026 mark"
+
+      - name: Verify packaged Agent tools
+        run: node scripts/verify-packaged-agent-tools.cjs --platform win32 --arch x64 --release release
+
+      # 提交给 SignPath 的制品：安装包 EXE + 应用主程序 EXE（MSI/ZIP 由安装包与应用覆盖）。
+      # SignPath 侧的制品配置：zip-file 根 + 两个 pe-file 规则（带产品名/版本元数据约束）。
+      - name: Stage unsigned artifacts for signing
+        run: |
+          set -euo pipefail
+          mkdir -p signing-input
+          shopt -s nullglob
+          installers=(release/AntsClouds-*-win-x64.exe)
+          if [ ${#installers[@]} -ne 1 ]; then
+            echo "Expected exactly one NSIS installer, got ${#installers[@]}." >&2
+            exit 1
+          fi
+          cp "${installers[0]}" signing-input/
+          cp "release/win-unpacked/蚁创云智慧标书系统.exe" signing-input/
+          ls -la signing-input
+
+      - name: Upload unsigned artifact
+        id: upload-unsigned-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows
+          path: client/signing-input
+          overwrite: true
+          if-no-files-found: error
+
+      # 未配置 SignPath 时跳过提交，仅保留未签名制品供手工/后续发布。
+      - name: Submit signing request to SignPath
+        id: signpath
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          github-artifact-id: '${{ steps.upload-unsigned-artifact.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'client/signing-output'
+          parameters: |
+            version: "${{ inputs.tag_name || github.ref_name }}"
+
+      - name: Verify Authenticode signatures
+        if: steps.signpath.outcome == 'success'
+        shell: pwsh
+        working-directory: client
+        run: |
+          $files = Get-ChildItem -Path signing-output -Recurse -Include *.exe,*.msi -File
+          if (-not $files) { Write-Error 'No signed executables found in signing-output'; exit 1 }
+          $failed = @()
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            Write-Host ("{0} => {1} | {2} | timestamp: {3}" -f $f.Name, $sig.Status, $sig.SignerCertificate.Subject, $sig.TimeStamperCertificate.Subject)
+            if ($sig.Status -ne 'Valid') { $failed += $f.Name }
+          }
+          if ($failed.Count -gt 0) { Write-Error ("Signature invalid: " + ($failed -join ', ')); exit 1 }
+
+      - name: Upload signed artifacts
+        if: steps.signpath.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows
+          path: client/signing-output
+          if-no-files-found: error
+
+      - name: Upload unsigned artifacts (fallback / pre-approval)
+        if: steps.signpath.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-release
+          path: |
+            client/release/AntsClouds-*-win-x64.exe
+            client/release/AntsClouds-*-win-x64.zip
+            client/release/AntsClouds-*-win-x64.msi
+          if-no-files-found: warn
+
+      - name: Publish signed artifacts to GitHub Release
+        if: inputs.publish && inputs.tag_name != '' && steps.signpath.outcome == 'success'
+        working-directory: .
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(client/signing-output/*.exe client/signing-output/**/*.exe)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No signed files to publish." >&2
+            exit 1
+          fi
+          gh release upload "${{ inputs.tag_name }}" "${files[@]}" --clobber

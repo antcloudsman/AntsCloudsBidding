@@ -1,0 +1,63 @@
+{
+  "at": "2026-12-16T02:49:41.158Z",
+  "total": 6,
+  "pass": 6,
+  "fail": 0,
+  "results": [
+    {
+      "id": "H-3",
+      "status": "PASS",
+      "detail": {
+        "busy": true,
+        "taskStatus": "success"
+      }
+    },
+    {
+      "id": "N-3",
+      "status": "PASS",
+      "detail": {
+        "boundRejected": true,
+        "bindingCleared": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "R2-DOC",
+      "status": "PASS",
+      "detail": {
+        "ready": true,
+        "backends": [
+          "LibreOffice",
+          "Microsoft Word (Word.Application)",
+          "WPS Office (Kwps.Application)"
+        ]
+      }
+    },
+    {
+      "id": "R2-POLICY",
+      "status": "PASS",
+      "detail": {
+        "policy": "prefer-encrypt",
+        "available": true
+      }
+    },
+    {
+      "id": "R2-IPC",
+      "status": "PASS",
+      "detail": {
+        "saveGapDisposition": "function",
+        "gapDispositions": "function",
+        "docStatus": "function",
+        "setLibreOfficePath": "function",
+        "storagePolicy": "function"
+      }
+    },
+    {
+      "id": "CLEAN",
+      "status": "PASS",
+      "detail": {
+        "restored": "ebed8dd1"
+      }
+    }
+  ]
+}

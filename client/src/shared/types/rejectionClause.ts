@@ -54,6 +54,17 @@ export interface ClauseAutoHarvestSnapshot {
 }
 
 /** 风险补全：库中条款与当前招标文件的覆盖情况。 */
+/** 第二轮：风险补全处置状态（提示非判定，只记录人工处理结果）。 */
+export type ClauseGapDispositionStatus = '' | 'confirmed' | 'ignored' | 'added_to_checklist';
+
+export interface ClauseGapDisposition {
+  projectId?: string;
+  clauseId: string;
+  status: ClauseGapDispositionStatus | string;
+  note?: string;
+  decidedAt?: string;
+}
+
 export interface ClauseGapItem {
   clauseId: string;
   category: RejectionClauseCategory;
@@ -67,6 +78,8 @@ export interface ClauseGapItem {
   bestScore: number;
   /** 最接近的当前条款（为空表示完全没有同类表述） */
   closestText: string;
+  /** 该项目下此条款的人工处置（没有则为 null） */
+  disposition?: ClauseGapDisposition | null;
 }
 
 export interface ClauseGapResult {
@@ -80,5 +93,7 @@ export interface ClauseGapResult {
   coveredCount?: number;
   gapCount?: number;
   gaps?: ClauseGapItem[];
+  disposedCount?: number;
+  projectId?: string;
   summary?: string;
 }

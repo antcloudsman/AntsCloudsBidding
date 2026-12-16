@@ -108,7 +108,8 @@ check('M-8', '密钥环不可用时拒绝保存敏感字段（fail-closed）', (
     CREATE TABLE IF NOT EXISTS credential_library_other_materials (material_id TEXT PRIMARY KEY, name TEXT, note TEXT, created_at TEXT, updated_at TEXT);
     CREATE TABLE IF NOT EXISTS credential_library_images (image_id TEXT PRIMARY KEY, owner_type TEXT, owner_id TEXT, field_key TEXT, original_name TEXT, relative_path TEXT, custom_name TEXT, sort_order INTEGER, created_at TEXT);
   `);
-  const service = createCredentialLibraryService({ app, db });
+  // 第二轮：默认策略改为 prefer-encrypt；这里显式传 encrypt-only，验证严格模式仍拒绝明文
+  const service = createCredentialLibraryService({ app, db, getSensitiveStoragePolicy: () => 'encrypt-only' });
   // 测试环境（ELECTRON_RUN_AS_NODE）没有 safeStorage → 应拒绝
   const snapshot = service.load();
   assert(snapshot.atRestEncryption && snapshot.atRestEncryption.available === false, `应报告密钥环不可用: ${JSON.stringify(snapshot.atRestEncryption)}`);
@@ -201,4 +202,6 @@ setTimeout(() => {
   try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}
   process.exit(fail > 0 ? 2 : 0);
 }, 200);
+
+
 

@@ -12,6 +12,12 @@ interface ClauseLibraryDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
+const DISPOSITION_LABELS: Record<string, string> = {
+  confirmed: '已核对',
+  ignored: '已忽略',
+  added_to_checklist: '加入核对清单',
+};
+
 /**
  * 废标条款库（P4 前置）。
  *
@@ -80,6 +86,45 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
       showToast(error instanceof Error ? error.message : '风险补全失败', 'error');
     } finally {
       setGapping(false);
+    }
+  };
+
+  /** 第二轮：刷新风险补全结果（保留当前阈值，不改变视图）。 */
+  const reloadGaps = async () => {
+    if (!bridge?.gaps) return;
+    const result = await bridge.gaps({ minSourceCount: Number(minSourceCount) || 1, limit: 100 });
+    setGaps(result || null);
+  };
+
+  /** 第二轮：给一条疑似漏项打处置标记（再点一次取消）。 */
+  const markGap = async (clauseId: string, currentStatus: string | undefined, nextStatus: string) => {
+    if (!bridge?.saveGapDisposition) return;
+    setGapping(true);
+    try {
+      await bridge.saveGapDisposition({ clauseId, status: currentStatus === nextStatus ? '' : nextStatus });
+      await reloadGaps();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '保存处置失败', 'error');
+    } finally {
+      setGapping(false);
+    }
+  };
+
+  /** 第二轮：导出（复制）核对清单——只是提示清单，不改招标文件。 */
+  const copyChecklist = async () => {
+    const selected = (gaps?.gaps || []).filter((item) => item.disposition?.status === 'added_to_checklist');
+    const text = [
+      '# 风险补全核对清单（提示，不是判定）',
+      '',
+      ...(selected.length
+        ? selected.map((item) => `- [ ] [${item.categoryLabel}] ${item.text}（库中出现 ${item.sourceCount} 次，相似度 ${item.bestScore}）`)
+        : ['（还没有标记为「加入核对清单」的条目）']),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`已复制核对清单（${selected.length} 条）到剪贴板`, 'success');
+    } catch {
+      window.prompt('复制下面的核对清单：', text);
     }
   };
 
@@ -169,6 +214,14 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
             {gaps ? (
               <>
                 <p className="bm-gap-summary">{gaps.ready ? gaps.summary : gaps.message}</p>
+                {gaps.ready ? (
+                  <div className="bm-gap-toolbar">
+                    <span className="bm-impact-hint">{`已处置 ${gaps.disposedCount ?? 0} 条（提示，不是判定）`}</span>
+                    <button type="button" className="text-button" onClick={() => void copyChecklist()}>
+                      复制核对清单
+                    </button>
+                  </div>
+                ) : null}
                 {(gaps.gaps || []).length ? (
                   <ul className="bm-gap-list">
                     {(gaps.gaps || []).map((item) => (
@@ -186,6 +239,35 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
                             ? `本文件最接近：${item.closestText.slice(0, 60)}`
                             : '本文件中没有同类表述'}
                         </p>
+                        <div className={`bm-gap-actions${item.disposition?.status === 'ignored' ? ' is-ignored' : ''}`}>
+                          {item.disposition?.status ? (
+                            <span className="bm-tag">{DISPOSITION_LABELS[item.disposition.status] || item.disposition.status}</span>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={gapping}
+                            onClick={() => void markGap(item.clauseId, item.disposition?.status, 'confirmed')}
+                          >
+                            已核对
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={gapping}
+                            onClick={() => void markGap(item.clauseId, item.disposition?.status, 'ignored')}
+                          >
+                            忽略
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={gapping}
+                            onClick={() => void markGap(item.clauseId, item.disposition?.status, 'added_to_checklist')}
+                          >
+                            加入核对清单
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>

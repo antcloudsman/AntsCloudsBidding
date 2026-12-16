@@ -6,7 +6,7 @@ const { ipcMain } = require('electron');
  * 沉淀来源：解析任务 `discardedBids` 的 markdown（存在 technical_plan_bid_items 里）。
  * 这里只读那份解析结果，不重新调模型——所以沉淀是"顺手完成"，不额外消耗额度。
  */
-function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest, clauseGapService }) {
+function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest, clauseGapService, projectWorkspaceService }) {
   ipcMain.handle('clause:list', (_event, query) => rejectionClauseStore.list(query || {}));
   ipcMain.handle('clause:stats', () => rejectionClauseStore.stats());
   ipcMain.handle('clause:remove', (_event, clauseId) => rejectionClauseStore.remove(clauseId));
@@ -32,8 +32,19 @@ function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, 
       minSourceCount: payload.minSourceCount,
       threshold: payload.threshold,
       limit: payload.limit,
+      projectId: payload.projectId || projectWorkspaceService?.describe?.()?.projectId || '',
     });
   });
+  /** 第二轮：风险补全处置（已核对 / 忽略 / 加入核对清单），按当前项目隔离。 */
+  ipcMain.handle('clause:gap-disposition', (_event, payload = {}) => rejectionClauseStore.saveGapDisposition({
+    projectId: payload.projectId || projectWorkspaceService?.describe?.()?.projectId || '',
+    clauseId: payload.clauseId,
+    status: payload.status,
+    note: payload.note,
+  }));
+  ipcMain.handle('clause:gap-dispositions', (_event, projectId) => rejectionClauseStore.listGapDispositions(
+    projectId || projectWorkspaceService?.describe?.()?.projectId || '',
+  ));
   /** 诊断用：模拟"招标文件解析完成"以触发自动沉淀（只读既有结果，不伪造数据）。 */
   ipcMain.handle('clause:trigger-autoharvest', (_event, taskType) => clauseAutoHarvest.handleTaskEvent({
     task: {

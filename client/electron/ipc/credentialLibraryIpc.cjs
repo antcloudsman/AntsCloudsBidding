@@ -3,6 +3,20 @@ const { dialog, ipcMain } = require('electron');
 /** 注册资信库数据库和原图文件操作。 */
 function registerCredentialLibraryIpc({ credentialLibraryService, configStore }) {
   ipcMain.handle('credential-library:load', () => credentialLibraryService.load());
+  /** 敏感字段存储策略（prefer-encrypt / encrypt-only）。 */
+  ipcMain.handle('credential-library:get-storage-policy', () => {
+    const config = configStore.load();
+    return {
+      policy: config.sensitive_storage_policy === 'encrypt-only' ? 'encrypt-only' : 'prefer-encrypt',
+      available: Boolean(credentialLibraryService.load()?.atRestEncryption?.available),
+    };
+  });
+  ipcMain.handle('credential-library:set-storage-policy', (_event, policy) => {
+    const next = policy === 'encrypt-only' ? 'encrypt-only' : 'prefer-encrypt';
+    const config = configStore.load();
+    configStore.save({ ...config, sensitive_storage_policy: next });
+    return { policy: next };
+  });
   ipcMain.handle('credential-library:import-test-data', async () => {
     if (!configStore.load()?.developer_mode) throw new Error('请先开启开发者模式');
     const result = await dialog.showOpenDialog({
