@@ -58,7 +58,15 @@ async function runContentSectionRegenerationTask({ agentService, aiService, work
   const id = continuing ? previousRuntime.target_item_id : payload.targetItemId;
   const section = findSection(stored.outlineData?.outline || [], id);
   if (!section || section.children?.length || section.content_mode !== 'ai-generate') throw new Error('未找到要修改的 AI 正文小节');
-  if (!agentService.hasPersistentTaskSession(CONTENT_GENERATION_AGENT_TASK_KEY)) throw new Error('原正文 Agent 会话不存在，无法修改小节');
+  /**
+   * 单节重生成依赖首次全量生成时建立的 Agent 会话（含正文上下文与产物目录）。
+   * 首次生成走单节入口时给出前置引导，而不是让用户只看到一句"会话不存在"。
+   */
+  if (!agentService.hasPersistentTaskSession(CONTENT_GENERATION_AGENT_TASK_KEY)) {
+    const error = new Error('还没有正文生成会话：请先用「生成正文」完成一次全量生成（或「继续生成正文」），之后才能单独重做某一小节。');
+    error.code = 'CONTENT_SESSION_MISSING';
+    throw error;
+  }
   const { paths: { workspaceDir } } = agentService.loadPersistentTask(CONTENT_GENERATION_AGENT_TASK_KEY);
   const codingImageOptimization = stored.contentGenerationOptions?.codingImageOptimization === true;
   // 单节修改同样只提供已开启的配图生成方式。

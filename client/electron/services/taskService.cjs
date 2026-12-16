@@ -1981,6 +1981,15 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
       if (sectionRegeneration && isActiveTaskStatus(activeTasks.get('content-generation')?.status)) {
         throw new Error('当前正文任务正在执行，请等待完成后再修改小节');
       }
+      /**
+       * 单节重做依赖首次全量生成留下的正文会话：在入口就给出前置引导（复审冒烟发现），
+       * 避免任务启动后立刻失败、用户只看到"会话不存在"。
+       */
+      if (sectionRegeneration && !agentService.hasPersistentTaskSession(CONTENT_GENERATION_AGENT_TASK_KEY)) {
+        const error = new Error('还没有正文生成会话：请先用「生成正文」完整生成一次，之后才能单独重做某一小节。');
+        error.code = 'CONTENT_SESSION_MISSING';
+        throw error;
+      }
       const continuing = taskPayload?.resume || [
         'retryContentCorrection', 'retry_content_correction', 'retryFailedSections', 'retry_failed_sections',
       ].some(field => taskPayload?.[field]);
