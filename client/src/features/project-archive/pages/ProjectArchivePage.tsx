@@ -188,7 +188,24 @@ function ProjectArchivePage() {
         // 记不住目录不影响本次导出。
       }
     }
-    const restoreTo = loadedSlotId;
+    /**
+     * H-7：恢复目标不能取页面局部状态。
+     * `loadedSlotId` 初始是 ''，只有"本次访问页面里点过载入"才有值，
+     * 于是典型路径下批量导出结束不会恢复，当前工作区被留在最后一个被导出档案上（串项目）。
+     * 改为从主进程当前槽位读取：项目槽位用 ensureWorkspace 恢复，普通存槽用 load 恢复。
+     */
+    let restoreTarget: { slotId: string; projectId: string } | null = null;
+    try {
+      const currentList = await bridge.list();
+      const currentSlot = (currentList?.slots || []).find((item) => item.isCurrent);
+      if (currentSlot?.slotId) {
+        restoreTarget = { slotId: currentSlot.slotId, projectId: currentSlot.boundProjectId || '' };
+      } else if (loadedSlotId) {
+        restoreTarget = { slotId: loadedSlotId, projectId: '' };
+      }
+    } catch {
+      restoreTarget = loadedSlotId ? { slotId: loadedSlotId, projectId: '' } : null;
+    }
 
     setBusy('batch');
     setBatchResults([]);
@@ -229,12 +246,19 @@ function ProjectArchivePage() {
       }
     }
 
-    if (restoreTo) {
+    if (restoreTarget) {
       try {
-        await bridge.load(restoreTo);
-        setLoadedSlotId(restoreTo);
-      } catch {
+        // 项目槽位必须走项目流程（ensureWorkspace），否则会被 workspace-slot:load 的绑定校验拒绝。
+        if (restoreTarget.projectId) {
+          await window.yibiao?.bidprojects?.ensureWorkspace(restoreTarget.projectId);
+          setLoadedSlotId(restoreTarget.slotId);
+        } else {
+          await bridge.load(restoreTarget.slotId);
+          setLoadedSlotId(restoreTarget.slotId);
+        }
+      } catch (error) {
         setLoadedSlotId('');
+        showToast(`批量导出后恢复原工作区失败：${error instanceof Error ? error.message : String(error)}`, 'error');
       }
     }
 

@@ -480,10 +480,39 @@ function openDeveloperAgentMonitorWindow() {
   return { success: true };
 }
 
+/**
+ * H-8：单实例锁。
+ * 不加锁时双击两次图标会起两个进程，二者共享同一个 SQLite 与工作区目录：
+ * 启动时的 schema 迁移、孤儿生图清理、回收站清理可能删掉对方正在使用但尚未落库引用的文件，
+ * 槽位快照/恢复同时写同一目录也会互相覆盖。这里在任何初始化之前先抢锁。
+ */
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+/** 单实例被拦下时用于聚焦的窗口引用：registerIpcHandlers 的 mainWindow 是函数内局部变量，这里单独持有。 */
+let mainWindowRef = null;
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    // 第二个实例被拦下时，把已有窗口恢复到前台。
+    const target = mainWindowRef && !mainWindowRef.isDestroyed() ? mainWindowRef : null;
+    if (target) {
+      try {
+        if (target.isMinimized()) target.restore();
+        target.show();
+        target.focus();
+      } catch {
+        // 窗口已销毁时忽略
+      }
+    }
+  });
+}
+
 app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return;
   nativeTheme.themeSource = 'light';
   registerAssetProtocol();
   const mainWindow = createMainWindow();
+  mainWindowRef = mainWindow;
   scheduleGpuStartupProbeClear(mainWindow);
   services = registerIpcHandlers({
     app,
@@ -516,7 +545,7 @@ app.whenReady().then(() => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+      mainWindowRef = createMainWindow();
     }
   });
   startLogCleanup(app);

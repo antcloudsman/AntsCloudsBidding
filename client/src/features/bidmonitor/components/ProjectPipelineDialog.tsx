@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppDialog, ProgressBar, useToast } from '../../../shared/ui';
+import { AppDialog, ProgressBar, usePromptDialog, useToast } from '../../../shared/ui';
 import type { BidProject, CheckGateStatus, CheckIssue, CheckType } from '../../../shared/types';
 import type { TechnicalPlanState } from '../../technical-plan/types';
 import { defaultContentGenerationOptions } from '../../technical-plan/contentGenerationOptions';
@@ -38,6 +38,8 @@ export default function ProjectPipelineDialog({
   onUploadTender,
 }: ProjectPipelineDialogProps) {
   const { showToast } = useToast();
+  /** H-6：应用内输入弹窗（替代 Electron 不支持的 window.prompt）。 */
+  const promptDialog = usePromptDialog();
   const [state, setState] = useState<TechnicalPlanState | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<PipelineStepId | ''>('');
@@ -353,19 +355,22 @@ export default function ProjectPipelineDialog({
       await ensureBound();
       let overrideReason = '';
       if (!gate?.ok) {
-        const input = window.prompt(
-          `检查门禁未通过${checkSummary ? `（${checkSummary}）` : ''}。如确需导出，请填写跳过原因（会记入项目事件）：`,
-          '',
-        );
+        /**
+         * H-6：Electron 渲染层没有 window.prompt（调用即抛错，会被当成"导出失败"）。
+         * 改为应用内弹窗收集跳过原因。
+         */
+        const input = await promptDialog.ask({
+          title: '跳过检查门禁',
+          description: `检查门禁未通过${checkSummary ? `（${checkSummary}）` : ''}。如确需导出，请填写跳过原因，会记入项目事件。`,
+          placeholder: '例如：客户要求先出草案，检查稍后补做',
+          requiredMessage: '跳过检查必须填写原因',
+          confirmLabel: '继续导出',
+        });
         if (input === null) {
           setLastMessage('已取消导出');
           return;
         }
-        overrideReason = input.trim();
-        if (!overrideReason) {
-          setLastMessage('跳过检查必须填写原因');
-          return;
-        }
+        overrideReason = input;
       }
       let outputPath = '';
       if (silentExportDir) {
@@ -638,6 +643,8 @@ export default function ProjectPipelineDialog({
           }}
         />
       ) : null}
+      {/* H-6：跳过检查原因等必填输入的应用内弹窗 */}
+      {promptDialog.dialog}
     </AppDialog>
   );
 }

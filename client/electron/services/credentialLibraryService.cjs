@@ -191,6 +191,18 @@ function decryptAtRest(column, value) {
   }
 }
 
+/**
+ * H-1：解密失败时读取路径返回空串（换机器/换系统用户/无密钥环），
+ * 而保存是"整行回写"，空串会把库里的密文覆盖掉且不可恢复。
+ * 规则：新值为空、且库里同列仍是密文时，保留库里的密文不写。
+ * （用户确实要清空敏感字段时，重新输入一次再保存即可；不会因为"看不到"而误清。）
+ */
+function shouldKeepExistingCiphertext(existingRow, column, nextValue) {
+  if (text(nextValue)) return false;
+  const current = existingRow?.[column];
+  return typeof current === 'string' && current.startsWith(ENC_PREFIX);
+}
+
 const recordConfigs = {
   certificate: {
     table: 'credential_library_certificates',
@@ -690,14 +702,22 @@ function createCredentialLibraryService({ app, db, getSensitiveStoragePolicy }) 
 
     const entries = Object.entries(profileFieldColumns).filter(([property]) => Object.prototype.hasOwnProperty.call(partial || {}, property));
     if (entries.length) {
+      // H-1：只跳过"新值为空且库里是密文"的列，其余列照常写入。
+      const existing = db.prepare('SELECT * FROM credential_library_profile WHERE id = 1').get();
       const values = { updated_at: timestamp };
-      const assignments = entries.map(([property, column]) => {
+      const assignments = [];
+      for (const [property, column] of entries) {
+        if (property !== 'watermarkEnabled' && shouldKeepExistingCiphertext(existing, column, partial[property])) {
+          continue;
+        }
         values[column] = property === 'watermarkEnabled'
           ? (partial[property] ? 1 : 0)
           : encryptAtRest(column, partial[property], currentPolicy());
-        return `${column} = @${column}`;
-      });
-      db.prepare(`UPDATE credential_library_profile SET ${assignments.join(', ')}, updated_at = @updated_at WHERE id = 1`).run(values);
+        assignments.push(`${column} = @${column}`);
+      }
+      if (assignments.length) {
+        db.prepare(`UPDATE credential_library_profile SET ${assignments.join(', ')}, updated_at = @updated_at WHERE id = 1`).run(values);
+      }
     }
   }
 
@@ -803,16 +823,20 @@ function createCredentialLibraryService({ app, db, getSensitiveStoragePolicy }) 
       : [];
     const copied = copyNewImages(ownerType, recordId, payload?.newImages);
 
+    // H-1：整行回写前先读旧行；"新值为空且库里是密文"的列不参与写入，避免把密文清空。
+    const existingRecord = db.prepare(`SELECT * FROM ${config.table} WHERE ${config.idColumn} = ?`).get(recordId);
+    const writableEntries = Object.entries(config.fields)
+      .filter(([property, column]) => !shouldKeepExistingCiphertext(existingRecord, column, record[property]));
     const values = {
       [config.idColumn]: recordId,
       created_at: timestamp,
       updated_at: timestamp,
     };
-  for (const [property, column] of Object.entries(config.fields)) {
+    for (const [property, column] of writableEntries) {
       values[column] = encryptAtRest(column, record[property], currentPolicy());
-  }
-    const columns = [config.idColumn, ...Object.values(config.fields), 'created_at', 'updated_at'];
-    const updates = [...Object.values(config.fields), 'updated_at'].map((column) => `${column} = excluded.${column}`);
+    }
+    const columns = [config.idColumn, ...writableEntries.map(([, column]) => column), 'created_at', 'updated_at'];
+    const updates = [...writableEntries.map(([, column]) => column), 'updated_at'].map((column) => `${column} = excluded.${column}`);
 
     try {
       db.transaction(() => {

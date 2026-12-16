@@ -191,8 +191,12 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     // 3) 真渲染：多数平台把附件块交给前端 JS 渲染，静态 HTML 没有 href。
     //    用隐藏 BrowserWindow 渲染一次再取 DOM，一套代码覆盖所有 JS 渲染站点。
     const rendered = await renderAndExtractAttachments({ pageUrl });
-    if (rendered.cookieHeader || rendered.referer) {
-      renderContextCache.set(projectId, { cookieHeader: rendered.cookieHeader || '', referer: rendered.referer || pageUrl });
+    if (rendered.cookieHeader || rendered.referer || rendered.cookieByHost) {
+      renderContextCache.set(projectId, {
+        cookieHeader: rendered.cookieHeader || '',
+        cookieByHost: rendered.cookieByHost || {},
+        referer: rendered.referer || pageUrl,
+      });
     }
     const renderedAttachments = rendered.attachments.map((item) => classifyAttachment(item));
     if (renderedAttachments.length) {
@@ -238,6 +242,7 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       attachments: selected,
       targetDir,
       cookieHeader: ctx.cookieHeader || '',
+      cookieByHost: ctx.cookieByHost || {},
       referer: ctx.referer || String(project.url || ''),
     });
     const downloadedPaths = results.filter((item) => item.success && item.path).map((item) => item.path);

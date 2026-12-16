@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppDialog, useToast } from '../../../shared/ui';
+import { AppDialog, usePromptDialog, useToast } from '../../../shared/ui';
 import { useInboxUnread } from '../../../shared/hooks/useInboxUnread';
 import ProjectPipelineDialog from '../components/ProjectPipelineDialog';
 import SubscriptionPanel from '../components/SubscriptionPanel';
@@ -51,6 +51,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const { showToast } = useToast();
   const bridge = window.yibiao?.bidmonitor;
   const projectBridge = window.yibiao?.bidprojects;
+  /** H-6：应用内输入弹窗（替代 Electron 不支持的 window.prompt）。 */
+  const promptDialog = usePromptDialog();
   const bridgeMissing = !bridge;
 
   const [status, setStatus] = useState<BidMonitorEngineStatus | null>(null);
@@ -476,13 +478,19 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     }
     let reason: string | undefined;
     if (item.action === 'discard') {
-      const input = window.prompt('舍弃原因（必填，会记入项目事件）', '');
+      /**
+       * H-6：Electron 渲染层不支持 window.prompt（调用即抛错，且抛在 try 之外会变成未处理拒绝，
+       * 导致「舍弃」这个唯一弃标出口静默失效）。改用应用内弹窗。
+       */
+      const input = await promptDialog.ask({
+        title: '舍弃项目',
+        description: `${project.title}｜舍弃原因必填，会记入项目事件。`,
+        placeholder: '例如：不满足资格要求、已过截止时间',
+        requiredMessage: '舍弃必须填写原因',
+        confirmLabel: '确认舍弃',
+      });
       if (input === null) return;
-      reason = input.trim();
-      if (!reason) {
-        showToast('舍弃必须填写原因', 'info');
-        return;
-      }
+      reason = input;
     }
     setTransitionFor(project.projectId);
     try {
@@ -1290,6 +1298,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
           ) : null}
         </div>
       </AppDialog>
+      {/* H-6：舍弃原因等必填输入的应用内弹窗 */}
+      {promptDialog.dialog}
     </div>
   );
 }

@@ -254,13 +254,28 @@ function createWorkspaceSlotStore({ app, db }) {
       const existingTables = new Set(
         db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name),
       );
+      /**
+       * H-2：快照是保存时 `SELECT *` 的整行，可能包含后续版本已删除的列
+       * （v30 删 content_generation_template_id、v47 删 technical_plan_generation_config 的三个列等）。
+       * 直接按快照列名 INSERT 会报 "has no column named ..."，整个恢复事务回滚，老存档永久打不开。
+       * 这里对每张表求"快照列 ∩ 当前列"，只写入仍然存在的列；缺的列交给表默认值。
+       */
+      const tableColumns = new Map();
+      const existingColumnsOf = (table) => {
+        if (!tableColumns.has(table)) {
+          tableColumns.set(table, new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)));
+        }
+        return tableColumns.get(table);
+      };
       const restore = db.transaction(() => {
         for (const table of SLOT_TABLES) {
           if (!existingTables.has(table)) continue;
           const rows = Array.isArray(payload[table]) ? payload[table] : [];
           db.prepare(`DELETE FROM ${table}`).run();
           if (!rows.length) continue;
-          const columns = Object.keys(rows[0]);
+          const currentColumns = existingColumnsOf(table);
+          const columns = Object.keys(rows[0]).filter((column) => currentColumns.has(column));
+          if (!columns.length) continue;
           const sql = `INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map((c) => `@${c}`).join(',')})`;
           const insert = db.prepare(sql);
           for (const row of rows) {

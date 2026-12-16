@@ -1,4 +1,6 @@
 export { default as AppDialog } from './AppDialog';
+export { default as usePromptDialog } from './usePromptDialog';
+export type { PromptDialogApi, PromptDialogOptions } from './usePromptDialog';
 export type { AppDialogProps } from './AppDialog';
 export { default as AppSwitch } from './AppSwitch';
 export type { AppSwitchProps } from './AppSwitch';
