@@ -178,6 +178,7 @@ export type {
   ClauseAutoHarvestSnapshot,
   ClauseGapItem,
   ClauseGapResult,
+  ClauseGapDisposition,
   ClauseHarvestResult,
   RejectionClause,
   RejectionClauseBasis,

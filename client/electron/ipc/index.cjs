@@ -352,7 +352,12 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
   cleanupTrashDirSync(getWorkspaceTrashDir(app));
   clearOrphanedGeneratedImages(app, sqliteDatabase.db);
   const taskLogStore = createTaskLogStore({ db: sqliteDatabase.db });
-  const credentialLibraryService = createCredentialLibraryService({ app, db: sqliteDatabase.db });
+  const credentialLibraryService = createCredentialLibraryService({
+    app,
+    db: sqliteDatabase.db,
+    // configStore 在本函数稍后创建；这里只在实际读写时取值（届时已初始化）
+    getSensitiveStoragePolicy: () => configStore?.load?.()?.sensitive_storage_policy,
+  });
   const knowledgeBaseStore = createKnowledgeBaseStore({ app, db: sqliteDatabase.db });
   const knowledgeBaseService = createKnowledgeBaseService({ app, aiService, configStore, knowledgeBaseStore });
   const templateStore = createTemplateStore({ db: sqliteDatabase.db, configStore });
@@ -439,7 +444,7 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
     getTaskService: () => taskService,
   });
   clauseAutoHarvest.start();
-  registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest, clauseGapService });
+  registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, bidProjectStore, clauseAutoHarvest, clauseGapService, projectWorkspaceService });
   // 已有启用中的订阅 → 随应用启动恢复后台扫描；否则保持惰性（不拉起引擎）
   if (subscriptionStore.listSubscriptions().some((item) => item.enabled)) {
     subscriptionScanner.start();
@@ -474,6 +479,13 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
 function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerUpdateDownload, isUpdateCacheInUse, quitAndInstall, getLatestVersion, getUpdateDownloadUrl, gpuStartupState = {}, gpuTrialArg = '--yibiao-trial-hardware-acceleration', forceDisableGpuArgs = [], openDeveloperTokenStatsWindow, closeDeveloperTokenStatsWindow, openDeveloperAgentMonitorWindow, closeDeveloperAgentMonitorWindow, getRendererWindowUrl }) {
   void checkRequiredOnlineServices();
   const configStore = createConfigStore(app);
+  // 文档解析：把设置里的自定义 LibreOffice 路径注入环境变量（convert.mjs 读取 LIBREOFFICE_PATH）
+  try {
+    const configuredLibreOffice = String(configStore.load()?.libreoffice_path || '').trim();
+    if (configuredLibreOffice) process.env.LIBREOFFICE_PATH = configuredLibreOffice;
+  } catch {
+    // 配置读取失败不影响启动
+  }
   initLocalImageRenderService({ configStore });
   const licenseService = createLicenseService({ app, configStore });
   const noticeMediaCacheService = createNoticeMediaCacheService({ app });
@@ -619,7 +631,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
   registerAiIpc({ aiService });
   registerAgentIpc({ agentService });
   registerAutoConfirmationIpc({ autoConfirmationService });
-  registerFileIpc({ fileService });
+  registerFileIpc({ fileService, configStore });
   registerExportIpc({ exportService, batchExportService });
   registerSystemFontIpc({ systemFontService });
   registerDependencyIpc({ dependencyService });

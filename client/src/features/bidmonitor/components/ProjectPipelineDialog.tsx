@@ -44,6 +44,17 @@ export default function ProjectPipelineDialog({
   const [lastMessage, setLastMessage] = useState('');
   /** 本次会话已导出的文件（导出结果不在 TechnicalPlanState 里） */
   const [exportedPath, setExportedPath] = useState('');
+  /**
+   * 静默导出目录（第二轮）：选定后导出不再弹「另存为」，直接写入
+   * `${dir}\\<项目名>-<时间>.docx`；留空则保持原生对话框。
+   */
+  const [silentExportDir, setSilentExportDir] = useState(() => {
+    try {
+      return localStorage.getItem('yibiao:silent-export-dir') || '';
+    } catch {
+      return '';
+    }
+  });
   const [sectionChoiceId, setSectionChoiceId] = useState('');
   const [selectingSection, setSelectingSection] = useState(false);
   const [savingSelection, setSavingSelection] = useState(false);
@@ -316,6 +327,25 @@ export default function ProjectPipelineDialog({
    * P2：导出前复核工作区归属；成功后写 bid_project_export（绑定项目+槽位+招标文件版本+哈希），
    * 并把阶段推进到 exported。登记失败不影响文件本身，但要如实告知。
    */
+  /** 选择静默导出目录（记住上次选择；清空后恢复原生另存为）。 */
+  const pickSilentExportDir = async () => {
+    try {
+      const picked = await window.yibiao?.file?.selectDirectory({
+        title: '选择静默导出目录',
+        defaultPath: silentExportDir || undefined,
+      });
+      if (!picked?.success || !picked.path) return;
+      setSilentExportDir(picked.path);
+      try {
+        localStorage.setItem('yibiao:silent-export-dir', picked.path);
+      } catch {
+        // 记不住目录不影响本次导出
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '选择目录失败', 'error');
+    }
+  };
+
   const handleExport = async () => {
     setBusy('export');
     setLastMessage('');
@@ -337,7 +367,16 @@ export default function ProjectPipelineDialog({
           return;
         }
       }
-      const result = await window.yibiao?.export.exportWord({ source: 'technical-plan' });
+      let outputPath = '';
+      if (silentExportDir) {
+        const baseTitle = String(project?.title || project?.projectId || '标书').replace(/[\\/:*?"<>|]/g, '_').trim() || '标书';
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        outputPath = `${silentExportDir}\\${baseTitle}-${stamp}.docx`;
+      }
+      const exportPayload = outputPath
+        ? { source: 'technical-plan', output_path: outputPath, overwrite: false }
+        : { source: 'technical-plan' };
+      const result = await window.yibiao?.export.exportWord(exportPayload);
       if (!result?.success) {
         setLastMessage(result?.message || '导出未成功');
         return;
@@ -510,6 +549,31 @@ export default function ProjectPipelineDialog({
                       >
                         {busy === 'export' ? '导出中…' : step.status === 'done' ? '重新导出' : '导出 Word'}
                       </button>
+                      <button
+                        type="button"
+                        className="secondary-action"
+                        disabled={Boolean(busy)}
+                        onClick={() => void pickSilentExportDir()}
+                        title="选定目录后导出不再弹「另存为」，直接写入该目录"
+                      >
+                        选择静默导出目录
+                      </button>
+                      {silentExportDir ? (
+                        <>
+                          <span className="bm-pipe-inline-title" title={silentExportDir}>静默导出到：{silentExportDir}</span>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={Boolean(busy)}
+                            onClick={() => {
+                              setSilentExportDir('');
+                              try { localStorage.removeItem('yibiao:silent-export-dir'); } catch { /* ignore */ }
+                            }}
+                          >
+                            清除
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>

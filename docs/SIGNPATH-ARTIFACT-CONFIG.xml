@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath 制品配置模板（申请获批后导入并在 SignPath 控制台用真实产物调试）。
+  依据：https://docs.signpath.io/artifact-configuration/examples
+  说明：
+    - 工作流 sign-windows.yml 以 ZIP 形式上传 `signing-input/`（安装包 EXE + 应用主程序 EXE），
+      所以根元素为 zip-file，内部逐个匹配 pe-file。
+    - 产品名/版本元数据当前实测值（0.1.0 打包产物）：
+        ProductName    = 蚁创云智慧标书系统
+        ProductVersion = 0.1.0（与 tag 同步，模板用参数 version）
+        CompanyName    = AntsClouds contributors
+        OriginalFilename：应用主程序仍为 electron.exe（rcedit 未写该字段）。
+      win-dist.ps1 已补写 OriginalFilename（下次本地打包后生效）；CI 侧需核对。如需 SignPath 强制该属性，先在 CI 构建产物上确认值一致再启用约束。
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <!-- NSIS 安装包 -->
+    <pe-file-set product-name="蚁创云智慧标书系统" product-version="${version}" file-version="${version}"
+                 company-name="AntsClouds contributors">
+      <include path="AntsClouds-*-win-x64.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+    <!-- 应用主程序 -->
+    <pe-file-set product-name="蚁创云智慧标书系统" product-version="${version}" file-version="${version}"
+                 company-name="AntsClouds contributors">
+      <include path="蚁创云智慧标书系统.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
+

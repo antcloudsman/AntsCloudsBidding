@@ -267,6 +267,11 @@ const bridge = {
     /** 把拖拽进来的 File 对象换成本地绝对路径，供各上传区拖拽导入使用 */
     getPathForFile: (file) => webUtils.getPathForFile(file),
   },
+  /** 第二轮：文档解析组件状态（.doc/.wps 依赖本机 LibreOffice/WPS/Word）。 */
+  documentParser: {
+    status: () => ipcRenderer.invoke('document-parser:status'),
+    setLibreOfficePath: (inputPath) => ipcRenderer.invoke('document-parser:set-libreoffice-path', inputPath),
+  },
   knowledgeBase: {
     list: () => ipcRenderer.invoke('knowledge-base:list'),
     search: (request) => ipcRenderer.invoke('knowledge-base:search', request),
@@ -290,6 +295,8 @@ const bridge = {
   },
   credentialLibrary: {
     load: () => ipcRenderer.invoke('credential-library:load'),
+    getStoragePolicy: () => ipcRenderer.invoke('credential-library:get-storage-policy'),
+    setStoragePolicy: (policy) => ipcRenderer.invoke('credential-library:set-storage-policy', policy),
     importTestData: () => ipcRenderer.invoke('credential-library:import-test-data'),
     saveProfile: (partial) => ipcRenderer.invoke('credential-library:save-profile', partial),
     addProfileImages: (fieldKey, filePaths) => ipcRenderer.invoke('credential-library:add-profile-images', fieldKey, filePaths),
@@ -453,6 +460,8 @@ const bridge = {
     autoHarvestStatus: () => ipcRenderer.invoke('clause:autoharvest-status'),
     triggerAutoHarvest: (taskType) => ipcRenderer.invoke('clause:trigger-autoharvest', taskType),
     gaps: (payload) => ipcRenderer.invoke('clause:gaps', payload),
+    saveGapDisposition: (payload) => ipcRenderer.invoke('clause:gap-disposition', payload),
+    gapDispositions: (projectId) => ipcRenderer.invoke('clause:gap-dispositions', projectId),
   },
   // P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）
   subscriptions: {

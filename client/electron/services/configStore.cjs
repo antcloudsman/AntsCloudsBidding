@@ -239,6 +239,12 @@ const defaultConfig = {
   analytics_created_at: '',
   // 界面密度：standard 默认 / compact 紧凑（字号、间距、控件高度同步收紧）
   ui_density: 'standard',
+  // 敏感字段（身份证号/银行账号）存储策略：
+  // prefer-encrypt（默认）：有系统密钥环则加密；没有则允许明文并提示
+  // encrypt-only：没有密钥环就拒绝写入
+  sensitive_storage_policy: 'prefer-encrypt',
+  // 文档解析：自定义 LibreOffice（soffice）路径；留空则自动探测
+  libreoffice_path: '',
 };
 
 function createAnalyticsCreatedAt() {
@@ -568,6 +574,8 @@ function normalizeConfig(config) {
     analytics_client_id: source.analytics_client_id || defaultConfig.analytics_client_id,
     analytics_created_at: source.analytics_created_at || defaultConfig.analytics_created_at,
     ui_density: source.ui_density === 'compact' ? 'compact' : 'standard',
+    sensitive_storage_policy: source.sensitive_storage_policy === 'encrypt-only' ? 'encrypt-only' : 'prefer-encrypt',
+    libreoffice_path: typeof source.libreoffice_path === 'string' ? source.libreoffice_path.trim() : '',
   };
 }
 

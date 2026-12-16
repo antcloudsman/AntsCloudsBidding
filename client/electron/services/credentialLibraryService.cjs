@@ -140,7 +140,7 @@ function getSafeStorage() {
   return null;
 }
 
-function encryptAtRest(column, value) {
+function encryptAtRest(column, value, policy = 'prefer-encrypt') {
   const textValue = text(value);
   if (!textValue) return '';
   if (!ENCRYPTED_COLUMNS.has(column)) return textValue;
@@ -148,14 +148,15 @@ function encryptAtRest(column, value) {
   const store = getSafeStorage();
   if (!store) {
     /**
-     * M-8 密钥策略：**失败关闭（fail-closed）**。
-     * 系统密钥环不可用时拒绝写入敏感字段，而不是明文落库——
-     * 数据一旦明文写入又被备份/复制，就无法挽回；拒绝写入至少让用户立刻知道。
+     * 密钥策略（第二轮调整）：
+     * - prefer-encrypt（默认）：密钥环不可用时允许明文写入，但会告警并在页面持续提示；
+     * - encrypt-only：密钥环不可用时拒绝写入敏感字段。
      */
     if (!encryptionUnavailableWarned) {
       encryptionUnavailableWarned = true;
-      console.warn('[credential-library] 系统密钥环不可用，敏感字段写入已拒绝');
+      console.warn(`[credential-library] 系统密钥环不可用，策略=${policy}` + (policy === 'encrypt-only' ? '，敏感字段写入已拒绝' : '，敏感字段将明文存储'));
     }
+    if (policy !== 'encrypt-only') return textValue;
     const error = new Error(
       '当前系统密钥环不可用，无法安全保存身份证号/银行账号等敏感字段。'
       + '请改用有系统密钥环的桌面环境，或先留空这些字段。',
@@ -519,7 +520,29 @@ function otherMaterialFromRow(row) {
 }
 
 /** 创建资信库数据库与原图文件服务。 */
-function createCredentialLibraryService({ app, db }) {
+function createCredentialLibraryService({ app, db, getSensitiveStoragePolicy }) {
+  /** 当前策略：prefer-encrypt（默认）或 encrypt-only。 */
+  function currentPolicy() {
+    try {
+      return getSensitiveStoragePolicy?.() === 'encrypt-only' ? 'encrypt-only' : 'prefer-encrypt';
+    } catch {
+      return 'prefer-encrypt';
+    }
+  }
+  /** 是否存在未加密的敏感值（用于页面提示）。 */
+  function hasPlaintextSensitive() {
+    try {
+      const profile = db.prepare('SELECT * FROM credential_library_profile WHERE id = 1').get();
+      for (const column of ENCRYPTED_COLUMNS) {
+        const value = profile?.[column];
+        if (value && !String(value).startsWith(ENC_PREFIX)) return true;
+      }
+      const rows = db.prepare('SELECT id_number FROM credential_library_employees').all();
+      return rows.some((row) => row.id_number && !String(row.id_number).startsWith(ENC_PREFIX));
+    } catch {
+      return false;
+    }
+  }
   const rootDir = getCredentialLibraryDir(app);
   const imagesDir = path.join(rootDir, 'images');
 
@@ -564,7 +587,11 @@ function createCredentialLibraryService({ app, db }) {
   function load() {
     return {
       /** 暴露给 UI：密钥环是否可用（不可用时敏感字段写入会被拒绝）。 */
-      atRestEncryption: { available: Boolean(getSafeStorage()) },
+      atRestEncryption: {
+        available: Boolean(getSafeStorage()),
+        policy: currentPolicy(),
+        hasPlaintext: hasPlaintextSensitive(),
+      },
       profile: profileFromRow(db.prepare('SELECT * FROM credential_library_profile WHERE id = 1').get()),
       certificates: db.prepare('SELECT * FROM credential_library_certificates ORDER BY updated_at DESC, created_at DESC').all().map(certificateFromRow),
       employees: db.prepare('SELECT * FROM credential_library_employees ORDER BY updated_at DESC, created_at DESC').all().map(employeeFromRow),
@@ -667,7 +694,7 @@ function createCredentialLibraryService({ app, db }) {
       const assignments = entries.map(([property, column]) => {
         values[column] = property === 'watermarkEnabled'
           ? (partial[property] ? 1 : 0)
-          : encryptAtRest(column, partial[property]);
+          : encryptAtRest(column, partial[property], currentPolicy());
         return `${column} = @${column}`;
       });
       db.prepare(`UPDATE credential_library_profile SET ${assignments.join(', ')}, updated_at = @updated_at WHERE id = 1`).run(values);
@@ -702,7 +729,7 @@ function createCredentialLibraryService({ app, db }) {
       updated_at: timestamp,
     };
     for (const [property, column] of Object.entries(config.fields)) {
-      values[column] = encryptAtRest(column, record[property]);
+      values[column] = encryptAtRest(column, record[property], currentPolicy());
     }
     const columns = [config.idColumn, ...Object.values(config.fields), 'created_at', 'updated_at'];
     db.prepare(`
@@ -782,7 +809,7 @@ function createCredentialLibraryService({ app, db }) {
       updated_at: timestamp,
     };
   for (const [property, column] of Object.entries(config.fields)) {
-    values[column] = encryptAtRest(column, record[property]);
+      values[column] = encryptAtRest(column, record[property], currentPolicy());
   }
     const columns = [config.idColumn, ...Object.values(config.fields), 'created_at', 'updated_at'];
     const updates = [...Object.values(config.fields), 'updated_at'].map((column) => `${column} = excluded.${column}`);

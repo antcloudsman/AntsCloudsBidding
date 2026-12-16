@@ -82,6 +82,10 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [clausesOpen, setClausesOpen] = useState(false);
   const [unreadTotal, setUnreadTotal] = useState(0);
+  /** 第二轮：商机页批量静默导出（勾选项目 → 选择目录 → 逐个绑定并导出）。 */
+  const [batchExportSelected, setBatchExportSelected] = useState<Set<string>>(new Set());
+  const [batchExportBusy, setBatchExportBusy] = useState('');
+  const [batchExportMessage, setBatchExportMessage] = useState('');
   const [pipelineOpen, setPipelineOpen] = useState(false);
   const [pipelineProject, setPipelineProject] = useState<BidProject | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -295,6 +299,101 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [loadProjects]);
+
+  /** 第二轮：手动刷新（项目列表 + 当前页公告）。 */
+  const refreshMonitor = useCallback(() => {
+    void loadProjects();
+    if (ready) void loadNotices(page);
+  }, [loadProjects, loadNotices, page, ready]);
+
+  /** 第二轮：可选自动刷新间隔（关 / 30s / 60s，仅走聚合接口 listWithSummary）。 */
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(0);
+  useEffect(() => {
+    try {
+      const stored = Number(localStorage.getItem('yibiao:monitor-auto-refresh') || '0');
+      if (stored === 30 || stored === 60) setAutoRefreshSeconds(stored);
+    } catch {
+      // 读不到设置就用默认（关闭）
+    }
+  }, []);
+  useEffect(() => {
+    if (!autoRefreshSeconds) return;
+    const timer = window.setInterval(() => {
+      if (!mountedRef.current) return;
+      void loadProjects();
+    }, autoRefreshSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoRefreshSeconds, loadProjects]);
+
+  /**
+   * 第二轮：商机页批量静默导出。
+   * 逐个 ensureWorkspace → 导出到指定目录（不弹另存为）→ recordExport 登记；
+   * 结束后切回原项目。任何一步失败只记入结果，不中断整批。
+   */
+  const handleBatchExport = async () => {
+    const ids = [...batchExportSelected];
+    if (!ids.length) {
+      showToast('请先勾选要导出的项目', 'error');
+      return;
+    }
+    if (batchExportBusy) return;
+    const picked = await window.yibiao?.file?.selectDirectory({ title: '选择批量导出目录' });
+    if (!picked?.success || !picked.path) return;
+    const outputDir = picked.path;
+    let originalProjectId = '';
+    try {
+      originalProjectId = (await projectBridge.workspaceInfo())?.projectId || '';
+    } catch {
+      originalProjectId = '';
+    }
+    if (!originalProjectId) {
+      showToast('请先打开一个项目建立工作区，再执行批量导出（结束后会切回当前项目）', 'error');
+      return;
+    }
+    setBatchExportBusy('exporting');
+    setBatchExportMessage('准备批量导出…');
+    const lines: string[] = [];
+    for (let index = 0; index < ids.length; index += 1) {
+      const id = ids[index];
+      const project = (projects?.items || []).find((item) => item.projectId === id);
+      const label = project?.title || id;
+      setBatchExportMessage(`正在导出 ${index + 1}/${ids.length}：${label}`);
+      try {
+        await projectBridge.ensureWorkspace(id);
+        const base = String(label).replace(/[\\/:*?"<>|]/g, '_').trim() || id;
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        const outputPath = `${outputDir}\\${base}-${stamp}.docx`;
+        const result = await window.yibiao?.export.exportWord({
+          source: 'technical-plan',
+          output_path: outputPath,
+          overwrite: false,
+        });
+        if (!result?.success) {
+          lines.push(`✗ ${label}: ${result?.message || '导出失败'}`);
+          continue;
+        }
+        const filePath = result.path || result.target_path || outputPath;
+        try {
+          await projectBridge.recordExport({ projectId: id, filePath });
+          lines.push(`✓ ${label}: ${filePath}`);
+        } catch (recordError) {
+          lines.push(`△ ${label}: 已导出 ${filePath}，但产物登记失败：${recordError instanceof Error ? recordError.message : String(recordError)}`);
+        }
+      } catch (error) {
+        lines.push(`✗ ${label}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    try {
+      await projectBridge.ensureWorkspace(originalProjectId);
+    } catch (restoreError) {
+      lines.push(`✗ 切回原项目（${originalProjectId}）失败：${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
+    }
+    setBatchExportMessage(lines.join('\n'));
+    const okCount = lines.filter((line) => line.startsWith('✓')).length;
+    showToast(`批量导出完成：成功 ${okCount}/${ids.length}`, okCount === ids.length ? 'success' : 'error');
+    setBatchExportBusy('');
+    await loadProjects();
+  };
 
   useEffect(() => {
     if (!projectBridge) return;
@@ -777,7 +876,42 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         <div className="bm-result-head">
           <strong>{`投标项目 ${projects?.total ?? 0} 个`}</strong>
           <span>从公告建档后会出现在这里，按阶段推进</span>
+          <div className="bm-result-head-actions">
+            <button type="button" className="secondary-action" onClick={() => refreshMonitor()} disabled={loading}>
+              刷新
+            </button>
+            <select
+              aria-label="自动刷新间隔"
+              value={autoRefreshSeconds}
+              onChange={(event) => {
+                const next = Number(event.target.value) === 30 || Number(event.target.value) === 60 ? Number(event.target.value) : 0;
+                setAutoRefreshSeconds(next);
+                try { localStorage.setItem('yibiao:monitor-auto-refresh', String(next)); } catch { /* ignore */ }
+              }}
+            >
+              <option value={0}>不自动刷新</option>
+              <option value={30}>每 30 秒</option>
+              <option value={60}>每 60 秒</option>
+            </select>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={batchExportBusy === 'exporting' || batchExportSelected.size === 0}
+              onClick={() => void handleBatchExport()}
+              title="勾选项目后选择输出目录，逐个静默导出并登记产物"
+            >
+              {batchExportBusy === 'exporting' ? '批量导出中…' : `批量导出所选（${batchExportSelected.size}）`}
+            </button>
+            {batchExportSelected.size ? (
+              <button type="button" className="text-button" onClick={() => setBatchExportSelected(new Set())}>
+                清空选择
+              </button>
+            ) : null}
+          </div>
         </div>
+        {batchExportMessage ? (
+          <pre className="bm-batch-export-message">{batchExportMessage}</pre>
+        ) : null}
         {!projectBridge ? (
           <div className="bm-empty">
             <strong>当前不在桌面客户端内运行</strong>
@@ -792,6 +926,20 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
           <ul className="bm-list">
             {(projects?.items ?? []).map((project) => (
               <li key={project.projectId} className="bm-item">
+                <input
+                  type="checkbox"
+                  className="bm-item-select"
+                  aria-label={`选择项目 ${project.title}`}
+                  checked={batchExportSelected.has(project.projectId)}
+                  onChange={(event) => {
+                    setBatchExportSelected((previous) => {
+                      const next = new Set(previous);
+                      if (event.target.checked) next.add(project.projectId);
+                      else next.delete(project.projectId);
+                      return next;
+                    });
+                  }}
+                />
                 <div className="bm-item-main">
                   <span className="bm-item-title bm-item-title-static">{project.title}</span>
                   <div className="bm-item-meta">

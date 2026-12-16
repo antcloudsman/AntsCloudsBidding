@@ -74,6 +74,18 @@ function createClauseGapService({ rejectionClauseStore }) {
       .filter((item) => item.sourceCount >= minSourceCount);
 
     const gaps = [];
+    // 第二轮：把"已核对/已忽略/加入核对清单"的处置状态带回来，避免重复提示（提示仍是提示，不自动改文件）
+    const projectId = String(input.projectId || '');
+    let dispositionByClause = {};
+    if (typeof rejectionClauseStore.listGapDispositions === 'function') {
+      try {
+        dispositionByClause = Object.fromEntries(
+          rejectionClauseStore.listGapDispositions(projectId).map((item) => [item.clauseId, item]),
+        );
+      } catch {
+        dispositionByClause = {};
+      }
+    }
     let coveredCount = 0;
     for (const clause of library) {
       let best = 0;
@@ -101,6 +113,7 @@ function createClauseGapService({ rejectionClauseStore }) {
         sourceCount: clause.sourceCount,
         bestScore: Math.round(best * 100) / 100,
         closestText: bestText,
+        disposition: dispositionByClause[clause.clauseId] || null,
       });
     }
 
@@ -115,6 +128,8 @@ function createClauseGapService({ rejectionClauseStore }) {
       coveredCount,
       gapCount: gaps.length,
       gaps: gaps.slice(0, limit),
+      disposedCount: gaps.filter((item) => item.disposition && item.disposition.status).length,
+      projectId,
       summary: library.length
         ? `库中 ${library.length} 条高频条款，本次已覆盖 ${coveredCount} 条，疑似漏掉 ${gaps.length} 条`
         : `条款库里还没有出现 ≥${minSourceCount} 次的条款，先多跑几个项目再回来看`,

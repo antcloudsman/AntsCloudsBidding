@@ -93,6 +93,14 @@ function createRejectionClauseStore({ db }) {
       ON rejection_clause(category, source_count DESC);
     CREATE INDEX IF NOT EXISTS idx_rejection_clause_seen
       ON rejection_clause(last_seen_at);
+    CREATE TABLE IF NOT EXISTS clause_gap_disposition (
+      project_id TEXT NOT NULL DEFAULT '',
+      clause_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      decided_at TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (project_id, clause_id)
+    );
   `);
   // 兼容补列（老库）
   try {
@@ -266,7 +274,61 @@ function createRejectionClauseStore({ db }) {
     return { removed: true };
   }
 
-  return { harvestFromMarkdown, list, listAll, stats, remove, parseClauseMarkdown, CATEGORY_LABELS, BASIS_LABELS };
+  /* ================= 风险补全处置（第二轮） ================= */
+
+  const GAP_DISPOSITION_STATUSES = ['confirmed', 'ignored', 'added_to_checklist'];
+
+  function normalizeDispositionStatus(value) {
+    const status = String(value || '').trim();
+    return GAP_DISPOSITION_STATUSES.includes(status) ? status : '';
+  }
+
+  /** 读取某项目（或当前工作区）的处置记录。 */
+  function listGapDispositions(projectId = '') {
+    const rows = db.prepare('SELECT * FROM clause_gap_disposition WHERE project_id = ? ORDER BY decided_at DESC')
+      .all(String(projectId || ''));
+    return rows.map((row) => ({
+      projectId: row.project_id,
+      clauseId: row.clause_id,
+      status: row.status,
+      note: row.note || '',
+      decidedAt: row.decided_at || '',
+    }));
+  }
+
+  /** 保存/清除一条处置记录；status 为空表示清除。 */
+  function saveGapDisposition({ projectId = '', clauseId = '', status = '', note = '' } = {}) {
+    const id = String(clauseId || '').trim();
+    if (!id) throw new Error('缺少条款标识');
+    const pid = String(projectId || '');
+    const next = normalizeDispositionStatus(status);
+    if (!next) {
+      db.prepare('DELETE FROM clause_gap_disposition WHERE project_id = ? AND clause_id = ?').run(pid, id);
+      return { clauseId: id, status: '', note: '', decidedAt: '' };
+    }
+    const decidedAt = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO clause_gap_disposition (project_id, clause_id, status, note, decided_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(project_id, clause_id) DO UPDATE SET
+        status = excluded.status, note = excluded.note, decided_at = excluded.decided_at
+    `).run(pid, id, next, String(note || ''), decidedAt);
+    return { projectId: pid, clauseId: id, status: next, note: String(note || ''), decidedAt };
+  }
+
+  return {
+    harvestFromMarkdown,
+    list,
+    listAll,
+    stats,
+    remove,
+    parseClauseMarkdown,
+    CATEGORY_LABELS,
+    BASIS_LABELS,
+    listGapDispositions,
+    saveGapDisposition,
+    GAP_DISPOSITION_STATUSES,
+  };
 }
 
 module.exports = { createRejectionClauseStore, parseClauseMarkdown, normalizeClause, clauseHash };

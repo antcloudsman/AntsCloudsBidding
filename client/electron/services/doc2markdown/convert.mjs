@@ -1097,7 +1097,7 @@ export async function withLegacyWordDocxFile(inputPath, callback) {
   }
 }
 
-async function buildLegacyWordConversionBackends(inputPath) {
+export async function buildLegacyWordConversionBackends(inputPath) {
   const suffix = path.extname(inputPath).toLowerCase();
   const [libreOfficeCommand, windowsComBackends] = await Promise.all([
     findLibreOfficeCommand(),

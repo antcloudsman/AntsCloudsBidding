@@ -23,6 +23,7 @@ import type {
   ClauseAutoHarvestSnapshot,
   ClauseGapItem,
   ClauseGapResult,
+  ClauseGapDisposition,
   ClauseHarvestResult,
   RejectionClause,
   RejectionClauseListResult,
@@ -993,9 +994,20 @@ export interface YibiaoBridge {
     /** 选择输出目录（批量导出用）。取消时返回 canceled:true。 */
     selectDirectory: (options?: { title?: string; defaultPath?: string }) => Promise<{ success: boolean; path?: string; canceled?: boolean; message?: string }>;
     /** 把拖拽进来的 File 对象换成本地绝对路径，供各上传区拖拽导入使用 */
-    getPathForFile: (file: File) => string;
-  };
-  knowledgeBase: {
+  getPathForFile: (file: File) => string;
+};
+/** 第二轮：文档解析组件（.doc/.wps 依赖本机 LibreOffice/WPS/Word）。 */
+documentParser: {
+  status: () => Promise<{
+    ready: boolean;
+    backends: Array<{ type: string; label: string }>;
+    configuredPath: string;
+    downloadUrl: string;
+    error?: string;
+  }>;
+  setLibreOfficePath: (inputPath: string) => Promise<{ path: string }>;
+};
+knowledgeBase: {
     list: () => Promise<KnowledgeBaseIndex>;
     search: (request: KnowledgeBaseSearchRequest) => Promise<KnowledgeBaseSearchPage>;
     createFolder: (name: string) => Promise<KnowledgeFolder>;
@@ -1014,6 +1026,9 @@ export interface YibiaoBridge {
   };
   credentialLibrary: {
     load: () => Promise<CredentialLibrarySnapshot>;
+    /** 敏感字段存储策略读写（prefer-encrypt / encrypt-only）。 */
+    getStoragePolicy: () => Promise<{ policy: 'prefer-encrypt' | 'encrypt-only'; available: boolean }>;
+    setStoragePolicy: (policy: 'prefer-encrypt' | 'encrypt-only') => Promise<{ policy: 'prefer-encrypt' | 'encrypt-only' }>;
     importTestData: () => Promise<CredentialLibraryImportResult | null>;
     saveProfile: (partial: Partial<CredentialLibraryProfile>) => Promise<CredentialLibrarySnapshot>;
     addProfileImages: (fieldKey: CredentialImageFieldKey, filePaths: string[]) => Promise<CredentialLibrarySnapshot>;
@@ -1185,7 +1200,10 @@ export interface YibiaoBridge {
     autoHarvestStatus: () => Promise<ClauseAutoHarvestSnapshot | null>;
     triggerAutoHarvest: (taskType?: string) => Promise<ClauseAutoHarvestSnapshot | null>;
     /** 风险补全：用条款库比对当前招标文件是否漏了同类常见条款。 */
-    gaps: (payload?: { markdown?: string; minSourceCount?: number; threshold?: number; limit?: number }) => Promise<ClauseGapResult>;
+    gaps: (payload?: { markdown?: string; minSourceCount?: number; threshold?: number; limit?: number; projectId?: string }) => Promise<ClauseGapResult>;
+    /** 第二轮：风险补全处置（confirmed / ignored / added_to_checklist），按当前项目隔离。 */
+    saveGapDisposition: (payload: { clauseId: string; status: string; note?: string; projectId?: string }) => Promise<ClauseGapDisposition>;
+    gapDispositions: (projectId?: string) => Promise<ClauseGapDisposition[]>;
   };
   /** P1：监测订阅与站内收件箱（零配置可用，不依赖邮件/短信密钥）。 */
   subscriptions: {

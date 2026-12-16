@@ -104,3 +104,20 @@ AntsCloudsBidding/
 ## 免责声明
 
 本软件仅提供信息聚合与文档处理辅助，不保证采集到的公告完整、及时或准确，也不保证生成内容可直接投标。使用者应自行核验招标文件原文与自身资质，并对最终提交的投标文件负全部责任。
+
+---
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- 当前状态：**SignPath Foundation 申请准备中/待审批**；获批前 Windows 安装包未签名，系统可能提示"未知发布者"。详见 [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md)。
+- 团队角色：
+  - Committers and reviewers: [antcloudsman](https://github.com/antcloudsman)
+  - Approvers: [antcloudsman](https://github.com/antcloudsman)
+- 签名对象：Windows x64 安装包与应用主程序 EXE（由 GitHub Actions 从本仓库源码构建）。
+- 隐私政策：[docs/PRIVACY.md](docs/PRIVACY.md)
+
+## Privacy
+
+本程序默认不向维护者或第三方服务器上报数据。联网只发生在：你配置的模型服务、公开招投标网站采集、检查 GitHub 更新、你主动启用的可选服务。完整说明与已停用的上报项见 [docs/PRIVACY.md](docs/PRIVACY.md)。
