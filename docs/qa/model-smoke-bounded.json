@@ -1,0 +1,62 @@
+{
+  "at": "2026-12-16T07:53:40.663Z",
+  "sample": "E:\\Project\\_stage\\tender-tiny.docx",
+  "maxAiLeaves": 60,
+  "results": [
+    {
+      "k": "project",
+      "v": "40da81df"
+    },
+    {
+      "k": "model",
+      "v": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "hasKey": true
+      }
+    },
+    {
+      "k": "autoAnswer",
+      "v": "enabled-for-smoke"
+    },
+    {
+      "k": "analysis",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 18
+      }
+    },
+    {
+      "k": "outline",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 66,
+        "leaves": 59,
+        "scaleWarning": ""
+      }
+    },
+    {
+      "k": "globalFacts",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 54,
+        "count": 21
+      }
+    },
+    {
+      "k": "content",
+      "v": {
+        "status": "success",
+        "error": "",
+        "seconds": 421,
+        "sections": 59,
+        "withContent": 0,
+        "chars": 0,
+        "note": "无配图/无表格"
+      }
+    }
+  ]
+}

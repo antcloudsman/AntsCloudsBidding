@@ -9,6 +9,7 @@ const {
   filterSelectedOutline,
   stripOutlineFields,
 } = require('./technicalPlanOutline.cjs');
+const { outlineScaleWarning } = require('./outlineScaleWarning.cjs');
 const Ajv = require('ajv');
 const {
   OUTLINE_AGENT_TASK_KEY,
@@ -624,6 +625,7 @@ function countLeavesByMode(items, counts = Object.fromEntries(CONTENT_MODES.map(
   });
   return counts;
 }
+
 
 // 汇总目录层级、父节点和内容模式等确定性结构信息。
 function collectOutlineStructure(items) {
@@ -1715,6 +1717,7 @@ async function runOutlineGenerationTaskV2({ agentService, ordinaryAgentService, 
     ...logs,
     completionLog,
     ...(leafWarning ? [leafWarning] : []),
+    ...(outlineScaleWarning(finalOutline.outline) ? [outlineScaleWarning(finalOutline.outline)] : []),
   ];
   const finalTaskPatch = {
     status: 'success',

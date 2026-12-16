@@ -11,6 +11,7 @@ const {
   originalImageReferences, validateOriginalImages, ORIGINAL_RESTORATION_JSON_SCHEMA,
 } = require('./originalPlanRestoration.cjs');
 const { countReadableWords } = require('../utils/wordCount.cjs');
+const { resolveImageKindsWithAvailability } = require('./contentImageKinds.cjs');
 const { ORIGINAL_RESTORATION_AGENT_TASK_KEY } = require('./originalPlanRestorationAgentConfig.cjs');
 const { CONTENT_GENERATION_AGENT_TASK_KEY, CONTINUE_PROMPT, wasStagePrompted, buildContentGenerationFiles, runContentGenerationAgent, readContentGenerationResult } = require('./contentGenerationAgent.cjs');
 const { scanGeneratedSections, convertContentSections } = require('./contentGenerationOutput.cjs');
@@ -1443,10 +1444,33 @@ async function runContentGenerationTask({ aiService, agentService, workspaceStor
   if (!businessOnly && (!globalFactsText || storedPlan.globalFactsTask?.status !== 'success')) {
     throw new Error('请先完成全局事实设定，再生成正文');
   }
-  const generationOptions = retryFailedSections
-    ? storedPlan.contentGenerationOptions || {}
-    : payload.generationOptions || payload.generation_options || storedPlan.contentGenerationOptions || {};
-  const imageQuantity = storedPlan.contentGenerationOptions.imageQuantity;
+  /**
+   * 配图方式与数量以**本次生效的 options** 为准（复审后修复）：
+   * 早期这里读 `storedPlan.contentGenerationOptions`，payload 传入的 generationOptions 只在
+   * 局部变量里存在、不会传给 Agent，导致"调用方要求不配图/少配图"被忽略。
+   */
+  const storedOptions = storedPlan.contentGenerationOptions || {};
+  const requestedOptions = retryFailedSections
+    ? storedOptions
+    : { ...storedOptions, ...(payload.generationOptions || payload.generation_options || {}) };
+  const imageAvailability = typeof aiService.getImageModelAvailability === 'function'
+    ? aiService.getImageModelAvailability()
+    : { available: true };
+  const imagePlan = resolveImageKindsWithAvailability(requestedOptions, imageAvailability);
+  const demotedAiImages = imagePlan.demoted.includes('ai');
+  const generationOptions = demotedAiImages ? { ...requestedOptions, useAiImages: false } : requestedOptions;
+  const imageQuantity = generationOptions.imageQuantity;
+  // 把本次生效的 options 写回状态：后续 Agent 调用、重试与续跑都读同一份，避免再次漂移。
+  if (JSON.stringify(storedPlan.contentGenerationOptions || {}) !== JSON.stringify(generationOptions)) {
+    storedPlan.contentGenerationOptions = generationOptions;
+    // 直接走 store 的保存入口（内部会做归一化），避免 payload 的 options 只在本轮生效、续跑又漂回旧值。
+    if (typeof workspaceStore.saveContentGenerationOptions === 'function') {
+      workspaceStore.saveContentGenerationOptions(generationOptions);
+    }
+  }
+  if (demotedAiImages) {
+    logs = [...logs, `生图模型不可用（${imageAvailability?.message || '未配置'}），本次已自动关闭 AI 图片，其余配图方式照常生成。`];
+  }
   const aiConfig = aiService.getConfig ? aiService.getConfig() : {};
   const contentConcurrency = normalizeContentConcurrency(aiConfig.concurrency_limit);
   const tableRequirement = normalizeTableRequirement(generationOptions.tableRequirement ?? generationOptions.table_requirement);
@@ -2579,11 +2603,11 @@ async function runContentGenerationTask({ aiService, agentService, workspaceStor
         const planning = !completedStages.has('planning') && targets.length ? preparePlanning() : null;
         let layoutSnapshot;
         // 格式自检及修复为 Step02 可选项；关闭时不传检测入口，审计或去表格后直接转换 Word。
-        const layoutExporter = storedPlan.contentGenerationOptions?.layoutCheck === true
+        const layoutExporter = generationOptions?.layoutCheck === true
           ? createTechnicalPlanExport({ technicalPlanStore: workspaceStore, templateStore, agentService, openXmlHelperService, credentialLibraryService }) : null;
         result = await runContentGenerationAgent({
           agentService, aiService, resume: continuingBody || continuingLayout, planning,
-          generationOptions: storedPlan.contentGenerationOptions,
+          generationOptions,
           hasKnowledgeBase: referenceKnowledgeDocumentIds.length > 0,
           hasOriginalPlan, resolveOriginalImagePath: workspaceStore.resolveOriginalImagePath,
           signal,
@@ -2602,7 +2626,7 @@ async function runContentGenerationTask({ aiService, agentService, workspaceStor
               outline: outlineData.outline, targets, plans: storedContentPlans, sectionStates: sections,
               checkTotalWords: targets.length === leaves.length,
               projectOverview, globalFacts, globalFactsMode, wordControl,
-              generationOptions: storedPlan.contentGenerationOptions,
+              generationOptions,
               hasOriginalPlan,
               restoredContents: hasOriginalPlan ? Object.fromEntries(targets.flatMap(({ item }) => {
                 const state = getOriginalMaterialRuntimeState(item);

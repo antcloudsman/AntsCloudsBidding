@@ -1,0 +1,70 @@
+{
+  "at": "2026-12-16T07:00:25.432Z",
+  "total": 7,
+  "pass": 7,
+  "fail": 0,
+  "results": [
+    {
+      "id": "R3-1a",
+      "status": "PASS",
+      "detail": {
+        "kinds": [
+          "html",
+          "svg"
+        ],
+        "demoted": [
+          "ai"
+        ],
+        "message": "生图模型不可用（请先填写生图模型名称），本次已自动关闭 AI 图片，其余配图方式"
+      }
+    },
+    {
+      "id": "R3-1b",
+      "status": "PASS",
+      "detail": {
+        "kinds": [
+          "ai",
+          "svg"
+        ]
+      }
+    },
+    {
+      "id": "R3-1c",
+      "status": "PASS",
+      "detail": {
+        "kinds": []
+      }
+    },
+    {
+      "id": "R3-1d",
+      "status": "PASS",
+      "detail": {
+        "persisted": true,
+        "agentUsesEffective": true
+      }
+    },
+    {
+      "id": "R3-2",
+      "status": "PASS",
+      "detail": {
+        "big": "目录规模较大：共 130 个节点，其中 130 个 AI 正文小节。全量生成正文的耗时与模型用量会显著增加（实测 170",
+        "small": "no-warning"
+      }
+    },
+    {
+      "id": "R3-3",
+      "status": "PASS",
+      "detail": {
+        "code": "CONTENT_SESSION_MISSING",
+        "guided": true
+      }
+    },
+    {
+      "id": "R3-4",
+      "status": "PASS",
+      "detail": {
+        "bounded": true
+      }
+    }
+  ]
+}

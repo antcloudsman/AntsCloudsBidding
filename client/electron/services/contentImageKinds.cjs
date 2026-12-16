@@ -20,6 +20,23 @@ function resolveImageKinds(options) {
   return IMAGE_KINDS.filter(item => item.alwaysEnabled || options?.[item.optionKey] === true).map(item => item.kind);
 }
 
+/**
+ * 按"生图模型是否可用"收敛配图方式。
+ * 开启 AI 图片但生图模型未就绪时，直接把这批 AI 图拖到全部失败毫无意义：
+ * 这里降级为 SVG（与关闭 AI 时的既有降级一致），并返回可读原因供任务日志记录。
+ */
+function resolveImageKindsWithAvailability(options, availability) {
+  const kinds = resolveImageKinds(options);
+  if (!kinds.includes('ai') || availability?.available !== false) {
+    return { kinds, demoted: [], message: '' };
+  }
+  return {
+    kinds: kinds.filter((kind) => kind !== 'ai'),
+    demoted: ['ai'],
+    message: `生图模型不可用（${availability?.message || '未配置'}），本次已自动关闭 AI 图片，其余配图方式照常生成。`,
+  };
+}
+
 const enabledKinds = kinds => IMAGE_KINDS.filter(item => kinds.includes(item.kind));
 
 // 新增图片允许填写的 data-yb-generation；原图标记另行判断。
@@ -94,6 +111,6 @@ function filterTemplateSample(html, kinds) {
 }
 
 module.exports = {
-  IMAGE_KINDS, SVG_MODES, ORIGINAL_GENERATION, resolveImageKinds, allowedImageGenerations, imageKindNames, imageGenerationList, imageKindList,
+  IMAGE_KINDS, SVG_MODES, ORIGINAL_GENERATION, resolveImageKinds, resolveImageKindsWithAvailability, allowedImageGenerations, imageKindNames, imageGenerationList, imageKindList,
   renderImageKindText, buildImageTypeTable, filterTemplateSample,
 };
