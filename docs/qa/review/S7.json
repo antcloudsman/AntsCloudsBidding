@@ -1,0 +1,105 @@
+{
+  "scope": "S7-渲染层A：client/src/features/bidmonitor/**、client/src/features/technical-plan/**、client/src/features/settings/**、client/src/features/project-archive/**、client/src/app/**、client/src/components/**（effect 依赖与竞态、过期响应、轮询清理、列表详情同步、表单边界、弹窗状态、IPC 失败后的界面状态）",
+  "findings": [
+    {
+      "id": "S7-01",
+      "severity": "high",
+      "title": "Electron 渲染层不支持 window.prompt：商机「舍弃」动作完全失效且无任何提示，导出兜底与核对清单复制同源",
+      "evidence": [
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:479 — const input = window.prompt('舍弃原因（必填，会记入项目事件）', '');",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:471 — const handleTransition = async (project: BidProject, item: BidProjectAction) => {",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:1026 — onClick={() => void handleTransition(project, item)}",
+        "client/src/features/bidmonitor/components/ProjectPipelineDialog.tsx:356 — const input = window.prompt(",
+        "client/src/features/bidmonitor/components/ClauseLibraryDialog.tsx:127 — window.prompt('复制下面的核对清单：', text);"
+      ],
+      "impact": "Electron 的渲染进程不实现 window.prompt，调用会直接抛出 “prompt() is and will not be supported”。BidMonitorPage 的 window.prompt 位于 try 块之外（try 从第 488 行开始），异常变成未处理的 Promise rejection：用户点「舍弃」后界面毫无反应、没有 toast、项目状态不变，而舍弃是 P0 状态机里唯一的弃标出口。ProjectPipelineDialog.handleExport 中的 window.prompt 在 try 内，因此会在门禁未通过时把“prompt() is and will not be supported”当作导出失败原因展示，导致该路径永远无法填写跳过原因、无法导出（触发条件：已导出过一次使 exportStep=done，随后门禁被新问题打成未通过 -> 按钮仍可点）。ClauseLibraryDialog 的剪贴板失败兜底同样会抛错。全仓库 grep 只有这 3 处 window.prompt，preload.cjs 里没有任何 prompt polyfill。",
+      "fix": "删掉 window.prompt，改用应用内 AppDialog + 受控 textarea 收集原因（舍弃原因必填校验、跳过检查原因必填校验都在弹窗内做），或在 preload 里用 ipcRenderer 同步/异步实现一个替代 prompt API。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S7-02",
+      "severity": "high",
+      "title": "项目档批量导出把当前工作区留在“最后一个被导出的存档”上：恢复依赖页面内 loadedSlotId，进入页面即为空",
+      "evidence": [
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:191 — const restoreTo = loadedSlotId;",
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:203 — await bridge.load(slot.slotId);",
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:232 — if (restoreTo) {",
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:60 — const [loadedSlotId, setLoadedSlotId] = useState('');",
+        "client/electron/ipc/workspaceSlotIpc.cjs:75 — if (current?.slotId && current.slotId !== id) {"
+      ],
+      "impact": "批量导出循环里对每个勾选档案调用 workspace-slot:load，该 IPC 会用槽位数据整体替换当前工作区（DELETE+INSERT 全部技术方案表并替换文件目录）。循环结束后只有 restoreTo 有值才恢复，而 restoreTo 来自组件内 loadedSlotId——它初始为 ''，只有用户“本次访问页面里点过载入”才会被赋值，从未从后端 current.json 初始化。因此典型路径是：打开“项目档”页（loadedSlotId=''）→ 勾选若干档案 → 批量导出 → 结束时当前工作区=最后一个被导出档案的内容，用户自己的在编项目被换掉；技术方案页仍持有旧项目的内存状态，后续保存/生成会落到别的项目数据上（串项目）。主进程的自动保存只在 current.slotId 非空时触发（workspaceSlotIpc.cjs:75），current 为空（如从未载入过存档）时连这份兜底也不存在。另外「载入」按钮（第 369 行）也在没有任何确认弹窗的情况下直接替换工作区。",
+      "fix": "批量导出前用 workspaceSlots 提供当前槽位（或由主进程在 batchExport 内部完成 save→load→restore），恢复目标不要用页面局部状态；「载入」前增加确认（含“当前工作区将先自动保存/未保存内容会丢失”提示）。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S7-03",
+      "severity": "medium",
+      "title": "「重生成失效章节」循环串行提交单节重生成，后端在正文任务运行中直接拒绝：实际只重做第一个章节",
+      "evidence": [
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:650 — for (let index = 0; index < stale.length; index += 1) {",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:653 — await tasksBridge.startContentGeneration({ regenerate: true, targetItemId: node.nodeId });",
+        "client/electron/services/taskService.cjs:1981 — if (sectionRegeneration && isActiveTaskStatus(activeTasks.get('content-generation')?.status)) {",
+        "client/electron/services/taskService.cjs:1982 — throw new Error('当前正文任务正在执行，请等待完成后再修改小节');"
+      ],
+      "impact": "第一次 startContentGeneration 成功后正文任务立即进入 running；第二次循环立刻被 taskService 的 sectionRegeneration 守卫拒绝并抛错，循环中断到 catch，用户只看到“重生成失效章节失败”的错误 toast。此时第 1 个章节已经在后台重做，但 clearStale 没有执行、失效标记仍留在页面上，界面表现为“整批失败”，实际却是部分执行——既误导用户又让后续重试重复生成第一节。启用 AI 调整时更糟：taskService.cjs:1971 会先以“已启用 AI 调整”拒绝第一个请求，整批一个都没跑。",
+      "fix": "要么在主进程新增“批量按节点重生成”入口（排队串行执行到任务完成），要么前端逐节点等待任务结束（监听 onTaskEvent 到 success/error 再提交下一个），失败时不要静默丢弃已完成项、也不要无条件 clearStale。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S7-04",
+      "severity": "medium",
+      "title": "公告关键词输入每敲一个字符就发一次搜索 IPC，且无请求序号：慢的旧响应会覆盖新结果",
+      "evidence": [
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:185 — }, [bridge, ready, query, noticeType, recentDays, showToast]);",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:187 — useEffect(() => {",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:189 — void loadNotices(0);",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:177 — setResult(data);",
+        "client/src/features/bidmonitor/pages/BidMonitorPage.tsx:783 — onChange={(event) => setQuery(event.target.value)}"
+      ],
+      "impact": "loadNotices 的 useCallback 依赖 query/noticeType/recentDays，而第 187 行的 effect 依赖 loadNotices，于是“关键词”输入框的每次 onChange 都会触发一次完整搜索（与旁边「查询」按钮、Enter 触发并存，行为自相矛盾）；输入 8 个字就是 8 次 IPC 搜索。由于 loadNotices 没有请求序号/AbortController，setResult(data) 无条件执行：先发的“光”查询如果慢于后发的“光伏”查询返回，列表会显示旧关键词结果而输入框是新词，页码也被 setPage(targetPage) 回退，用户看到的结果与查询条件不一致。",
+      "fix": "给 loadNotices 加递增 requestId 并在 setResult 前比对（或把 query 拆成“已提交关键词”状态，只在按钮/Enter 时更新）；必要时对输入加 300–500ms 防抖。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S7-05",
+      "severity": "medium",
+      "title": "项目档批量导出对同名档案用 overwrite: true 写同一路径：后一份静默覆盖前一份，报表仍记为两条成功",
+      "evidence": [
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:204 — const fileName = `${slot.name || slot.slotId}.docx`.replace(/[\\\\/:*?\"<>|]/g, '_');",
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:207 — overwrite: true,",
+        "client/src/features/project-archive/pages/ProjectArchivePage.tsx:208 — tasks: [{ source: 'technical-plan', output_path: `${outputDir}\\\\${fileName}`, label: slot.name }],"
+      ],
+      "impact": "输出路径只由 manifest.name 决定，而 name 允许重复（默认名是“投标项目 YYYY-MM-DD HH:mm”，同一分钟内另存两次就会同名；用户也可手动输入同名）。批量导出勾选两个同名档案时，第二条会以 overwrite:true 覆盖第一条的 docx，结果列表里两条都是“成功”，实际磁盘只剩一个文件——前一个项目的交付物丢失且无人察觉。",
+      "fix": "文件名加 slotId 后缀（或检测同名时追加序号）并改 overwrite:false，遇同名时在结果里如实报“已跳过/重名”。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S7-06",
+      "severity": "medium",
+      "title": "检查门禁弹窗用 gate 快照初始化必查项：门禁未就绪时打开会把必查项读成空集，保存会绕过“削减必查项需二次确认”",
+      "evidence": [
+        "client/src/features/bidmonitor/components/CheckDialog.tsx:97 — setRequired(((gate?.required || []).map((item) => item.type)) as CheckType[]);",
+        "client/src/features/bidmonitor/components/CheckDialog.tsx:103 — }, [open, projectId]);",
+        "client/src/features/bidmonitor/components/CheckDialog.tsx:145 — const previous = (gate?.required || []).map((item) => item.type);",
+        "client/src/features/bidmonitor/components/ProjectPipelineDialog.tsx:104 — } catch { // 门禁读取失败不阻断界面；导出时仍会被后端拒绝"
+      ],
+      "impact": "CheckDialog 只在 open/projectId 变化时从 gate 快照初始化 required，且 effect 依赖被显式禁用（eslint-disable）。由于 ProjectPipelineDialog 的 refreshGate 是异步的、失败时被静默吞掉，用户点「打开检查与门禁」时 gate 仍为 null 是可达状态：此时弹窗里所有必查项复选框都未勾选；如果用户勾一项再点保存，saveRequired 用 previous=（空数组）算出 removed=[]，于是不会出现“将从必查项中移除…”的二次确认，直接把必查项集合覆盖成用户刚勾的一项，其余检查不再阻塞导出——正好绕过 M-6 的削弱护栏。gate 之后补齐也不会回填 required（依赖里只有 open/projectId），界面与后端长期不一致。",
+      "fix": "required 在 gate 变为非空时同步一次（改为依赖 gate?.required 的 effect 或门禁未就绪时禁用保存并提示“正在读取门禁”）；saveRequired 的 previous 与后端实时值比对而不是用快照。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S7-07",
+      "severity": "low",
+      "title": "两处“复制”按钮 await 剪贴板写入却没有 try/catch：写入被拒时既无错误提示也无成功提示，静默空转",
+      "evidence": [
+        "client/src/features/technical-plan/pages/BidAnalysisPage.tsx:498 — await navigator.clipboard.writeText(activeTaskContent);",
+        "client/src/features/technical-plan/pages/GlobalFactsPage.tsx:197 — await navigator.clipboard.writeText(draftContent);"
+      ],
+      "impact": "navigator.clipboard.writeText 在窗口失去焦点、权限策略拒绝或非安全上下文时会 reject；这两个函数没有任何 catch，拒绝后是未处理的 Promise rejection，用户点了「复制」既看不到“已复制”也看不到失败原因，只能自己判断（对照 ClauseLibraryDialog 是 wrap 过 try/catch 的）。",
+      "fix": "包 try/catch，失败时提示“复制失败，请手动选择文本”，或在失败时降级到隐藏 textarea + document.execCommand('copy')。",
+      "verified": "read-code"
+    }
+  ],
+  "coverage": "已通读（全文，非 grep）：app/AppRouter.tsx、AppShell.tsx、WorkspaceDatabaseGate.tsx、useTextModelSetupRedirect.ts、UpdateNotifier.tsx、LicenseStatusPrompt.tsx、GpuHardwareAccelerationPrompt.tsx、RequiredOnlineServicesPrompt.tsx、AgentRuntimeStatusBar.tsx、menuConfig.ts、providers/AppProviders.tsx、components/Sidebar.tsx；bidmonitor 全部 7 个文件（BidMonitorPage 1297 行、ProjectPipelineDialog 643、SubscriptionPanel 443、CheckDialog 354、ClauseLibraryDialog 部分 95-164 段、TenderVersionsDialog 194、pipelineView.ts 400）；technical-plan 的 TechnicalPlanHome 1557、ContentEditPage 1382、GenerationSettingsPage 1305、OutlineEditPage 1009、BidAnalysisPage 803、GlobalFactsPage 329、DocumentAnalysisPage 302、useTechnicalPlanWorkflow、technicalPlanStorage、BusinessFillReviewDialog、OutlineSelectionDialog、ContentWordPreview、BidSectionSelectorDialog；project-archive/ProjectArchivePage 464；settings 的 StorageSpaceDialog、OfficialRechargeDialog、OfficialInvoiceAction 全文，SettingsPage 约 620-1580 段（含全部 effect/保存/测试链路）；为判定证据还跨范围读了 electron/ipc/workspaceSlotIpc.cjs 全文、electron/services/workspaceSlotStore.cjs 110-269、electron/services/taskService.cjs 1930-2049。",
+  "notReviewed": "SettingsPage 其余约 1580-2921 行（模型列表/官方 API 面板与大量 JSX）、bidmonitor/ClauseLibraryDialog 1-94 与 165-313、businessFillDocument.tsx（327 行纯版式渲染）、ContentWordPreview 依赖的 docx-editor 库、settings 的 OfficialAccountControls/OfficialApiPanel/OfficialOrdersPanel/OfficialTransactionsPanel/OfficialRedeemAction/OfficialSourceSelect/officialDisplay/useOfficialAccount/OfficialModelSetupDialog/OfficialInvoicePanel 未逐行读（这些多为展示组件，且「敏感字段加密与策略/官方账户」等已在修复清单内）；已修复清单涉及的项（setStage、版本绑定、切工作区守卫、槽位穿越、门禁累积、存档绑定、级联删除、同步归属、listAll/listWithSummary、哈希流式、历史回填、舍弃原因、轮询单例、风险补全处置、doc/wps 探测、生图降级、目录预警、单节前导、静默导出、刷新按钮）按要求未重复上报。"
+}

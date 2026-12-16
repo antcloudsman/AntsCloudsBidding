@@ -1468,9 +1468,14 @@ async function runContentGenerationTask({ aiService, agentService, workspaceStor
       workspaceStore.saveContentGenerationOptions(generationOptions);
     }
   }
-  if (demotedAiImages) {
-    logs = [...logs, `生图模型不可用（${imageAvailability?.message || '未配置'}），本次已自动关闭 AI 图片，其余配图方式照常生成。`];
-  }
+  /**
+   * 降级提示不能在这里 push 到 logs：logs 用 let 声明在下方（约 1584 行），
+   * 在声明前赋值会抛 TDZ ReferenceError，让整个正文任务以「Cannot access 'logs' before initialization」失败。
+   * 这里只记下文案，等 logs 初始化后统一追加。
+   */
+  const imageDemotionLog = demotedAiImages
+    ? `生图模型不可用（${imageAvailability?.message || '未配置'}），本次已自动关闭 AI 图片，其余配图方式照常生成。`
+    : '';
   const aiConfig = aiService.getConfig ? aiService.getConfig() : {};
   const contentConcurrency = normalizeContentConcurrency(aiConfig.concurrency_limit);
   const tableRequirement = normalizeTableRequirement(generationOptions.tableRequirement ?? generationOptions.table_requirement);
@@ -1597,6 +1602,9 @@ async function runContentGenerationTask({ aiService, agentService, workspaceStor
     logs = [...logs, `开始重试 ${tasksToRun.length} 个失败或未完成正文小节。`];
   }
   logs = [...logs, `文本模型并发上限：${contentConcurrency}。`];
+  if (imageDemotionLog) {
+    logs = [...logs, imageDemotionLog];
+  }
   logs = [...logs, tableRequirement === 'heavy'
     ? '表格需求：大量，保持现有表格编排逻辑。'
     : tableRequirement === 'none'

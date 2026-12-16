@@ -90,6 +90,9 @@ const currentViewLifetimeBound = new WeakSet();
 // 监测引擎实例在 registerIpcHandlers 里创建，但投标项目 IPC 在 registerWorkspaceDatabaseServices 注册；
 // 两个函数不同作用域，用模块级持有者打通（创建后回填，调用时读取）。
 let sharedBidMonitorSidecar = null;
+// 订阅扫描器在 registerWorkspaceDatabaseServices 内创建，退出清理在 registerIpcHandlers 内执行；
+// 同样用模块级持有者打通，避免退出时引用到不存在的函数内变量（ReferenceError 会跳过后续关闭步骤）。
+let sharedSubscriptionScanner = null;
 
 function clearUiCurrentView() {
   pendingUiCurrentView = null;
@@ -380,6 +383,8 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
     subscriptionStore,
     getSidecar: () => sharedBidMonitorSidecar,
   });
+  // 回填模块级持有者：退出清理（closeServices）在另一个函数作用域里执行
+  sharedSubscriptionScanner = subscriptionScanner;
   const projectWorkspaceService = createProjectWorkspaceService({
     bidProjectStore,
     workspaceSlotStore,
@@ -529,18 +534,28 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
 
   // 关闭所有后台服务，并等待公告下载的临时文件清理完成。
   const closeServices = async () => {
-    await noticeMediaCacheService.close();
-    await officialAccountService.close();
-    donationService.close?.();
-    await agentService.close?.();
-    autoConfirmationService.close?.();
-    // P1：先停订阅扫描，避免退出过程中还在请求引擎
-    subscriptionScanner.stop();
-    await bidMonitorSidecar.close();
-    await openXmlHelperService.close?.();
-    await openXmlHelperService.closeBlindCheck?.();
-    duplicateCheckService?.close?.();
-    dualLayerPdfService.close();
+    // 每一步独立兜底：任何一步失败都不能阻断其后的子进程/窗口关闭，否则会残留孤儿进程。
+    const steps = [
+      ['公告缓存', () => noticeMediaCacheService.close()],
+      ['官方账户', () => officialAccountService.close()],
+      ['打赏服务', () => donationService.close?.()],
+      ['Agent 运行时', () => agentService.close?.()],
+      ['自动确认', () => autoConfirmationService.close?.()],
+      // P1：先停订阅扫描，避免退出过程中还在请求引擎
+      ['订阅扫描器', () => sharedSubscriptionScanner?.stop?.()],
+      ['监测引擎', () => bidMonitorSidecar.close()],
+      ['OpenXML 助手', () => openXmlHelperService.close?.()],
+      ['暗标助手', () => openXmlHelperService.closeBlindCheck?.()],
+      ['查重服务', () => duplicateCheckService?.close?.()],
+      ['双层 PDF', () => dualLayerPdfService.close()],
+    ];
+    for (const [label, run] of steps) {
+      try {
+        await run();
+      } catch (error) {
+        console.warn(`[ipc] 关闭${label}失败`, error?.message || String(error));
+      }
+    }
   };
 
   const closeServicesBeforeExit = async () => {

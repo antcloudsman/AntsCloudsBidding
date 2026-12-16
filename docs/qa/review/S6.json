@@ -1,0 +1,150 @@
+{
+  "scope": "S6 导出转换与文件：exportService.cjs, batchExportService.cjs, technicalPlanExport.cjs, exportFormatDefaults.cjs, systemExportTemplates.cjs, doc2markdown/convert.mjs, fileService.cjs, documentParseErrors.cjs, openXmlHelperService.cjs, dualLayerPdf/*, storageSpaceService.cjs, storageCleanupService.cjs, diagnosisSourceService.cjs, tenderAttachmentService.cjs, tenderAttachmentRenderer.cjs, tenderImpactService.cjs, bidMonitorSidecar.cjs, knowledgeBaseService.cjs（只读审查，未修改仓库、未运行应用）",
+  "findings": [
+    {
+      "id": "S6-01",
+      "severity": "high",
+      "title": "附件下载把默认 session 中所有域名的 Cookie 拼进同一个请求头，跨站泄漏会话凭据",
+      "evidence": [
+        "client/electron/services/tenderAttachmentRenderer.cjs:178 — const cookies = await win.webContents.session.cookies.get({});",
+        "client/electron/services/tenderAttachmentRenderer.cjs:182 — cookieHeader = cookies（.filter(...).map((item) => `${item.name}=${item.value}`).join('; ')，185 行）",
+        "client/electron/services/tenderAttachmentService.cjs:96 — ...(safeCookie ? { cookie: safeCookie } : {}),"
+      ],
+      "impact": "渲染公告页的隐藏窗口未指定 partition（默认 session，见 tenderAttachmentRenderer.cjs:85-97），cookies.get({}) 不带 url 过滤，返回该 session 里**全部域名**的 Cookie；随后 downloadOne 把这个整串 Cookie 头部发给附件所在的任意主机。触发条件：用户先渲染过任一公告页（该页 Cookie 落进默认 session），再点下载；只要附件 URL 指向第三方/被篡改的地址（页面里的 href 是任意外链，normalizeHrefs 只校验 http(s)），对方就会收到其他站点（含已登录的政务/交易平台）的 session Cookie，等价于跨站会话凭据外泄。",
+      "fix": "给 cookies.get 传 { url: pageUrl, session: ... } 只取目标站点 Cookie，或用 session.cookies.get({ url }) 逐主机取；下载时再按 attachment.url 的 origin 过滤一遍，禁止把所有域 Cookie 拼进一个头。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-02",
+      "severity": "medium",
+      "title": "附件下载先把整个响应读进内存再判大小上限，缺失/伪造 content-length 时可打爆主进程内存",
+      "evidence": [
+        "client/electron/services/tenderAttachmentService.cjs:108 — const buffer = Buffer.from(await response.arrayBuffer());",
+        "client/electron/services/tenderAttachmentService.cjs:110 — if (buffer.length > MAX_FILE_BYTES) {（检查发生在整包读完之后）",
+        "client/electron/services/tenderAttachmentService.cjs:103 — const contentLength = Number(response.headers.get('content-length') || 0);（缺失时按 0 处理，104 行判断不生效）"
+      ],
+      "impact": "当响应没有 content-length（chunked）或服务端给出偏小/伪造值时，会先把整个附件读进内存，之后才比较 MAX_FILE_BYTES(80MB)；下载在 Electron 主进程里执行，单个超大文件或慢速无限流响应即可造成主进程内存暴涨/崩溃（且无法在超时内中断——AbortSignal.timeout 只作用于请求，读 body 阶段同样受它限制，但内存已按块累积）。",
+      "fix": "改为流式：用 response.body.getReader() 逐块累加，累计超过 MAX_FILE_BYTES 立即 cancel() 并抛错；无 content-length 时的上限检查必须在读循环里做。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-03",
+      "severity": "medium",
+      "title": "监测引擎 manage 子进程（建账号/重置密码）无超时无强杀，挂起时整个引擎启动永久卡在 starting",
+      "evidence": [
+        "client/electron/services/bidMonitorSidecar.cjs:278 — ], { cwd: monitorRoot, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });",
+        "client/electron/services/bidMonitorSidecar.cjs:282 — proc.once('error', (error) => resolve({ ok: false, output: `${output}${error.message}` }));（只有 error/exit 两个出口，没有计时器、没有 kill）",
+        "client/electron/services/bidMonitorSidecar.cjs:386 — if (startPromise) return startPromise;"
+      ],
+      "impact": "土地次启动（账号不存在 → login 401）与密码被重置（401/429）都会走 establishSession → provisionAccount → runManage。若 manage 子进程因数据库锁、等待输入、杀毒拦截而永不退出，start() 永不 settle，startPromise 也不清空：状态停在 'starting'，此后所有 request/searchNotices/getSession 都永远 await 同一个 promise，界面无报错、只能重启软件。",
+      "fix": "runManage 里加超时（如 60s）+ 超时 proc.kill() 并 resolve({ok:false,output:'账号准备超时'})；provisionAccount 复用 runProcess 的进程树强杀逻辑。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-04",
+      "severity": "low",
+      "title": "引擎日志 engine.log 只用 appendFileSync 无限追加，且不在存储清理的扫描范围内",
+      "evidence": [
+        "client/electron/services/bidMonitorSidecar.cjs:179 — fs.appendFileSync(path.join(logDir, 'engine.log'), chunk, 'utf-8');",
+        "client/electron/services/bidMonitorSidecar.cjs:177 — const logDir = path.join(state.dataHome, 'logs');（dataHome = userData/bidmonitor，见 124 行）",
+        "client/electron/services/storageSpaceService.cjs:265 — collect: async () => (await listChildren(logsDir)).filter(...)（只扫 userData/logs，不含 userData/bidmonitor/logs）"
+      ],
+      "impact": "引擎 stdout/stderr 每块都整段追加到 engine.log，无轮转、无上限；存储空间页的“其他诊断日志”只 stat userData/logs，userData/bidmonitor/logs 永远不被统计也不被清理。长时间开着监测/采集时该文件只增不减，占用磁盘且无法通过界面回收。",
+      "fix": "appendLog 里按大小（如 5MB）轮转 engine.log.1..N 并保留最近 N 份；或把 bidmonitor/logs 纳入 storageSpaceService 的 developer-logs 收集范围。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-05",
+      "severity": "medium",
+      "title": "导出直接 writeFileSync 到用户目标路径：覆盖时先截断旧文件，写入中途失败会同时丢旧产物并留下损坏 docx",
+      "evidence": [
+        "client/electron/services/exportService.cjs:2828 — if (fs.existsSync(targetPath) && !allowOverwrite) {（overwrite=true 时跳过冲突检查，直接落到同一路径）",
+        "client/electron/services/exportService.cjs:2869 — fs.writeFileSync(targetPath, buildResult.buffer);",
+        "client/electron/services/exportService.cjs:2888 — if (repairable && !writingOutput) return handOverFailure(...);（writingOutput=true 后不再走修复分支，异常直接抛）"
+      ],
+      "impact": "writeFileSync 以 'w' 打开即截断；overwrite=true 的批量/静默导出会把上一次成功导出的 docx 先清空。若写入过程中磁盘满、被杀毒/同步盘拦截或被中断，返回失败但目标路径上留下半个文件，用户既失去旧版导出物也拿不到可打开的文档（同目录无备份）。",
+      "fix": "写到 targetPath 同目录的临时文件（`${targetPath}.tmp-${pid}`），成功后 fs.renameSync 覆盖目标；失败则删除临时文件并保留原文件。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-06",
+      "severity": "medium",
+      "title": "构建 Word 时远程图片 fetch 无超时、无大小上限，可让一次导出无限挂起或吃满内存",
+      "evidence": [
+        "client/electron/services/exportService.cjs:1569 — const response = await fetch(url);",
+        "client/electron/services/exportService.cjs:1574 — return { buffer: Buffer.from(await response.arrayBuffer()), type };",
+        "client/electron/services/exportService.cjs:1630 — loaded = await loadImageWithRetry(node.url, context, options.loadRetry);"
+      ],
+      "impact": "走 buildDocxResult 的导出（非 technical-plan 的目录/Markdown 导出，payload 里含 http(s) 图片时）会同步 await 一个既不传 signal 也不限长度的 fetch。图片主机不响应时整个导出无限期卡住（无进度、无失败、用户只能杀进程）；对方返回超大文件时主进程内存直接翻倍。",
+      "fix": "fetch(url, { signal: AbortSignal.timeout(...) }) 并检查 content-length / 用读循环限制图片字节数（如 20MB），超限按“图片无法导出”降级为文字提示。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-07",
+      "severity": "medium",
+      "title": "格式嗅探把整个文件读进内存只为取前 8 字节，随后 PDF/DOCX 解析再整读一次",
+      "evidence": [
+        "client/electron/services/doc2markdown/convert.mjs:173 — const buffer = await readFile(inputPath);",
+        "client/electron/services/doc2markdown/convert.mjs:174 — return buffer.subarray(0, bytes);",
+        "client/electron/services/doc2markdown/convert.mjs:567 — const buffer = await readFile(inputPath);（convertPdfFile 再整读一次）"
+      ],
+      "impact": "detectFileFormat 在每次导入（招标文件、知识库文档、暗标文件）都会 readFile 整个文件，只为比较头部；之后 convertPdfFile/convertDocxFile 又把同一文件整读一次，pdf.js 还会再复制一份 Uint8Array。导入几百 MB 的招标 PDF 时峰值内存约为文件大小的 3~4 倍，运行在主进程，容易触发 OOM 或长时间 GC 卡顿。",
+      "fix": "用 fs.open + read(8 字节) 只读头部（或 fs.createReadStream 读首块）；把已读到的 buffer/stream 传给后续解析阶段复用，避免重复整读。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-08",
+      "severity": "low",
+      "title": "外部转换超时强杀后立刻 rm 临时 profile/工作目录：删不掉时抛错掩盖真实原因，并残留目录",
+      "evidence": [
+        "client/electron/services/doc2markdown/convert.mjs:1415 — await runProcess(soffice, args, { timeoutMs: 180000 });（超时分支 killProcessTree 后立即 reject，未等待进程退出，见 1439-1447 行）",
+        "client/electron/services/doc2markdown/convert.mjs:1417 — await rm(profileDir, { recursive: true, force: true });（finally 内未 catch）",
+        "client/electron/services/dualLayerPdf/officePdfExport.mjs:136 — await rm(profileDir, { recursive: true, force: true });（同一模式）"
+      ],
+      "impact": "soffice 被 taskkill 强杀时文件句柄尚未释放，finally 里的 rm 很容易拿到 EBUSY/EPERM；Node 的 rm 在 maxRetries=0 时直接 reject，于是调用方拿到的是删除失败错误而不是“转换超时”（withLegacyWordDocxFile 1096 行同样问题），用户看到的提示与真实原因不符；被 kill 的进程残留 profile 目录长期堆在系统临时目录里无人清理。",
+      "fix": "rm 用 { recursive:true, force:true, maxRetries:5, retryDelay:200 } 并 .catch(() => {})（清理失败只记日志，不改写真实错误）；超时分支在 reject 前 await 进程真实退出（或先等 close 事件再删目录）。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S6-09",
+      "severity": "low",
+      "title": "变更公告比对用集合语义，行序调整或删掉一条重复行会被判成“两版完全一致”",
+      "evidence": [
+        "client/electron/services/tenderImpactService.cjs:49 — const removed = previousLines.filter((line) => !nextSet.has(line));",
+        "client/electron/services/tenderImpactService.cjs:50 — const added = nextLines.filter((line) => !previousSet.has(line));",
+        "client/electron/services/tenderImpactService.cjs:128 — const identical = removed.length === 0 && added.length === 0;"
+      ],
+      "impact": "比对只看“行集合”不看顺序与重复次数：新版把章节顺序调整（同样的行只是换了位置），或删掉 3 条相同行中的 1 条，removed/added 都会是空数组，identical=true → 界面直接给出“两版招标正文一致，通常无需重做”。用户可能因此跳过对澄清/更正版的复核。",
+      "fix": "用按行 LCS/Myers diff（或至少比对 (line,index) 序列并统计重复行数），identical 判定改为“序列完全相同”；行序或计数不同时必须 needsRework=true 并给出差异定位。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S6-10",
+      "severity": "low",
+      "title": "模板预览缓存命中时，把另一份配置的 key/bytes 交给正在等待的配置，预览内容与所选配置不一致",
+      "evidence": [
+        "client/electron/services/openXmlHelperService.cjs:522 — settleSupersededPreview({ key, ...cached });",
+        "client/electron/services/openXmlHelperService.cjs:560 — superseded.resolve(result);",
+        "client/src/features/export-format/pages/ExportFormatPage.tsx:1717 — renderedKeyRef.current = requestKey;（随后 1722 用 result.key 存 preview，1724 保存 result.bytes）"
+      ],
+      "impact": "previewPending 里排队的是配置 B，而来电的请求是配置 A 且命中缓存：B 的 promise 被 resolve 成 A 的 { key, bytes }。页面侧不看 key 是否等于本次 requestKey，只把 renderedKeyRef 记成 B、把文档存成 A，并 appliedConfigRef 记为 B；之后按 B 做的增量预览是打在 A 的文档基线上，用户看到/微调的是与当前选中模板不符的样张。触发条件：连续快速切换模板配置，且切回一个已缓存过的配置。",
+      "fix": "settleSupersededPreview 只用于“同 key”的情况；缓存分支不要结掉 previewPending（让它继续排队或直接重新生成），或给 resolve 值带上 requestedKey 并由调用方校验 key 一致后再采用。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S6-11",
+      "severity": "low",
+      "title": "sidecar 先用 net 探测空闲端口并关闭，再让引擎去绑定，存在端口竞争窗口",
+      "evidence": [
+        "client/electron/services/bidMonitorSidecar.cjs:191 — server.listen(0, '127.0.0.1', () => {",
+        "client/electron/services/bidMonitorSidecar.cjs:193 — server.close(() => resolve(port));",
+        "client/electron/services/bidMonitorSidecar.cjs:402 — const port = await findFreePort();（404 行随后才 spawn 引擎去占用该端口）"
+      ],
+      "impact": "端口在 server.close() 之后就已释放，引擎真正 bind 前本机任何进程都可能抢占：正常进程抢到 → 引擎启动失败，用户在 90s 健康检查超时后才看到错误；更极端情况下本地恶意进程先响应 /api/health（伪造 {app:'bidmonitor-workbench'}，该字段是源码里的固定字符串）即可通过 waitHealthy，从而在 establishSession 里收到引擎账号密码。",
+      "fix": "由引擎自己绑定 0 端口并把实际端口写回（或通过 stdout/文件回报），避免探测-释放-再绑定的 TOCTOU；退一步可在 waitHealthy 后再用随机 nonce（写在命令行/env 里）校验对端身份。",
+      "verified": "inferred"
+    }
+  ],
+  "coverage": "逐行通读：batchExportService.cjs(1-143)、technicalPlanExport.cjs(1-363)、exportFormatDefaults.cjs(1-302)、systemExportTemplates.cjs(1-306)、fileService.cjs(1-889)、documentParseErrors.cjs(1-88)、openXmlHelperService.cjs(1-825)、storageSpaceService.cjs(1-400)、storageCleanupService.cjs(1-150)、diagnosisSourceService.cjs(1-43)、tenderAttachmentService.cjs(1-221)、tenderAttachmentRenderer.cjs(1-240)、tenderImpactService.cjs(1-166)、bidMonitorSidecar.cjs(1-523)、dualLayerPdf/{dualLayerPdfService 1-315, pdfWriter 1-288, workerWindow 1-76, workerPreload 1-43, officePdfExport 1-204}；exportService.cjs 读了 1-400/1504-1743/2578-2941 并对其余函数做索引；doc2markdown/convert.mjs 读了 1-230/566-605/1060-1140/1390-1652 并对全部函数做索引；knowledgeBaseService.cjs 读了 23-92/1160-1350/1488-1517/2140-2321 并定向 grep 关键路径。跨文件核对：ipc/bidProjectIpc.cjs(180-259)、taskService.cjs(150-194,355-415,startManagedTask/getActiveTaskConflict)、utils/silentFileLog.cjs(全文)、utils/developerLog.cjs(1-70)、ExportFormatPage.tsx(1690-1759)。",
+  "notReviewed": "exportService.cjs 的 docx 排版主体（400-1504、1743-2578，约 2000 行）只抽查未逐行；knowledgeBaseService.cjs 其余约 1900 行（AI 分段/匹配/块合并、删除与级联）只按函数索引与关键路径抽查；convert.mjs 230-566、605-1060（Excel 渲染、PDF 表格重建）未逐行读；dualLayerPdf 的渲染侧（src 里的 dual-layer-pdf-worker 实现）与 pdfjs 页面生成逻辑未读；tenderAttachmentRenderer 的 UI 调用方（BidMonitorPage 附件选择/下载流程）未读。未运行应用、未执行 npm/构建、未写数据库，所有结论均来自代码阅读，标 inferred 的需运行时条件。"
+}
