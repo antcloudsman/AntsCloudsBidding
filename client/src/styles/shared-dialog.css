@@ -516,3 +516,32 @@
   }
 
 }
+
+/* H-6：应用内输入弹窗（替代 Electron 不支持的 window.prompt） */
+.prompt-dialog-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--yb-space-8px) var(--yb-space-10px);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: var(--yb-radius-sm);
+  background: var(--yb-bg);
+  color: var(--yb-text);
+  font-size: var(--yb-font-sm);
+  line-height: var(--yb-leading-normal);
+}
+
+.prompt-dialog-input:focus {
+  outline: none;
+  border-color: var(--yb-primary);
+}
+
+.prompt-dialog-textarea {
+  resize: vertical;
+  min-height: 88px;
+}
+
+.prompt-dialog-error {
+  margin: var(--yb-space-6px) 0 0;
+  color: var(--yb-danger-deep);
+  font-size: var(--yb-font-xs);
+}

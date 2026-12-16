@@ -124,7 +124,8 @@ export default function ClauseLibraryDialog({ open, onOpenChange }: ClauseLibrar
       await navigator.clipboard.writeText(text);
       showToast(`已复制核对清单（${selected.length} 条）到剪贴板`, 'success');
     } catch {
-      window.prompt('复制下面的核对清单：', text);
+      // H-6：Electron 渲染层没有 window.prompt，不能拿它做兜底。
+      showToast('剪贴板不可用，请手动选择清单文本复制', 'error');
     }
   };
 

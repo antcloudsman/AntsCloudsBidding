@@ -391,6 +391,31 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
     getTaskService: () => taskService,
     // 新建槽位前清空单例工作区（同步清理 technical_plan_* 与招标原件）
     resetWorkspace: () => technicalPlanStore.clearTechnicalPlan(),
+    /**
+     * H-3：查重 / 废标 / 暗标 是 id=1 的单例工作区（表与文件目录都不在槽位快照里），
+     * 切项目时必须一并清空，否则新项目会看到上一个项目的投标文件与检查结果，
+     * 同步后会把那些结果写成新项目的检查记录并放行门禁。
+     * 检查结论本身已由 bid_check_run 绑定项目与招标版本，这里清掉的只是模块草稿。
+     * 这三个 store 在本函数后面才创建，用闭包惰性读取（调用发生在 IPC 阶段，届时已初始化）。
+     */
+    resetCheckWorkspaces: () => {
+      try {
+        blindCheckStore.clearBlindCheck();
+      } catch (error) {
+        console.warn('[workspace] 清空暗标工作区失败', error?.message || String(error));
+      }
+      try {
+        duplicateCheckStore.clearDuplicateCheck();
+      } catch (error) {
+        console.warn('[workspace] 清空查重工作区失败', error?.message || String(error));
+      }
+      try {
+        const pending = rejectionCheckStore.clearRejectionCheck();
+        if (pending && typeof pending.catch === 'function') pending.catch(() => undefined);
+      } catch (error) {
+        console.warn('[workspace] 清空废标工作区失败', error?.message || String(error));
+      }
+    },
   });
   const rejectionCheckStore = createRejectionCheckStore({ app, db: sqliteDatabase.db, fileService, technicalPlanStore, taskLogStore });
   const blindCheckStore = createBlindCheckStore({ app, db: sqliteDatabase.db, taskLogStore, credentialLibraryService, fileService, technicalPlanStore });

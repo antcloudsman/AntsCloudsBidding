@@ -128,7 +128,7 @@ async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = ''
  * 批量下载：逐个尝试，单个失败不影响其余，返回成功/失败清单。
  * 不并发（避免对同一站点造成压力）。
  */
-async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress, cookieHeader = '', referer = '' }) {
+async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress, cookieHeader = '', cookieByHost = {}, referer = '' }) {
   const results = [];
   for (let index = 0; index < attachments.length; index += 1) {
     // 服务端重新分类：不信任渲染进程传来的 kind/extension（避免把压缩包伪装成可解析文件）。
@@ -139,7 +139,18 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
     }
     onProgress?.({ index, total: attachments.length, name: attachment.name });
     try {
-      const downloaded = await downloadOne({ attachment, targetDir, fetchImpl, cookieHeader, referer });
+      /**
+       * H-5：优先用「该附件宿主」的 Cookie。没有对应宿主条目时不再回退到页面 Cookie，
+       * 否则页面里的第三方外链附件仍会收到公告站点的会话凭据。
+       */
+      let hostCookie = '';
+      try {
+        const host = new URL(attachment.url).host;
+        hostCookie = Object.prototype.hasOwnProperty.call(cookieByHost, host) ? String(cookieByHost[host] || '') : '';
+      } catch {
+        hostCookie = '';
+      }
+      const downloaded = await downloadOne({ attachment, targetDir, fetchImpl, cookieHeader: hostCookie, referer });
       results.push({ ...attachment, success: true, path: downloaded.path, bytes: downloaded.bytes });
     } catch (error) {
       results.push({ ...attachment, success: false, reason: error?.message || String(error) });

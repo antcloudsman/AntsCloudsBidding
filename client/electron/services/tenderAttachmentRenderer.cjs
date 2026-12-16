@@ -24,6 +24,22 @@ const DOC_EXTENSION_RE = /\.(?:docx?|pdf|xlsx?|wps|zip|rar|txt)$/i;
 
 let rendering = false;
 
+/**
+ * H-5：按单个 URL 取 Cookie，只返回该 URL 适用的条目。
+ * 之前用 `cookies.get({})` 取全域名 Cookie，会把其它站点的会话凭据一起发给附件主机。
+ */
+async function cookieHeaderForUrl(session, targetUrl, asciiOnly) {
+  try {
+    const cookies = await session.cookies.get({ url: String(targetUrl || '') });
+    return cookies
+      .filter((item) => item.value && asciiOnly.test(item.name) && asciiOnly.test(item.value))
+      .map((item) => `${item.name}=${item.value}`)
+      .join('; ');
+  } catch {
+    return '';
+  }
+}
+
 function normalizeHrefs(rawAnchors, pageUrl) {
   const seen = new Set();
   const found = [];
@@ -173,16 +189,24 @@ async function renderAndExtractAttachments({ pageUrl, timeoutMs = DEFAULT_TIMEOU
     };
     // 复用该窗口的会话：不少平台的下载接口需要同一次会话的 Cookie + Referer，
     // 否则直接返回登录页/HTML。这里把 cookie 串与 referer 一并交给下载层。
+    //
+    // H-5：不能把默认 session 里「所有域名」的 Cookie 拼成一个头再发给任意附件主机
+    // （公告页里可能有第三方外链，等于把其他站点的会话凭据送出去）。
+    // 按宿主分别取 Cookie：页面宿主 + 每个附件链接的宿主，逐主机过滤后再交给下载层。
     let cookieHeader = '';
+    const cookieByHost = {};
     try {
-      const cookies = await win.webContents.session.cookies.get({});
       // HTTP 头必须是 ByteString：cookie 里混入非 ASCII（中文、埋点数据）会让 fetch 直接抛错。
       // 这类 cookie 对下载接口也无意义，直接剔除。
       const asciiOnly = /^[\x20-\x7E]*$/;
-      cookieHeader = cookies
-        .filter((item) => item.value && asciiOnly.test(item.name) && asciiOnly.test(item.value))
-        .map((item) => `${item.name}=${item.value}`)
-        .join('; ');
+      const pageCookieHeader = await cookieHeaderForUrl(win.webContents.session, url, asciiOnly);
+      cookieHeader = pageCookieHeader;
+      for (const attachment of attachments) {
+        let host = '';
+        try { host = new URL(attachment.url).host; } catch { host = ''; }
+        if (!host || Object.prototype.hasOwnProperty.call(cookieByHost, host)) continue;
+        cookieByHost[host] = await cookieHeaderForUrl(win.webContents.session, attachment.url, asciiOnly);
+      }
     } catch {
       cookieHeader = '';
     }
@@ -216,6 +240,7 @@ async function renderAndExtractAttachments({ pageUrl, timeoutMs = DEFAULT_TIMEOU
       loginRequired,
       loginEvidence: loginRequired ? loginProbe : null,
       cookieHeader,
+      cookieByHost,
       referer: url,
       message: attachments.length
         ? `渲染页面后解析到 ${attachments.length} 个附件`
