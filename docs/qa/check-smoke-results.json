@@ -1,0 +1,91 @@
+{
+  "at": "2026-12-16T08:41:38.098Z",
+  "tender": "E:\\Project\\_stage\\tender-tiny.docx",
+  "bid": "E:\\Project\\_stage\\archive-out\\示例项目A.docx",
+  "results": [
+    {
+      "k": "autoAnswer",
+      "v": "enabled-for-smoke"
+    },
+    {
+      "k": "project",
+      "v": "09c782c2"
+    },
+    {
+      "k": "blindStart",
+      "v": "ok"
+    },
+    {
+      "k": "blind",
+      "v": {
+        "task": "success",
+        "taskError": "",
+        "resultStatus": "success",
+        "resultError": "",
+        "groups": 19,
+        "ruleErrors": 0,
+        "reviewStatus": "success",
+        "reviewError": "",
+        "reviewFindings": 0,
+        "issues": 22
+      }
+    },
+    {
+      "k": "blindPresetExtraction",
+      "v": {
+        "start": "ok",
+        "task": "error",
+        "error": "未在招标文件中找到技术标排版要求（字体、字号、行距、页边距等）。如果是扫描版 PDF，请在设置中改用 MinerU 解析后重试",
+        "lastLog": "正在定位格式条款"
+      }
+    },
+    {
+      "k": "rejectionSetup",
+      "v": {
+        "tender": true,
+        "tenderChars": 416,
+        "bids": 1,
+        "bidChars": 58521
+      }
+    },
+    {
+      "k": "rejectionItemsStart",
+      "v": "ok"
+    },
+    {
+      "k": "rejectionItems",
+      "v": {
+        "status": "success",
+        "error": "",
+        "chars": 514,
+        "preview": "# 招标文件中明确提到的\n\n## 无效投标\n- 未按要求密封和签字盖章的，投标无效。\n- 报价超过最高限价的，投标无效。\n- 未提交投标保证金的，投标无效。\n\n## 废标项\n- 招标文件未提及\n\n# 此类标书还可能涉及的\n\n## 无效投标\n- 投标文件未在响应文件递交截止时间（2026 年 12 月 30 日 9:00"
+      }
+    },
+    {
+      "k": "rejectionCheckStart",
+      "v": "ok"
+    },
+    {
+      "k": "rejectionCheck",
+      "v": {
+        "task": "success",
+        "taskError": "",
+        "rejection": {
+          "status": "success",
+          "error": "",
+          "findings": 1
+        },
+        "typo": {
+          "status": "success",
+          "error": "",
+          "findings": 1
+        },
+        "logic": {
+          "status": "success",
+          "error": "",
+          "findings": 6
+        }
+      }
+    }
+  ]
+}
