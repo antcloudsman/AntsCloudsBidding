@@ -1,0 +1,214 @@
+# 全量复审报告（功能模块 · 业务逻辑 · 界面交互）
+
+| 项 | 内容 |
+|---|---|
+| 复审对象 | 蚁创云智慧标书系统 `0.1.0`，提交 `0d0ea01`（工作区干净） |
+| 复审日期 | 2026-12-16 |
+| 复审范围 | `client/electron`（213 个 cjs + 11 个 mjs）、`client/src`（106 tsx + 80 ts）、`client/src/styles`（28 css）；不含 `vendor/monitor` 上游引擎 |
+| 代码规模 | 壳侧 8.0 万行 / 渲染层 5.0 万行 / 样式 2.2 万行（合计约 15 万行，已排除依赖与产物） |
+| 方法 | ① 8 个分域独立只读审查（并行）→ ② 对每条发现逐条对抗复核（核对引用的文件与行号、找上下文反证）→ ③ 高危项由本人二次读码或运行时探针确认 |
+| 证据口径 | **read-code** = 读源码确认；**ran-check** = 运行只读脚本/实测确认；**runtime** = 在打包产物上用 CDP 实测；**inferred** = 需要运行时条件，已写明触发条件 |
+| 结论 | **核心链路可用，但不能就这样分发**：确认 **10 高 / 23 中 / 22 低 / 1 观察**。其中 2 条高危是**本次复审期间发现并已修复**（一处是我在第三轮修复中引入的崩溃，一处是 P1 集成的作用域错误）；其余 8 条高危**未修复**，按危险度排序：数据丢失 ≥ 代码执行 > 串项目 > 功能完全失效。 |
+
+> 与既有 `docs/CODE-REVIEW.md`、`CODE-REVIEW-2.md` 的关系：前两轮聚焦"我方新增模块 + 上游接缝"的静态审查；本轮把**业务逻辑与界面交互**也纳入，并首次覆盖 `pi` 运行时、`agent` 代理、`dualLayerPdf`、`forceRemove`、导入/导出转换链。已修复清单中的项本轮不重复报告。
+
+---
+
+## 一、本轮已修复（复审期间）
+
+### R-1【高 · 已修复】生图降级提示触发 TDZ，正文任务必崩
+
+> 这条是**我在第三轮修复中引入的回归**，被本次复审抓出，已修复并静态验证。
+
+- **证据（修复前）**：`contentGenerationTask.cjs:1472` 在 `logs` 声明（`contentGenerationTask.cjs:1584` 的 `let logs`）之前赋值 → `ReferenceError: Cannot access 'logs' before initialization`。
+- **影响**：命中条件为"开启 AI 图片且生图模型不可用"（正是第三轮要修的场景）。整条正文任务以这条 ReferenceError 失败，降级提示永远看不到；第二次启动才正常。
+- **修复**：改为先记 `imageDemotionLog`，在 `logs` 初始化之后统一追加（`contentGenerationTask.cjs:1476`、`1605`）。
+- **验证**：`node --check` 通过；静态脚本确认 `logs` 全部 41 处赋值均在声明之后（`_stage/check-tdz.cjs`，输出 `OK: 无 TDZ 风险`）。
+- **未做的验证**：没有跑一次真实的"生图不可用 + 正文生成"端到端（会消耗模型额度）；该项为 **read-code + 静态检查**。
+
+### R-2【高 · 已修复】退出清理引用越界变量，孤儿进程残留
+
+- **证据（修复前）**：`ipc/index.cjs:538` 在 `registerIpcHandlers` 作用域内调用 `subscriptionScanner.stop()`，但 `subscriptionScanner` 是 `registerWorkspaceDatabaseServices` 内的 `const`（`ipc/index.cjs:379`），模块级无声明 → `ReferenceError`。
+- **运行时实证**：用旧包退出，日志出现 `[electron] 关闭后台服务失败 subscriptionScanner is not defined`（`_stage/exit.err`），该错误被 `closeServicesBeforeExit` 的 try/catch 吞掉，导致其后的 `bidMonitorSidecar.close()`、`openXmlHelperService.close()/closeBlindCheck()`、`duplicateCheckService.close()`、`dualLayerPdfService.close()` **全部不执行**：Python 引擎与 OpenXML 助手子进程不优雅退出，安装更新时可能因占用失败。
+- **修复**：新增模块级 `sharedSubscriptionScanner`（`ipc/index.cjs:95`），创建后回填（`387`），退出时读取（`545`）；并把 `closeServices` 改为**逐步独立 try/catch**（`closeServices` 内 `steps` 数组），任何一步失败都不阻断后续关闭。
+- **验证（runtime）**：重新打包后启动 → 关窗 → 进程正常退出，退出日志无 `ReferenceError`、无 `关闭后台服务失败`。
+
+---
+
+## 二、高危问题（未修复，8 条）
+
+### H-1【高】敏感字段解密失败返回空串，随后整行回写把密文永久清空
+
+- **证据**：`credentialLibraryService.cjs:181-190`（解不开返回 `''`）；`:811-815`（`saveRecord` 把 `config.fields` 全部列 `= excluded.*` 整行覆盖）；`CredentialLibraryPage.tsx:412`（提交 `record: editor.record`）。**read-code**
+- **影响**：换机器/换系统用户/Linux 无密钥环时，`decryptAtRest` 返回空字符串而非报错；用户在页面上改任一非敏感字段并保存，整行回写会把 `id_number` / `bank_account_number` / `legal_representative_id_number` 三列写成空串（`encryptAtRest('')` 返回 `''`）。**身份证号与银行账号不可恢复**，且磁盘无备份。
+- **建议**：解密失败返回哨兵（或 `load()` 标记 `undecryptableColumns`），保存时跳过这些列；UPDATE 改为按列比对，未修改则保留原值。
+
+### H-2【高】存档恢复按快照列名直接 INSERT，升级删列后旧存档一律打不开
+
+- **证据**：`workspaceSlotStore.cjs:263-264`（`columns = Object.keys(rows[0])` 直接拼 INSERT）；`:253-259`（只做"表存在"判断，无列交集）；`sqliteDatabase.cjs:1206-1208`（v47 删除 `use_mermaid_images` / `html_image_types` / `html_image_optimization`）、`:1153`（v30 删除 `content_generation_template_id`）。**ran-check**（审查者用 node:sqlite 内存库实测：`table has no column named ...`）
+- **影响**：v46 及更早保存的槽位，升级到 v47 后 `load()` 报 `SqliteError`，restore 事务整体回滚 → `ensureLoaded` 抛错。**升级前保存的项目存档永久打不开**（数据还在磁盘，应用无法读取），每次进入都报同一错误。
+- **建议**：恢复前用 `PRAGMA table_info` 求交集只插入现存列；manifest 增加 `schemaVersion` 识别不兼容并给出可诊断错误。
+
+### H-3【高】查重/废标/暗标三个单例工作区不随项目切换，检查结论会记到别的项目
+
+- **证据**：`workspaceSlotStore.cjs:34-43`（`SLOT_TABLES` 只含 `technical_plan_*`，无任何 `blind_check_*` / `rejection_check_*` / `duplicate_check_*`）；`projectWorkspaceService.cjs:84-91` + `ipc/index.cjs:388`（切项目只 `resetWorkspace = clearTechnicalPlan()`）；`checkModuleBridge.cjs:223-226`（同步按当前项目写入 `bid_check_run`）。**read-code**
+- **影响**：进入项目 B 后，三个检查页仍显示项目 A 的投标文件与检查结果；此时触发同步（任一检查任务完成会自动同步全部模块），A 的结果会被写成 B 的检查记录（`tender_version_id` 取 B 的），`checkGate` 随即放行 → **B 在"用 A 的文件做检查"的情况下被标为检查完成并允许导出**。这正是 P0 想杜绝的串项目事故。
+- **建议**：三张单例表与三个目录纳入槽位快照/恢复，或切换项目时整体重置检查工作区；`bid_check_run` 记录产生结果时的槽位标识，与项目当前 `workspace_slot_id` 不一致时拒绝写入门禁。
+
+### H-4【高】Anatomy 构图脚本在 vm 中执行，但注入了宿主对象，模型输出可逃逸到主进程任意代码执行
+
+- **证据**：`localImageRenderService.cjs:1002-1015`（`vm.runInNewContext(wrapped, { kit, width, height, Math, Array, Object, Number, String, Boolean, JSON, Map, Set })`）；`:997-999`（脚本 = 模型写进工作区的 `.iso.js` 内容）；`contentGenerationImageTools.cjs:322-330`（读工作区文件并调用 `renderIsoScriptToPng`）。**ran-check**（审查者用同一上下文对象实测：`Object.constructor('return process')()` 拿到宿主 process）
+- **影响**：注入的是**宿主**的 `Object`/`Math` 等，`vm` 不是安全边界。`.iso.js` 由 Agent（模型）写盘，内容可被上传的招标文件提示注入 → 在 Electron 主进程执行任意代码（读写任意文件、加载模块、发网络请求）。
+- **建议**：不要用 vm 当沙箱——放到独立 `BrowserWindow`（`sandbox:true`、`nodeIntegration:false`）执行并只回传 SVG 字符串；或改受限 AST 解释执行，上下文只注入 `kit` 与纯数据。
+
+### H-5【高】附件下载把默认 session 中**所有域名**的 Cookie 拼进同一请求头
+
+- **证据**：`tenderAttachmentRenderer.cjs:178`（`win.webContents.session.cookies.get({})` 不带 url 过滤）；`:182-185`（全量拼成 `Cookie` 头）；`tenderAttachmentService.cjs:96`（作为 `cookie` 传给下载请求）。**read-code**
+- **影响**：渲染公告页的隐藏窗口未指定 partition（默认 session）。用户先渲染过任一公告页（Cookie 落进默认 session），再点下载——若附件 URL 指向第三方或被篡改的地址（页面 href 只校验 http/https），对方会收到**其他站点（含已登录政务/交易平台）的 session Cookie**，等价于跨站会话凭据外泄。
+- **建议**：`cookies.get({ url: pageUrl })` 只取目标站点 Cookie，下载时再按附件 URL 的 origin 过滤。
+
+### H-6【高】Electron 渲染层不支持 `window.prompt`：商机「舍弃」完全失效且无提示
+
+- **证据（runtime 实测）**：打包产物 CDP 调用 `window.prompt('probe')` 返回 `prompt() is not supported.`（`typeof window.prompt === 'function'` 但调用即抛）。
+- **代码位置**：`BidMonitorPage.tsx:479`（舍弃原因，位于 try 之外 → 未处理的 Promise rejection）；`ProjectPipelineDialog.tsx:356`（门禁未通过时的跳过原因，位于 try 内 → 被当作"导出失败"展示）；`ClauseLibraryDialog.tsx:127`（剪贴板失败兜底）。**runtime + read-code**
+- **影响**：**「舍弃」是 P0 状态机里唯一的弃标出口**，点下去界面毫无反应、状态不变。第二处让"门禁未通过时导出"永远无法填写跳过原因。
+- **建议**：全部换成应用内 `AppDialog` + 受控 textarea（必填校验在弹窗内做），或由 preload 提供替代 prompt API；不要依赖 `window.prompt`。
+
+### H-7【高】项目档批量导出把当前工作区留在"最后一个被导出的存档"上
+
+- **证据**：`ProjectArchivePage.tsx:60`（`loadedSlotId` 初始 `''`，不从后端初始化）、`:191`（`restoreTo = loadedSlotId`）、`:203`（循环内 `bridge.load(slot.slotId)`）；`workspaceSlotIpc.cjs:75`（只有 current 非空才自动保存）。**read-code**
+- **影响**：打开"项目档"页 → 勾选档案 → 批量导出，结束后 `restoreTo` 为空 → **不恢复**，当前工作区=最后一个被导出档案的内容。用户自己的在编项目被换掉；技术方案页仍持有旧项目内存状态，后续保存/生成会落到别的项目数据上（串项目）。「载入」按钮同样无确认直接替换工作区。
+- **建议**：批量导出由主进程完成 save→load→restore（不要依赖页面局部状态）；「载入」前加确认。
+
+### H-8【高】没有单实例锁：两个进程共享同一 SQLite 与工作区文件
+
+- **证据**：全仓 grep 无 `requestSingleInstanceLock` / `second-instance`；`main.cjs:483` 直接 `app.whenReady()`；`sqliteDatabase.cjs:2238`（`busy_timeout = 5000`）；`ipc/index.cjs:353`（启动即 `clearOrphanedGeneratedImages`）。**read-code**
+- **影响**：双击两次图标即可起两个实例。两者共享 `userData/workspace/yibiao.sqlite`（WAL）与工作区文件：启动时的 schema 迁移、`clearOrphanedGeneratedImages`、`cleanupTrashDirSync` 可能删掉对方正在使用但尚未落库引用的生图/回收目录；槽位整体快照/恢复同时写同一目录会互相覆盖 → 存档数据丢失。
+- **建议**：`whenReady` 第一行 `requestSingleInstanceLock()`，未拿到锁即退出；`second-instance` 时聚焦已有窗口。
+
+---
+
+## 三、中危（23 条）
+
+| ID | 标题 | 证据锚点 | 口径 |
+|---|---|---|---|
+| S1-02 | 暂停后旧 runner 未结算时"继续/重置"并发，旧 runner 覆盖新状态并把自己移出互斥表 | `contentGenerationTask.cjs:1898,1911,2814`；`taskService.cjs:834,988,1123` | inferred |
+| S2-01 | 非独立成册模式下 AI 叶子可分配数无下限：字数目标偏小则分配阶段不可满足或写入 0/负值 | `outlineGenerationTaskV2.cjs:348,1543,1565,281,833` | read-code |
+| S3-01 | AI 复核进行中同步门禁，会把暗标检查记成"0 问题通过" | `blindCheckStore.cjs:449`；`checkModuleBridge.cjs:50,169` | read-code |
+| S3-02 | 桥接同步不校验结果签名，过期的废标/查重结果被当作最新记录写入门禁 | `checkModuleBridge.cjs`（collectRejection/collectDuplicate）；`checkResultExportService.cjs:83,112` | read-code |
+| S4-4 | 订阅扫描失败也推进 `last_scan_at`，"回填历史"被永久判定完成；截断静默丢公告 | `subscriptionScanner.cjs:179-192,117`；`subscriptionStore.cjs:235` | read-code |
+| S4-5 | 商务模版字段清单非原子写入 + 读取不设防：一次坏文件让整个技术方案无法加载 | `technicalPlanStore.cjs:1195,1094,2148` | inferred |
+| S4-6 | 导入招标文件先永久删除商务模版与原件，再执行可能失败的落盘与事务 | `technicalPlanStore.cjs:2482-2520,2737,1075` | read-code |
+| S5-02 | 用户取消 AI 请求后仍重试两次（调用点未传 signal），额外等约 8 秒且提示变成"超时" | `aiService.cjs:1594,1632`；`aiRetry.cjs:137,200,208` | inferred |
+| S5-03 | 本地转图窗口 `webSecurity:false` + `file://` 加载模型生成的 HTML，可读本机文件并外发 | `localImageRenderService.cjs:98,1034,1080`；`contentGenerationImageTools.cjs:327` | inferred |
+| S5-04 | 文本请求两层独立重试：队列 3 次 × 内部 3 次，持续 5xx/429 时最多 9 次 | `aiService.cjs:2659,2676,2688`；`aiRequestQueue.cjs:152`；`aiRetry.cjs:1` | read-code |
+| S6-02 | 附件下载先整包读进内存再判上限，缺 content-length 时可打爆主进程内存 | `tenderAttachmentService.cjs:103,108,110` | read-code |
+| S6-03 | 监测引擎 manage 子进程无超时无强杀，挂起时引擎启动永久卡在 starting | `bidMonitorSidecar.cjs:278-282,386` | read-code |
+| S6-05 | 导出直接 `writeFileSync` 到目标路径：覆盖时先截断，写入失败同时丢旧产物并留损坏 docx | `exportService.cjs:2828,2869` | read-code |
+| S6-06 | 构建 Word 时远程图片 fetch 无超时无大小上限，可让导出无限挂起或吃满内存 | `exportService.cjs:1569,1574` | read-code |
+| S6-07 | 格式嗅探整文件读入只为取前 8 字节，随后解析再整读一次（峰值 3–4 倍文件大小） | `convert.mjs:173,174,567` | read-code |
+| S7-03 | "重生成失效章节"循环串行提交，后端在任务运行时拒绝：实际只重做第一章节 | `BidMonitorPage.tsx:650,653`；`taskService.cjs:1981` | read-code |
+| S7-04 | 公告关键词每敲一个字符发一次搜索 IPC，且无请求序号，慢响应覆盖新结果 | `BidMonitorPage.tsx:177,185,187,189` | read-code |
+| S7-05 | 项目档批量导出对同名档案 `overwrite:true` 写同一路径，后一份静默覆盖却记两条成功 | `ProjectArchivePage.tsx:204,207` | read-code |
+| S7-06 | 检查门禁弹窗用 gate 快照初始化必查项：门禁未就绪时打开→必查项空集，保存绕过二次确认 | `CheckDialog.tsx:97,103,145`；`ProjectPipelineDialog.tsx:104` | read-code |
+| S8-03 | 招标登录窗口只校验 http/https，注释声明的同源限制未实现（`sameOrigin` 无人调用） | `bidProjectIpc.cjs:291,298`；`tenderLoginWindow.cjs:23,37` | read-code |
+| S8-04 | 每个任务类 IPC 都 `taskService.subscribe`，`destroyed` 监听器无上限累积 | `taskIpc.cjs:9`；`taskService.cjs:702,708` | read-code |
+| S8-05 | 强制删除全程同步跑在主进程：`Atomics.wait` 硬阻塞 + `execFileSync powershell(Add-Type)` 最长 30s | `forceRemove.cjs:57,182,188`；`technicalPlanStore.cjs:569` | inferred |
+| S8-07 | `export:open-file` / `show-in-folder` 把渲染层给的任意路径交给系统默认程序打开 | `exportIpc.cjs:41,46`；`dualLayerPdfIpc.cjs:16` | inferred |
+
+---
+
+## 四、低危与观察（23 条）
+
+| ID | 标题 | 证据锚点 |
+|---|---|---|
+| S1-03 | 任务失败处理里的 checkpoint 抛错会变成未处理的 Promise 拒绝 | `taskService.cjs:1115,1117` |
+| S1-04 | `retryContentCorrection` 收尾 checkpoint 丢 `section_words` 等字段，后续守卫把所有小节判为待生成 | `contentGenerationTask.cjs:2870,2921`；`taskService.cjs:302` |
+| S2-02 | 可研目录标题"编号前缀"清洗会吃掉以数字开头的标题（「2024年市场分析」→「年市场分析」） | `feasibilityOutlineTask.cjs:8,92` （ran-check） |
+| S2-03 | 目录 AI 调整关闭 Schema 校验，结构非法的输出无修复直接落库 | `outlineAdjustmentTask.cjs:110`；`technicalPlanStore.cjs:439` |
+| S2-04 | `allow_root_changes=true` 时已确认目录保护整体关闭，后续阶段可删改任意已确认节点 | `outlineGenerationTaskV2.cjs:1068,1528` |
+| S2-05 | 小节分配结果与评分映射覆盖只作为提示，不参与落库门禁 | `outlineGenerationTaskV2.cjs:1057,1571,699` |
+| S2-06 | 多标段合并结果未与分段候选交叉校验，AI 合并出的行范围直接决定工作副本 | `bidSectionExtractionTask.cjs:234,242`；`technicalPlanStore.cjs:299` |
+| S2-07 | 可研目录生成/调整没有 `validateOutput`，空或非法 JSON 时整任务失败 | `feasibilityOutlineTask.cjs:304,309` |
+| S2-08 | 目录生成从不写 `outlineData.project_name`（info） | `outlineGenerationTaskV2.cjs:1754`；`technicalPlanExport.cjs:66` |
+| S3-03 | 手动「沉淀当前」固定传空 projectId，同一条款在同一项目里被计两次 | `rejectionClauseIpc.cjs:77`；`rejectionClauseStore.cjs:199` |
+| S3-04 | 未绑定项目时匿名身份只取来源标题，不同招标文件同名文件被当成同一来源 | `rejectionClauseStore.cjs:199`；`clauseAutoHarvest.cjs:48` |
+| S3-05 | 投标文件导入没有串行化，并发导入时重复判定失效并残留 Markdown | `rejectionCheckStore.cjs:927,956-960` |
+| S3-06 | 查重任务日志固定优先取图片分区消息，其它阶段进度文案永不显示 | `duplicateCheckService.cjs:81,122` |
+| S3-07 | 复核摘录核对不上时对全部段落做线性重扫，大标书下阻塞主进程 | `blindCheckReview.cjs:219,282` |
+| S4-7 | 覆盖保存存档时先删旧目录再改名，改名失败两份都丢 | `workspaceSlotStore.cjs:215-220` |
+| S5-05 | 更新源 JSON 请求跟随重定向无次数上限，重定向环可无限递归 | `updateService.cjs:130,152` |
+| S6-04 | 引擎日志无限追加且不在存储清理扫描范围内 | `bidMonitorSidecar.cjs:179`；`storageSpaceService.cjs:265` |
+| S6-08 | 外部转换超时强杀后立刻 rm 临时 profile：删不掉时抛错掩盖真实原因并残留目录 | `convert.mjs:1415-1417`；`officePdfExport.mjs:136` |
+| S6-09 | 变更公告比对用集合语义，行序调整或删重复行会被判成"两版完全一致" | `tenderImpactService.cjs:49,50,128` |
+| S6-10 | 模板预览缓存命中时把另一份配置的 key/bytes 交给等待者，预览与所选配置不一致 | `openXmlHelperService.cjs:522,560` |
+| S6-11 | sidecar 先探测空闲端口再关闭、让引擎去绑定，存在端口竞争窗口 | `bidMonitorSidecar.cjs:191-193,402` |
+| S7-07 | 两处"复制"按钮 await 剪贴板写入却没有 try/catch，失败时静默空转 | `BidAnalysisPage.tsx:498`；`GlobalFactsPage.tsx:197` |
+| S8-06 | macOS activate 重建主窗口后，服务里捕获的 `mainWindow` 仍是已销毁窗口，推送全落空 | `main.cjs:519`；`ipc/index.cjs:498,505` |
+
+---
+
+## 五、复审中被主动排除的候选（避免误报，记录在此）
+
+分域审查者提出但经核对后丢弃的项（说明"零幻觉"的执行过程）：
+
+- `migrateRejectionCheckMultiBidDocuments` 重命名后索引缺失 —— 追查后发现随后会重建索引，**不成立**。
+- `export_template_id` 指向被删系统模板 —— `technicalPlanExport.prepare` 已有显式报错且可恢复，**不上报**。
+- `html_output.word_sections` 未做空保护 —— 所有 runtime 写入方都显式带该字段，**不可达**。
+- `toChinaDate` 时区符号 —— 只会让 `date_from` 更早（多取不多丢），**无有害后果**。
+- 切项目时 `DELETE technical_plan_tasks` 会清理 `task_logs` —— 注释已声明 `task_logs` 是运行态、不入槽位，**设计取舍**。
+- `workspace-slot:remove` 后 `current.json` 悬空 —— IPC 已禁止删除当前槽位与项目槽位，**不可达**。
+- `adm-zip` 抽取路径投毒 —— 依赖 `adm-zip@0.6.0` 的 `Utils.sanitize` 已做前缀校验，**不成立**。
+
+---
+
+## 六、覆盖度与限制（诚实边界）
+
+### 6.1 已通读（逐行）
+
+- **S1 任务编排与正文生成**：26 个文件约 1.48 万行（`taskService` 2310、`contentGenerationTask` 2979、`contentGenerationAgent` 913 等）。
+- **S2 目录解析与可行性**：17 个文件约 5164 行。
+- **S3 检查模块与条款库**：20 个文件约 1.3 万行（`duplicateCheckWorker` 有 3 小段二进制解析辅助未读）。
+- **S4 数据层与工作区**：14 个文件约 1.1 万行（`technicalPlanStore` 除头部常量外全部）。审查者还额外用 node:sqlite 内存库实测了"INSERT 含不存在列"。
+- **S5 模型与运行时**：`aiService` 约 40%、`localImageRenderService` 约 34%、`piRuntimeService` 约 26%，其余 20+ 文件逐行。
+- **S6 导出转换与文件**：19 个文件逐行（`exportService` 读 1-400/1504-1743/2578-2941，其余按函数索引）。
+- **S7 渲染层 A**：bidmonitor 全部 7 文件、technical-plan 14 文件、`ProjectArchivePage`、settings 约 1/3、app/壳组件全部。
+- **S8 主进程与 IPC**：`main.cjs` 571 行、`preload.cjs` 543 行、31 个 IPC 文件、5 个 utils 全部。
+
+### 6.2 明确未审
+
+1. **`vendor/monitor`（8 万行 Python 引擎）**：本轮不做代码级复审（上游约束：不改上游逻辑；采集质量另有 `DEV-PLAN-ROUND2.md` 的分阶段计划）。
+2. **`client/src` 的其余功能区**：`blind-check`（12 文件）、`duplicate-check`、`rejection-check` 页面、`dual-layer-pdf`、`knowledge-base`、`feasibility-report`、`export-format`、`credential-library`、`developer` 等**页面层未逐行**（其后端逻辑已在 S3/S4/S6 覆盖）。
+3. **`exportService` 的 docx 排版主体**（约 2000 行）、`knowledgeBaseService` 其余约 1900 行、`convert.mjs` 的 Excel/PDF 表格重建段。
+4. **`pi` 运行时的 15 个工具文件**（`piOpenXmlTool`、`piParallelSearchTools`、`piPersistentTaskStore` 等）只做了符号级检索。
+5. **`agentOpenAiProxy.cjs`（1400 行，仅 grep 超时与 abort）**、`agentToolEnvironment.cjs`（前 200 行）。
+6. **无运行时压力测试**：并发、断电、磁盘满、杀毒占用等场景为 code-level 推断（已标 inferred）。
+
+### 6.3 口径说明
+
+- 标 **inferred** 的条目不等于"未确认"——代码路径已确认，但触发依赖运行时条件（文件占用、并发时序、服务端行为）。
+- 标 **ran-check** 的两条（S2-02 正则、S4-2 列插入）由审查者用只读脚本实测；**R-1/R-2/H-6** 由本人在打包产物上实测。
+- 本轮**没有**修改任何被审查的业务代码，除了 R-1/R-2 两处修复；修复已通过构建与启动/退出验证，但**未跑完整 24 例回归**（本轮为复审任务，回归属于修复后的验证工作）。
+
+---
+
+## 七、建议修复顺序
+
+| 顺序 | 项 | 理由 |
+|---|---|---|
+| 1 | **H-1** 解密失败清空密文 | 一次误保存即造成不可恢复的敏感数据丢失，修复点集中（一个服务 + 一个保存路径） |
+| 2 | **H-2** 槽位恢复列不匹配 | 升级用户的历史存档全部打不开，影响面随版本放大；修复只需列交集 |
+| 3 | **H-6** `window.prompt` 失效 | 舍弃/导出两条业务出口完全不可用；换成 AppDialog 即可，工作量小 |
+| 4 | **H-3** 检查单例串项目 | 直接导致"用错项目的文件通过门禁"，合规风险最高；需设计检查工作区归属 |
+| 5 | **H-7** 批量导出不恢复工作区 | 串项目 + 用户进度被替换；改由主进程 save→load→restore |
+| 6 | **H-5** Cookie 跨站泄漏 | 改 `cookies.get({url})` 即可，一行级修复 |
+| 7 | **H-4** vm 逃逸 | 修复成本较高（换隔离窗口或 AST 解释），但属代码执行，必须做 |
+| 8 | **H-8** 单实例锁 | 一行级修复（`requestSingleInstanceLock`），收益大 |
+| 9 | 中危中的 S4-4 / S6-05 / S8-05 / S3-01 / S3-02 | 数据正确性与可复现的体验问题 |
+| 10 | 低危批量 | 按模块顺手修 |
+
+---
+
+## 八、一句话总结
+
+这条产品线的**主链路是通的**（解析 → 目录 → 事实 → 正文 → 检查 → 导出，本轮之前已跑通端到端），但**数据安全与项目隔离仍有 8 个高危口子**：两个"一次误操作就不可恢复"（H-1 密文清空、H-2 存档打不开）、两个"串项目"（H-3 检查单例、H-7 批量导出）、两个"逃生通道"（H-4 代码执行、H-5 Cookie 外泄）、一个"业务出口失效"（H-6 prompt）、一个"多实例互删"（H-8）。建议按上表顺序修复，修完再跑一次全量回归 + 真实数据冒烟。

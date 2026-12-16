@@ -1,0 +1,78 @@
+{
+  "scope": "S5-模型与运行时：aiService/agentService/services/agent/*/services/pi/*/officialAccount/officialApiEndpoints/configStore/localImageRender/autoConfirmation/requiredOnlineServices/update/license/donation/noticeMedia*/plugin*/dependency/chromeAsset/utils(ai*,fetchWithRedirect,downloadFile)",
+  "findings": [
+    {
+      "id": "S5-01",
+      "severity": "high",
+      "title": "Anatomy 构图脚本在 vm.runInNewContext 中执行，但上下文注入了宿主原生对象，模型生成的脚本可逃逸到主进程执行任意代码",
+      "evidence": [
+        "client/electron/services/localImageRenderService.cjs:991 — // 在隔离 VM 上下文中执行 Anatomy iso-kit 构图脚本，编译输出纯静态 <svg> 源码。",
+        "client/electron/services/localImageRenderService.cjs:1002 — output = vm.runInNewContext(wrapped, {\n      kit,\n      width,\n      height,\n      Math,\n      Array,\n      Object,\n      Number,\n      String,\n      Boolean,\n      JSON,\n      Map,\n      Set,\n    }, {",
+        "client/electron/services/localImageRenderService.cjs:999 — : `(function(kit, width, height) {\\n'use strict';\\n${source}\\n})(kit, width, height)`;",
+        "client/electron/services/contentGenerationImageTools.cjs:322 — const source = fs.readFileSync(resolveImageWorkspaceFile(workspaceDir, result.source_file), 'utf8');",
+        "client/electron/services/contentGenerationImageTools.cjs:330 — } else if (result.source_file.endsWith('.iso.js')) {\n      rendered = await renderer.renderIsoScriptToPng(source, renderOptions);"
+      ],
+      "impact": "编译进来的 `Math/Array/Object/...` 都是宿主（主进程）的原生对象，因此上下文里的脚本可用 `Object.constructor('return process')()` 拿到宿主 process —— vm 不是安全边界，注释里宣称的“隔离”不成立。`.iso.js` 由 Agent（模型）通过写文件工具落盘，内容来自模型输出，可被上传的招标文件注入；一旦执行即在 Electron 主进程跑任意代码（读写任意文件、加载任意模块、发网络请求），等同于全权限代码执行。我用只读 node 脚本按与此处完全一致的上下文对象做过验证：`escaped` 得到 `object`（宿主 process），`rce` 得到 `node 24.13.0`（探针：E:\\Project\\_stage\\review\\__probe_vm_escape.cjs，未修改任何仓库文件）。",
+      "fix": "不要用 vm 当沙箱：① 与 HTML 一样放到独立的 BrowserWindow（sandbox:true / nodeIntegration:false / webSecurity:false 收敛）里执行脚本并用 IPC 只回传 <svg> 字符串；② 若必须留在主进程，改为纯解释执行（用受限 AST 白名单求值），且上下文只注入 kit 与纯数据（不含任何宿主构造器/函数），并从 Object.getPrototypeOf 链上剔除 constructor；③ 至少把 .iso.js 列入“不执行、只按 SVG 渲染”的降级路径。",
+      "verified": "ran-check"
+    },
+    {
+      "id": "S5-02",
+      "severity": "medium",
+      "title": "用户取消 AI 请求后仍会重试两次：所有 runWithAiRetry 调用点都没传 signal，取消不生效并额外等约 8 秒",
+      "evidence": [
+        "client/electron/services/aiService.cjs:1594 — result = await runWithAiRetry(() => runWithOperationTimeout(async (signal) => {",
+        "client/electron/utils/aiRetry.cjs:200 — if (options.signal?.aborted || attempt >= maxAttempts || !isRetryableAiRequestError(error)) {",
+        "client/electron/utils/aiRetry.cjs:137 — if (isAbortLikeError(error)) {\n    return true;\n  }",
+        "client/electron/utils/aiRetry.cjs:208 — await delay(delayMs, options.signal);",
+        "client/electron/services/aiService.cjs:1632 — errorMessage = error.name === 'AbortError'"
+      ],
+      "impact": "chatWithConfig 把取消信号当作 runWithOperationTimeout 的 parentSignal，但外层 runWithAiRetry 没收到 options.signal（agentService/aiService 里 9 处调用全是 `runWithAiRetry(() => ...)`），且 isAbortLikeError 被判为可重试。于是用户取消（如正文批量生成 contentGenerationAiBatch.cjs:35 传 guard.signal）后：fetch 立刻以 abort 失败 → 仍按 3s、5s 间隔再发两次必然立即失败的重试，约 8 秒后才把错误抛出；这段时间还占着文本并发队列槽位。因为抛出的 AbortError 命中 line 1632 分支，界面提示会变成“AI 请求超时（600 秒）”，与用户实际的取消操作不符。",
+      "fix": "runWithAiRetry 的每个调用点都传 { signal }（或把 parentSignal 一并传入并在 delay 里监听 abort）；把“超时 abort”和“用户取消 abort”区分开（例如超时 abort 用专用 reason 再判可重试）；取消时直接以 signal.reason 抛出，不要走 line 1632 的超时文案。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S5-03",
+      "severity": "medium",
+      "title": "本地转图窗口 webSecurity:false + file:// 加载模型生成的 HTML，页面可读取本机文件并外发",
+      "evidence": [
+        "client/electron/services/localImageRenderService.cjs:98 — webSecurity: false,",
+        "client/electron/services/localImageRenderService.cjs:1034 — fs.writeFileSync(tempFile, html, 'utf-8');",
+        "client/electron/services/localImageRenderService.cjs:1080 — win.loadURL(fileUrl).catch((error) => {",
+        "client/electron/services/contentGenerationImageTools.cjs:327 — rendered = await renderer.renderHtmlToPng(source, renderOptions);"
+      ],
+      "impact": "正文配图的 HTML 是模型写进工作区的（contentGenerationImageTools 读 result.source_file），可被招标文件内容提示注入。它被写入 %TEMP% 并以 file:// 原源加载，且该窗口关闭了 webSecurity —— 此时 file:// 页面可用 fetch/XHR 读取其他 file:// 路径（nodeIntegration/sandbox 只在防 Node，不防同源策略被关掉）。注入的 HTML 因此能读 config.json（含各服务商 API Key 明文）等本机文件并用 <img>/fetch 发往外部地址。触发条件：出现带脚本的 HTML 配图（正常生成也可能带 <script>）。",
+      "fix": "只对纯静态 HTML 关闭 webSecurity，或改成：脚本执行前用 CSP（default-src 'none'; img-src file: data:; style-src 'unsafe-inline'）限制资源来源、剥离 <script> 与 on* 属性后再写临时文件；图片资源改为预先把工作区图片转成 data: URL 内联，从而保持 webSecurity: true。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S5-04",
+      "severity": "medium",
+      "title": "文本请求存在两层独立重试：队列 3 次 × 内部 3 次，持续 5xx/429 时最多发 9 次请求",
+      "evidence": [
+        "client/electron/services/aiService.cjs:2659 — function enqueueTextRequest(request, runner, options = {}) {\n    return textRequestQueue.enqueue(bindAiRequestActivity(runner), {\n      scopeId: getQueueScopeId(request),\n      signal: options.signal,\n      maxAttempts: options.maxAttempts,\n    });",
+        "client/electron/services/aiService.cjs:2676 — async chat(request) {\n      return enqueueTextRequest(request, () => {\n        const config = configStore.load();\n        return chatWithConfig(app, config, request);\n      }, { signal: request?.signal });",
+        "client/electron/utils/aiRequestQueue.cjs:152 — maxAttempts: Math.max(1, Math.floor(Number(options.maxAttempts) || AI_REQUEST_MAX_ATTEMPTS)),",
+        "client/electron/utils/aiRetry.cjs:1 — const AI_REQUEST_MAX_ATTEMPTS = 3;",
+        "client/electron/services/aiService.cjs:2688 — signal: request?.signal,\n        // Pi Session 保留回合级原生重试，本队列只负责统一调度和并发控制。\n        maxAttempts: 1,"
+      ],
+      "impact": "chat()/collectJsonResponse()/parseJsonResponseContent() 未传 maxAttempts，队列自身按 3 次重试；而 runner 里的 chatWithConfig / collectJsonResponseWithConfig 内部又用 runWithAiRetry 再重试 3 次。命中 429 或持续 5xx 时单次业务调用最多发出 9 次真实请求（内部间隔 3s+5s，队列再 3s+5s），放大约 3 倍的额度消耗并把失败等待拉到 16 秒以上；对按次计费/限流的官方与第三方模型都是实质影响。runAgentChatCompletion 显式写了 maxAttempts: 1（注释也点明“保留原生重试”），说明这条叠加是遗漏而非设计。",
+      "fix": "让重试只留一层：统一在队列层重试（chat/collectJson 传 maxAttempts，并把 chatWithConfig 内部的 runWithAiRetry 换成单次执行），或反过来让队列 maxAttempts 默认 1 并保留内部重试；另建议对 429 读取 Retry-After 而不是固定 3s/5s。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S5-05",
+      "severity": "low",
+      "title": "更新源 JSON 请求跟随重定向没有次数上限，重定向环会无限递归请求",
+      "evidence": [
+        "client/electron/services/updateService.cjs:130 — if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {\n        response.resume();\n        requestJson(new URL(response.headers.location, url).toString(), label, headers).then(resolve, reject);\n        return;\n      }",
+        "client/electron/services/updateService.cjs:152 — request.setTimeout(10000, () => {\n      request.destroy();\n      reject(new Error('请求超时'));\n    });"
+      ],
+      "impact": "同目录 utils/downloadFile.cjs 有 MAX_REDIRECTS=5，但这条更新检查路径每跳都重新起一个新请求且无任何计数，单元超时（10s）只能终止当前这一跳。若 GitHub API（或中间代理/DNS 劫持）返回指向自身的 302，检查更新会一直递归下去：持续发起网络请求、不断累积挂起的 Promise 与递归栈，直到进程异常。触发条件是服务端/中间件返回重定向环，属于低概率但可复现的挂死。",
+      "fix": "给 requestJson 加与 downloadFile 一致的 redirectCount 参数与上限（例如 5），超限 reject；顺带对返回体做长度上限或改用一次 fetch+redirect:'follow' 由运行时统一限制跳数。",
+      "verified": "read-code"
+    }
+  ],
+  "coverage": "完整通读（逐行）：utils/fetchWithRedirect.cjs(24)、utils/downloadFile.cjs(110)、utils/aiRetry.cjs(223)、utils/aiRequestQueue.cjs(240)、utils/aiHttpError.cjs(139)、utils/aiRawLog.cjs(147)；services/autoConfirmationService.cjs(126)、requiredOnlineServices.cjs(84)、configStore.cjs(689)、updateService.cjs(615)、licenseService.cjs(590)、pluginService.cjs(733)、pluginContext.cjs(218)、noticeMediaCacheService.cjs(174)、noticeMediaResponse.cjs(52)、officialApiEndpoints.cjs(23)、dependencyService.cjs(178)、chromeAssetService.cjs(198)、officialAccountService.cjs(714)、agentService.cjs(875)；services/pi/piUserQuestionTool.cjs(71)、piTaskFailureTool.cjs(108)；ipc/configIpc.cjs(32)。重点跳读：aiService.cjs 约 1200/2970 行（80-320、330-500、490-690、1040-1140、1140-1430、1470-1535、1540-1780、2600-2880）、localImageRenderService.cjs 约 470/1387 行（1-180、960-1030、1029-1160、1159-1390）、piRuntimeService.cjs 约 520/2024 行（60-240、588-670、700-940）、agentToolEnvironment.cjs 1-200。另按关键符号 grep 核对了 runWithAiRetry/runWithOperationTimeout/createAiRequestQueue/downloadFile/vm.runIn/image_model_profiles/autoConfirmationService 的全部调用点。",
+  "notReviewed": "aiService.cjs 的 ComfyUI 生图段（约 2100-2600）与 690-1040 的 JSON/文本解析段只做了符号级检索未逐行；agent/agentOpenAiProxy.cjs(1400) 仅 grep 超时与 abort 相关行（其本身已有 15min 正常请求/5min 流空闲超时与 client abort 绑定）；agent/agentToolEnvironment.cjs 200-992（自写 shim 命令实现）只读了前 200 行；agentRuntimeAnalytics.cjs、piEnvironment、piJsonValidationTool、piOpenXmlTool(752)、piParallelSearchTools、piPersistentTaskStore、piPrimarySessionStore、piRetryErrorNormalizer、piSelfCheckService(1033)、piSessionFactory、piStageLoopGuard、piStallDiagnosis、piSubmissionPolicy、piSummaryControl、piWorkspaceBaseline、utils/aiBatchGuard、aiLog、aiRequestActivity、aiSourceExtraction、donationService 未读（时间预算）；pluginService 的市场下载/上报路径因 PLUGIN_MARKET_URL='' 已死代码未深挖；adm-zip 抽取路径投毒已核对 node_modules/adm-zip@0.6.0 的 Utils.sanitize 有前缀校验，故未列为问题。"
+}

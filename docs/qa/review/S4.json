@@ -1,0 +1,106 @@
+{
+  "scope": "S4-数据层与工作区：sqliteDatabase.cjs / technicalPlanStore.cjs / bidProjectStore.cjs / workspaceSlotStore.cjs / projectWorkspaceService.cjs / agentWorkspaceService.cjs / knowledgeBaseStore.cjs / credentialLibraryService.cjs / subscriptionStore.cjs / subscriptionScanner.cjs / feasibilityReportStore.cjs / templateStore.cjs / textTokenStatsStore.cjs / officialInvoiceStore.cjs（含少量只读旁证：taskLogStore.cjs、checkModuleBridge.cjs、contentGenerationTask.cjs、technicalPlanExport.cjs、knowledgeBaseService.cjs、workspaceSlotIpc.cjs、SubscriptionPanel.tsx）",
+  "findings": [
+    {
+      "id": "S4-1",
+      "severity": "high",
+      "title": "敏感字段解密失败返回空串，随后整行覆盖写会把密文永久清空",
+      "evidence": [
+        "client/electron/services/credentialLibraryService.cjs:181-184 —     // 能读到密文但当前环境解不开：返回占位而不是把密文当明文展示\\n    console.warn('[credential-library] 系统密钥环不可用，无法解密敏感字段');\\n    return '';",
+        "client/electron/services/credentialLibraryService.cjs:188-191 —   } catch (error) {\\n    console.warn('[credential-library] 敏感字段解密失败', error?.message || String(error));\\n    return '';\\n  }",
+        "client/electron/services/credentialLibraryService.cjs:811-815 —   for (const [property, column] of Object.entries(config.fields)) {\\n      values[column] = encryptAtRest(column, record[property], currentPolicy());\\n  }\\n    const updates = [...Object.values(config.fields), 'updated_at'].map((column) => `${column} = excluded.${column}`);",
+        "client/electron/services/credentialLibraryService.cjs:145 —   if (!textValue) return '';",
+        "client/src/features/credential-library/pages/CredentialLibraryPage.tsx:412-413 —     const payload = {\\n      record: editor.record,"
+      ],
+      "impact": "sensitiveStorage 用 safeStorage（Windows DPAPI 绑当前用户）加密 id_number / legal_representative_id_number / bank_account_number。换机器、换系统用户、或 Linux 无密钥环时 decryptString 抛错或无 store，decryptAtRest 返回 ''（不是错误、只是空白）；页面编辑器拿到空字符串（CredentialLibraryPage.tsx:702 显示 record.idNumber），用户改同事的任一同行字段（例如职位）后保存，saveRecord 用 editor.record 整行回写，ON CONFLICT 更新 config.fields 全部列：空字符串（encryptAtRest 对空值直接返回 ''）覆盖原密文，且磁盘上没有任何备份副本 → 身份证号/银行账号不可恢复的丢失。",
+      "fix": "解密失败要区分“字段不存在”和“无法解密”：返回哨兵（或在 load() 结果里给 __undecryptable 标记），saveRecord/saveProfile 对这类列跳过写入；或在 UPDATE 时按列比对“用户是否真的改过该值”，未改则保留原密文（`${column} = CASE WHEN @x IS NULL THEN ${column} ELSE excluded.${column} END`）。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S4-2",
+      "severity": "high",
+      "title": "存档恢复按快照列名直接拼 INSERT：升级后（v30/v47 已删列）旧存档一律恢复失败",
+      "evidence": [
+        "client/electron/services/workspaceSlotStore.cjs:263-264 —           const columns = Object.keys(rows[0]);\\n          const sql = `INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map((c) => `@${c}`).join(',')})`;",
+        "client/electron/services/workspaceSlotStore.cjs:253-259 —       // 只恢复当前库里真实存在的表：缺表（老版本升级/表结构变更）时跳过而不是整体失败\\n      const existingTables = new Set(\\n      const restore = db.transaction(() => {\\n        for (const table of SLOT_TABLES) {\\n          if (!existingTables.has(table)) continue;",
+        "client/electron/services/sqliteDatabase.cjs:1206-1208 —   for (const column of ['use_mermaid_images', 'html_image_types', 'html_image_optimization']) {\\n    if (columns.has(column)) {\\n      db.exec(`ALTER TABLE technical_plan_generation_config DROP COLUMN ${column}`);",
+        "client/electron/services/sqliteDatabase.cjs:1153 —   db.exec('ALTER TABLE technical_plan_generation_config DROP COLUMN content_generation_template_id');"
+      ],
+      "impact": "槽位 db.json 是旧版本客户端的整行快照，technical_plan_generation_config 行里带 use_mermaid_images / html_image_types（v47 才删）甚至 content_generation_template_id（v30 删）。当前版本 load() 只做“表存在”判断，不做“列存在”过滤，INSERT 会因列不存在直接报错（已用 SQLite 实测：ERR_SQLITE_ERROR - table t has no column named use_mermaid_images），整个 db.transaction 回滚 → projectWorkspaceService.ensureLoaded 抛错，凡是升级前保存的老存档都无法恢复（文件还在，但应用打不开该项目）。技术方案 meta 被 v25 删除的列（bid_analysis_mode/outline_mode/global_facts_mode 等）同样命中。",
+      "fix": "恢复前用 getExistingColumns(table) 把快照列与目标表列求交集后再拼 SQL（缺列交给默认值）；对整表无法恢复（如 CHECK 约束、类型冲突）给出可诊断错误而不是裸 SqliteError。",
+      "verified": "ran-check"
+    },
+    {
+      "id": "S4-3",
+      "severity": "high",
+      "title": "查重/废标/暗标三个单例工作区既不入槽位也不随项目切换清空，会把上一个项目的检查结论记到当前项目",
+      "evidence": [
+        "client/electron/services/workspaceSlotStore.cjs:34-43 — const SLOT_TABLES = [\\n  'technical_plan_meta',\\n  'technical_plan_generation_config',\\n  'technical_plan_generation_bid_tasks',\\n  'technical_plan_generation_reference_docs',\\n  'technical_plan_bid_items',\\n  'technical_plan_outline_nodes',\\n  'technical_plan_content_sections',\\n  'technical_plan_content_plans',\\n  'technical_plan_global_fact_groups',",
+        "client/electron/services/sqliteDatabase.cjs:434-435 —     CREATE TABLE IF NOT EXISTS duplicate_check_meta (\\n      id INTEGER PRIMARY KEY CHECK (id = 1),",
+        "client/electron/services/workspaceSlotStore.cjs:283-297 —       const planSource = path.join(filesRoot, 'technical-plan');\\n      const planTarget = getTechnicalPlanDir(app);\\n...\\n      const agentSource = path.join(filesRoot, 'agent-task');",
+        "client/electron/services/projectWorkspaceService.cjs:84-91 —     const created = !workspaceSlotStore.exists(slotId);\\n    if (created) {\\n      ...\\n      resetWorkspace?.();\\n    } else {\\n      workspaceSlotStore.load(slotId);\\n    }",
+        "client/electron/ipc/index.cjs:388 —     resetWorkspace: () => technicalPlanStore.clearTechnicalPlan(),",
+        "client/electron/services/checkModuleBridge.cjs:223-226 —     run('blind', () => collectBlind(blindCheckStore));\\n    run('rejection', () => collectRejection(rejectionCheckStore));\\n    run('duplicate', () => collectDuplicate(duplicateCheckStore));\\n    return { results, gate: bidProjectStore.checkGate(projectId) };"
+      ],
+      "impact": "duplicate_check_* / rejection_check_* / blind_check_* 是 id=1 单例表，文件落在 workspace/duplicate-check、rejection-check、blind-check 目录，既不在 SLOT_TABLES、也不在 load() 恢复的文件目录里；切换项目时唯一被清空的只有 technical_plan_*（resetWorkspace = clearTechnicalPlan）。因此 enter 项目 B 后，查重/废标/暗标页仍显示 A 的文件与检查结果，而 checkModuleBridge.syncFromModules(projectId=B) 会把它们按 B 的当前招标版本写进 bid_check_run/bid_check_issue（tender_version_id 取 B 的），checkGate 随即放行 → B 项目在“用 A 的文件做检查”的情况下被标为检查完成并允许导出。这正是 P0 想杜绝的串项目事故，只是漏了这三条链路。",
+      "fix": "把三张单例表与三个目录纳入槽位快照/恢复（或至少在校验到归属变化时整体重置 check 工作区）；recordCheckRun 记录结果时带上产生结果时的工作区槽位标识，与项目当前 workspace_slot_id 不一致时拒绝写入门禁记录。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S4-4",
+      "severity": "medium",
+      "title": "订阅扫描失败也会推进 last_scan_at，“回填历史公告”因此被永久判定为已完成；截断时静默丢公告",
+      "evidence": [
+        "client/electron/services/subscriptionScanner.cjs:179-181 —       const needsHistory = subscriptions.some((item) => item.includeHistory && !item.lastScanAt);\\n      const dateFrom = needsHistory ? '' : toChinaDate(Date.now() - SCAN_OVERLAP_HOURS * 60 * 60 * 1000);\\n      const maxPages = needsHistory ? HISTORY_MAX_PAGES : MAX_PAGES;",
+        "client/electron/services/subscriptionScanner.cjs:188-192 —       } catch (error) {\\n        const message = error?.message || String(error);\\n        for (const subscription of subscriptions) {\\n          subscriptionStore.touchScan(subscription.subscriptionId, { error: message });",
+        "client/electron/services/subscriptionScanner.cjs:117 —     if (!sidecar) throw new Error('监测引擎未就绪，无法扫描公告');",
+        "client/electron/services/subscriptionStore.cjs:235-237 —     } else {\\n      db.prepare('UPDATE bid_subscription SET last_scan_at=?, scan_error=? WHERE subscription_id=?').run(timestamp, error, subscriptionId);",
+        "client/src/features/bidmonitor/components/SubscriptionPanel.tsx:67-71 —       const result = await bridge.subscriptions.scanNow();\\n      if (result?.error) {\\n        showToast(result.error, 'error');\\n      } else {\\n        showToast(`扫描 ${result?.scanned ?? 0} 条公告，新增 ${result?.matched ?? 0} 条命中`, 'success');"
+      ],
+      "impact": "历史回填是“一次性”语义，判据是 !lastScanAt；但 touchScan 在失败分支（引擎未就绪、超时、搜索报错）同样写 last_scan_at。app 启动即 subscriptionScanner.start()，此时 sidecar 常未就绪，第一次扫描必然抛 '监测引擎未就绪'，于是所有勾了 includeHistory 的订阅当次就把 last_scan_at 置上，此后 dateFrom 永远只剩近 6 小时窗口 —— 用户再也拿不到历史公告，且 saveSubscription 不会重置 last_scan_at，取消/重勾回填也无效。另外 HISTORY_MAX_PAGES(30)×PAGE_SIZE(100) 截断时只有 scanOnce 返回值里的 truncated，UI 只读 error/scanned/matched，超出的公告静默丢弃。",
+      "fix": "失败分支只写 scan_error，不写 last_scan_at；历史回填单独记一列（history_backfilled_at / history_cursor）并与例行扫描水位解耦；truncated 时保留水位不推进，返回给 UI 提示“还有历史未回填”并允许继续。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S4-5",
+      "severity": "medium",
+      "title": "商务模版字段清单非原子写入 + 读取不设防：一次坏文件让整个技术方案工作区无法加载",
+      "evidence": [
+        "client/electron/services/technicalPlanStore.cjs:1195 —     fs.writeFileSync(bidTemplateFieldsPath, `${JSON.stringify(blankPayload, null, 2)}\\n`, 'utf-8');",
+        "client/electron/services/technicalPlanStore.cjs:1094-1096 —   function readBidTemplateFields() {\\n    return JSON.parse(fs.readFileSync(bidTemplateFieldsPath, 'utf-8'));\\n  }",
+        "client/electron/services/technicalPlanStore.cjs:2148 —       bidTemplateChapterIds: bidTemplateExists ? (readBidTemplateFields().chapters || []).map(chapter => chapter.id).filter(Boolean) : [],"
+      ],
+      "impact": "bid-template-fields.json 的其他写入路径都走 writeBidTemplateFile（临时文件 + rename 原子替换，见 technicalPlanStore.cjs:1107-1116），只有 stageBusinessTemplateReset 用裸 writeFileSync 直接覆盖。该处若在中途被强杀/断电/磁盘满，文件变成截断 JSON；而 readBidTemplateFields 没有 try/catch，loadTechnicalPlan 第 2148 行在 bidTemplateExists=true 时无条件解析 → SyntaxError 让 loadTechnicalPlan 整体抛错，技术方案页、桌宠工作区 buildDescriptor（agentWorkspaceService 每次刷新都调 loadTechnicalPlan）全部失败，且没有降级或自愈路径，用户只能手工删文件。",
+      "fix": "该处改用 writeBidTemplateFile 原子写；readBidTemplateFields 解析失败时把坏文件重命名留证并按“模版清单不可用/无模版”降级返回，而不是让 loadTechnicalPlan 抛错。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S4-6",
+      "severity": "medium",
+      "title": "导入招标文件先永久删除商务模版与原件，再执行可能失败的落盘与事务：失败即丢已生成产物",
+      "evidence": [
+        "client/electron/services/technicalPlanStore.cjs:2482-2490 —     await runBeforeCommit(options.beforeCommit);\\n    clearBidTemplate();\\n    cleanupPendingTenderSelection();\\n\\n    const mergedDocuments = [...existingSourceDocuments, ...addedDocuments];\\n    pruneTenderOriginals([",
+        "client/electron/services/technicalPlanStore.cjs:2520 —         throw new Error(`${item.file_name || '招标文件'}：无法保存 Word 原件，${error.message || error}`);",
+        "client/electron/services/technicalPlanStore.cjs:2737 —     const transaction = createContentWordTransaction((wordChanges) => {\\n      clearDownstreamFromTender(wordChanges);",
+        "client/electron/services/technicalPlanStore.cjs:1075-1078 —         removeWorkspacePathSync(\\n          filePath,\\n          (event, payload) => tenderOriginalLogger.write(event, { phase: 'bid-template-cleanup', ...payload }),\\n          { deferOnFailure: false },"
+      ],
+      "impact": "importTenderDocument 在 DB 事务（2737 才开）之前就调用 clearBidTemplate()，以 deferOnFailure:false 真删 bid-template.docx / fields / blank 底稿 / rule-page-tables.json / base 底稿，随后 pruneTenderOriginals 逐个删除“未引用”的原件（tenderOriginalsDir 里被 Word/WPS 占用时会抛 TENDER_ORIGINAL_CLEANUP_FAILED），再逐份落盘 docx（2520 可抛错）。任一步失败都不会回滚这些删除：用户丢掉了已生成的商务模版与规则页码结果，而 technical_plan_meta 仍指向旧招标文件，状态与磁盘不一致，必须重跑目录/模版提取（AI 任务）才能恢复。",
+      "fix": "把 clearBidTemplate / pruneTenderOriginals 也纳入 createContentWordTransaction 的 changes（暂存 → 提交后清理、失败回滚），或把这些破坏性动作移到全部可能失败的步骤之后、DB 提交之前。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S4-7",
+      "severity": "low",
+      "title": "覆盖保存存档时先删旧目录再改名，改名失败会把两份都丢干净",
+      "evidence": [
+        "client/electron/services/workspaceSlotStore.cjs:215-216 —       fs.rmSync(target, { recursive: true, force: true });\\n      fs.renameSync(staging, target);",
+        "client/electron/services/workspaceSlotStore.cjs:218-220 —     } catch (error) {\\n      fs.rmSync(staging, { recursive: true, force: true });\\n      throw error;"
+      ],
+      "impact": "save(slotId) 对同名覆盖是“先 rmSync 旧槽位目录 → renameSync 暂存目录”。一旦 rename 失败（杀毒/索引服务、目录被资源管理器打开、目标卷异常），旧存档已被删除、catch 又把 staging 清空，两份数据同时消失；ensureLoaded 随后以 SAVE_FAILED 阻断切换，用户连“再试一次”的机会都没有（旧的已不在）。窗口很窄但结果不可逆。",
+      "fix": "改为 rename(target → target.bak) → rename(staging → target) → 删 target.bak；rename 失败时把 target.bak 改回来，保证任一时刻至少有一份完整存档。",
+      "verified": "read-code"
+    }
+  ],
+  "coverage": "逐行通读：sqliteDatabase.cjs 1-2265（全部，含迁移表 user_version 1-47、schemaHealth 表/列组、applyMigrations/backup/clear）；workspaceSlotStore.cjs 1-320（全部）；projectWorkspaceService.cjs 1-154（全部）；agentWorkspaceService.cjs 1-592（全部）；subscriptionStore.cjs 1-351（全部）；subscriptionScanner.cjs 1-244（全部）；credentialLibraryService.cjs 1-909（全部）；feasibilityReportStore.cjs 1-733（全部）；templateStore.cjs 1-187（全部）；textTokenStatsStore.cjs 1-131（全部）；officialInvoiceStore.cjs 1-21（全部）；bidProjectStore.cjs 1-1107（全部）；knowledgeBaseStore.cjs 1-1225（全部）；technicalPlanStore.cjs 90-2964（除 1-89 头部常量外全部）。旁证只读：taskLogStore.cjs 1-80、checkModuleBridge.cjs 140-229、contentGenerationTask.cjs 2735-2804、technicalPlanExport.cjs 40-119、knowledgeBaseService.cjs 2070-2179、workspaceSlotIpc.cjs 1-106、knowledgeBaseIpc.cjs 1-21、SubscriptionPanel.tsx 55-114、CredentialLibraryPage.tsx 380-459/700-705。另用 node:sqlite 内存库实测“INSERT 含不存在列”必抛 ERR_SQLITE_ERROR（只读脚本，未触碰任何仓库文件与 app 数据库）。",
+  "notReviewed": "duplicateCheckStore / rejectionCheckStore / blindCheckStore 三个 store 本体（不在分配文件内，只按其单例表定义与 checkModuleBridge 消费方式做了旁证）；sqliteDatabase 里 blind_check / duplicate_check 具体业务字段语义未逐字段核对；agentService 持久会话（piPersistentTaskStore）与 contentGenerationTask 全文未读；渲染层除上述两处未通读。已主动丢弃的候选：migrateRejectionCheckMultiBidDocuments 重命名后索引缺失（追查后发现 813-816 行会在 DROP 旧表后重新建索引，不成立）；export_template_id 指向被 syncSystemTemplates 删掉的系统模板（technicalPlanExport.prepare 已有“请先选择有效的导出模板”显式报错，可恢复，不上报）；technicalPlanStore:2350 / agentWorkspaceService:25 的 html_output.word_sections 未做空保护（所有 runtime 写入方都显式带 word_sections，实际不可达）；toChinaDate 时区偏移符号写反（只会让 date_from 更早、多取不多丢，无有害后果）；切项目时 DELETE technical_plan_tasks 触发 task_logs 清理（注释已声明 task_logs 为运行态不入槽位，属设计取舍）；workspace-slot:remove 后 current.json 悬空（IPC 已禁止删除当前槽位与项目槽位）。"
+}

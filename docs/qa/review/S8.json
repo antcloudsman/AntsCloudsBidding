@@ -1,0 +1,104 @@
+{
+  "scope": "S8-主进程与IPC：client/electron/main.cjs、preload.cjs、preload-plugin-config.cjs、ipc/*.cjs（全部 31 个）、utils/paths.cjs、logger.cjs、errors.cjs、forceRemove.cjs、workspaceFile.cjs",
+  "findings": [
+    {
+      "id": "S8-01",
+      "severity": "high",
+      "title": "退出清理路径引用了不在作用域的 subscriptionScanner，抛 ReferenceError 后跳过 sidecar/helper/隐藏窗口的关闭",
+      "evidence": [
+        "client/electron/ipc/index.cjs:538 —     subscriptionScanner.stop();",
+        "client/electron/ipc/index.cjs:379 —   const subscriptionScanner = createSubscriptionScanner({",
+        "client/electron/ipc/index.cjs:531 —   const closeServices = async () => {",
+        "client/electron/ipc/index.cjs:539 —     await bidMonitorSidecar.close();",
+        "client/electron/main.cjs:228 —     await services?.closeServices?.();"
+      ],
+      "impact": "subscriptionScanner 是 registerWorkspaceDatabaseServices（index.cjs:347 起）内部的 const，而 closeServices 定义在 registerIpcHandlers（index.cjs:479 起）里，模块级只有 pendingUiCurrentView/agentWorkspaceServiceRef/currentViewWebContentsId/currentViewLifetimeBound/sharedBidMonitorSidecar（index.cjs:85-92）。因此每一轮退出（before-quit、GPU 回退重启、应用内「重启」「退出并安装更新」）执行到这里都必然抛 ReferenceError，被 closeServicesBeforeExit 的 try/catch 静默吞掉，导致其后的 bidMonitorSidecar.close()、openXmlHelperService.close()/closeBlindCheck()、duplicateCheckService.close()、dualLayerPdfService.close() 全部不执行：Python 监测引擎与 openxmlhelper 子进程不会优雅退出（Windows 下父进程退出不级联杀子进程，残留孤儿进程继续占用 DB/端口），双层 PDF 隐藏工作窗口不销毁，安装更新时仍被占用的 helper 还可能让安装器覆盖失败。subscriptionScanner 自身在退出时也不会 stop()，退出过程中仍在请求引擎。",
+      "fix": "把 subscriptionScanner 提升到 registerIpcHandlers 可见的作用域（由 registerWorkspaceDatabaseServices 返回并回填模块级变量，或按 sharedBidMonitorSidecar 的既有写法用 getter 惰性读取）；并把 closeServices 里每一步都包独立 try/catch，避免单点失败阻断后续清理。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S8-02",
+      "severity": "high",
+      "title": "没有单实例锁：两个进程共享同一 SQLite 与工作区文件，迁移/存档/启动清理互相竞争",
+      "evidence": [
+        "client/electron/main.cjs:483 — app.whenReady().then(() => {",
+        "client/electron/utils/paths.cjs:48 —   return path.join(getWorkspaceDir(app), 'yibiao.sqlite');",
+        "client/electron/services/sqliteDatabase.cjs:2238 —     db.pragma('busy_timeout = 5000');",
+        "client/electron/ipc/index.cjs:353 —   clearOrphanedGeneratedImages(app, sqliteDatabase.db);"
+      ],
+      "impact": "全仓（client 下 *.cjs/*.js/*.ts）grep 不到 requestSingleInstanceLock/second-instance，main.cjs 的 whenReady 阶段也未申请锁，因此双击两次图标就能起两个实例。两者共享 userData/workspace/yibiao.sqlite（WAL，busy_timeout=5000）与同一批工作区文件：写事务 5s 后仍会 SQLITE_BUSY；两个实例启动时都会跑 schema 迁移、runHistoricalStorageCleanup、clearOrphanedGeneratedImages（删除 DB 未引用的生图）与 cleanupTrashDirSync，可能删掉对方进程正在使用但尚未落库引用的生图/回收目录内容；workspaceSlotStore 的整体快照/恢复同时写同一目录会互相覆盖，造成项目存档数据丢失。触发条件：用户重复启动（快捷方式+开始菜单、双击两次等）。",
+      "fix": "whenReady 第一行调用 app.requestSingleInstanceLock()，未拿到锁直接 app.quit()/return；收到 second-instance 时恢复并聚焦已有主窗口。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S8-03",
+      "severity": "medium",
+      "title": "招标登录窗口只校验 http/https，注释声明的「同源限制」并未实现（sameOrigin 导出后无人调用）",
+      "evidence": [
+        "client/electron/ipc/bidProjectIpc.cjs:291 —    * 关窗后用户直接重试「抓取附件」即可。只允许打开与公告同源的地址。",
+        "client/electron/services/tenderLoginWindow.cjs:37 —   if (!/^https?:\\/\\//i.test(url)) {",
+        "client/electron/services/tenderLoginWindow.cjs:23 — function sameOrigin(a, b) {",
+        "client/electron/ipc/bidProjectIpc.cjs:298 —     const targetUrl = String(payload.url || project.url || '').trim();"
+      ],
+      "impact": "设计注释与 tenderLoginWindow.cjs:12 都写「只允许打开与公告同源的页面」，但 openLoginWindow 只判断协议前缀；sameOrigin() 全仓只在定义处与 module.exports 出现，没有任何调用；handle 直接采用渲染层传入的 payload.url。结果任意 http(s) 地址都能在标题为「登录招标平台」的应用内 BrowserWindow 中打开，且该窗口与隐蔽附件渲染窗口共用默认 session（同一 cookie 容器）。触发条件：公告链接或渲染层参数被第三方内容污染 / 用户被诱导传入钓鱼站 URL——用户会在这个应用内窗口里输入招标平台账号密码，且窗口没有任何 will-navigate 或 setWindowOpenHandler 限制。",
+      "fix": "openLoginWindow 内以项目公告 URL 为基准做 sameOrigin(url, 公告url) 校验，不同源直接拒绝；并给登录窗口加 will-navigate 同源拦截与 setWindowOpenHandler deny。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S8-04",
+      "severity": "medium",
+      "title": "每个任务类 IPC 都重复调用 taskService.subscribe，'destroyed' 监听器无上限累积",
+      "evidence": [
+        "client/electron/ipc/taskIpc.cjs:9 —     taskService.subscribe(event.sender);",
+        "client/electron/ipc/taskIpc.cjs:10 —     return taskService.startBidSectionExtraction(payload);",
+        "client/electron/services/taskService.cjs:702 —     subscribers.add(webContents);",
+        "client/electron/services/taskService.cjs:708 —     webContents.once('destroyed', () => subscribers.delete(webContents));"
+      ],
+      "impact": "taskIpc 里 30 多个 handle 每次调用都执行 taskService.subscribe(event.sender)，而 subscribe 没有「已订阅」判断：Set.add 幂等，但 webContents.once('destroyed', ...) 每次都新增一个监听器，且每次还会把全部运行中任务快照重发给渲染层。主窗口 webContents 在一次会话里做十几次任务操作后即触发 Node 的 MaxListenersExceededWarning，监听器随操作次数线性增长（长会话可达上千个）。触发条件：正常使用（每点一次开始生成/查询任务都会命中）。",
+      "fix": "subscribe 开头加 `if (!webContents || subscribers.has(webContents)) return;`（agentIpc.cjs:7 与 autoConfirmationIpc.cjs:8 已经是这种写法）。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S8-05",
+      "severity": "medium",
+      "title": "强制删除全程同步跑在主进程：Atomics.wait 硬阻塞 + execFileSync powershell(Add-Type) 最长 30s，界面冻结并强杀持有文件的外部进程",
+      "evidence": [
+        "client/electron/utils/forceRemove.cjs:57 —   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);",
+        "client/electron/utils/forceRemove.cjs:182 —   const output = execFileSync(",
+        "client/electron/utils/forceRemove.cjs:188 —       timeout: holderQueryTimeoutMs,",
+        "client/electron/services/technicalPlanStore.cjs:569 —     forceRemoveSync(targetPath, { trashDir: workspaceTrashDir, onEvent, deferOnFailure });"
+      ],
+      "impact": "forceRemoveSync 由 technicalPlanStore.removeWorkspacePathSync 直接调用，即「重置/清空技术方案、重新导入招标文件、新建工作区槽位」等 IPC 在主进程同步执行。一旦目标文件被占用：先 15×200ms 的 Atomics.wait 硬阻塞（forceRemove.cjs:63-71），再 execFileSync 起 powershell.exe `-ExecutionPolicy Bypass -Command` 并 Add-Type 现场编译 C#（timeout=30000ms），最后 taskkill /T /F。整段时间主进程事件循环冻结，界面白屏/未响应，最长约 33 秒；同时会把持有文件的外部进程（例如用户自己打开过的招标 docx 所在 Word/WPS）强杀，未保存的编辑内容丢失。触发条件：待删文件被任何进程持有（用户打开过导出文档就能命中）。",
+      "fix": "把强制删除与占用者探测移出主线程（utilityProcess/子进程，或异步 execFile + 超时）；占用者只允许强杀本应用派生的子进程，外部占用改为提示用户关闭文档后重试或先移入回收目录。",
+      "verified": "inferred"
+    },
+    {
+      "id": "S8-06",
+      "severity": "low",
+      "title": "macOS activate 重建主窗口后，服务里捕获的 mainWindow 仍是已销毁窗口，所有推送事件落空",
+      "evidence": [
+        "client/electron/main.cjs:519 —       createMainWindow();",
+        "client/electron/ipc/index.cjs:505 —     onStatus: (status) => sendToWebContents(mainWindow.webContents, 'bidmonitor:status', status),",
+        "client/electron/ipc/index.cjs:498 —     onPrompt: (payload) => sendToWebContents(mainWindow.webContents, 'donation:prompt', payload),"
+      ],
+      "impact": "macOS 关闭全部窗口后 app 不退出（main.cjs:567-571），activate 时只 createMainWindow() 新建窗口，没有把新窗口回填给服务：registerIpcHandlers 捕获的 mainWindow 依然是已销毁窗口，sendToWebContents 因 webContents.isDestroyed() 返回 false。重建后的窗口收不到 bidmonitor:status（引擎启动/进度）、dependencies:progress、dual-layer-pdf:event、donation:prompt/paid、workspace-database:status，相关界面表现为「点了没反应/进度不动」，直到重启应用。触发条件：macOS（package.json 有 mac dmg 构建目标）+ 关窗后点 Dock 图标重开。",
+      "fix": "把主窗口放进可变引用（getMainWindow() 或 { main } 容器），activate 重建后更新；或让 registerIpcHandlers 在重建窗口时重新绑定推送目标。",
+      "verified": "read-code"
+    },
+    {
+      "id": "S8-07",
+      "severity": "medium",
+      "title": "export:open-file / show-in-folder 把渲染层给的任意路径交给系统默认程序打开，无目录与扩展名白名单",
+      "evidence": [
+        "client/electron/ipc/exportIpc.cjs:41 —     const targetPath = String(filePath || '').trim();",
+        "client/electron/ipc/exportIpc.cjs:46 —     const errorMessage = await shell.openPath(targetPath);",
+        "client/electron/ipc/dualLayerPdfIpc.cjs:16 —   ipcMain.handle('dual-layer-pdf:show-in-folder', (_event, filePath) => dualLayerPdfService.showInFolder(filePath));"
+      ],
+      "impact": "IPC 层对路径零校验，只判空就 shell.openPath：Windows 下走 ShellExecute，路径指向 .exe/.bat/.lnk 会被直接执行（浏览器的 .url/.pdf 关联同理）。当前渲染层是自家代码，但应用内多处渲染 AI 生成的受限 HTML、且导出/预览产物文件名部分来自导入文档，这是「任意路径 → 任意程序执行」的放大点：渲染层一旦被注入或被替换的 dist，即可本地代码执行。触发条件：渲染层存在 HTML/内容注入或被篡改。",
+      "fix": "在 IPC 层校验 targetPath 必须位于工作区/导出目录内且扩展名在允许列表（docx/pdf/xlsx 等），或改由主进程持有一份「本进程真实产出的导出文件路径」白名单后再打开；show-in-folder 同样校验。",
+      "verified": "inferred"
+    }
+  ],
+  "coverage": "全部范围文件均已通读：main.cjs(571)、preload.cjs(543)、preload-plugin-config.cjs(14)、ipc/index.cjs(816)、ipc/agentIpc.cjs(53)、aiIpc.cjs(13)、autoConfirmationIpc.cjs(33)、bidMonitorIpc.cjs(89)、bidProjectIpc.cjs(362)、blindCheckIpc.cjs(24)、configIpc.cjs(32)、credentialLibraryIpc.cjs(44)、dependencyIpc.cjs(11)、developerIpc.cjs(113)、donationIpc.cjs(13)、dualLayerPdfIpc.cjs(23)、duplicateCheckIpc.cjs(14)、exportIpc.cjs(57)、feasibilityReportIpc.cjs(21)、fileIpc.cjs(50)、knowledgeBaseIpc.cjs(21)、licenseIpc.cjs(12)、noticeIpc.cjs(29)、officialAccountIpc.cjs(38)、pluginIpc.cjs(218)、rejectionCheckIpc.cjs(16)、rejectionClauseIpc.cjs(120)、storageIpc.cjs(10)、subscriptionIpc.cjs(86)、systemFontIpc.cjs(9)、taskIpc.cjs(118)、technicalPlanIpc.cjs(62)、templateIpc.cjs(15)、workspaceSlotIpc.cjs(106)、utils/paths.cjs(315)、logger.cjs(12)、errors.cjs(10)、forceRemove.cjs(409)、workspaceFile.cjs(32)。为取证另读：services/taskService.cjs:690-729、subscriptionScanner.cjs 相关行、tenderLoginWindow.cjs 全文、tenderAttachmentService.cjs:55-134、tenderAttachmentRenderer.cjs 全文、storageCleanupService.cjs:90-149、sqliteDatabase.cjs 打开参数、pluginService.cjs:60-109、pluginConfigWindow.cjs 全文、dualLayerPdf/workerWindow.cjs 全文、updateService.cjs:536-575、package.json、src/main.tsx、App.tsx:48、GpuHardwareAccelerationPrompt.tsx。",
+  "notReviewed": "services 层主体（aiService/taskService/technicalPlanStore/exportService/bidProjectStore 等 100+ 文件）只读了与本次 IPC 边界证据直接相关的片段，未逐行通读——不在 S8 文件范围、由其他审查者负责；渲染层（client/src）只核对了与 IPC 契约对应的调用点（setCurrentView、GPU 偏好、window 路由）；updateService 只看了 quitAndInstall 片段。另：main.cjs 的协议白名单、will-navigate、setWindowOpenHandler 已核对无明显缺陷；ipc 通道 pending 守卫里少量通道（knowledge-base:reorder-folder/move-document/retry-document、credential-library:get-storage-policy）未列入 workspaceDatabaseChannels，但 UI 被 WorkspaceDatabaseGate 门控、不可达，故不作为发现上报。"
+}
