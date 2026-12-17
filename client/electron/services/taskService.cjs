@@ -699,13 +699,22 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
   }
 
   function subscribe(webContents) {
+    if (!webContents || webContents.isDestroyed?.()) return;
+    /**
+     * S8-04：任务类 IPC 每次都会调用 subscribe；Set 本身幂等，但之前每次都挂一个 once('destroyed')，
+     * 长时间使用会累积成百上千个监听器（MaxListenersExceededWarning / 内存增长）。
+     * 只在首次订阅时注册一次清理监听。
+     */
+    const isNewSubscriber = !subscribers.has(webContents);
     subscribers.add(webContents);
     for (const task of activeTasks.values()) {
       if (!webContents.isDestroyed()) {
         webContents.send('tasks:event', { task, ...getSnapshotForTask(task) });
       }
     }
-    webContents.once('destroyed', () => subscribers.delete(webContents));
+    if (isNewSubscriber) {
+      webContents.once('destroyed', () => subscribers.delete(webContents));
+    }
   }
 
   /**

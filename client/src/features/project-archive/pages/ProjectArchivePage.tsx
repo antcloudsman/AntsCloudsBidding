@@ -213,12 +213,33 @@ function ProjectArchivePage() {
     setBatchProgress({ done: 0, total: targets.length });
 
     const results: BatchItemResult[] = [];
+    /**
+     * S7-05：同名档案（例如多个项目都叫「标书」或同名存档）会算出同一个输出文件名，
+     * 而批量导出用 overwrite:true ——后一份静默覆盖前一份，结果里却记两条「已导出」。
+     * 这里为本次批量内的每个目标生成唯一文件名（Windows 文件名不区分大小写，按小写判重）。
+     */
+    const usedNames = new Set<string>();
+    const uniqueOutputName = (slot: { slotId: string; name: string }) => {
+      const base = `${slot.name || slot.slotId}`.replace(/[\\/:*?"<>|]/g, '_').trim() || slot.slotId;
+      let candidate = `${base}.docx`;
+      if (usedNames.has(candidate.toLowerCase())) {
+        const shortId = String(slot.slotId || '').slice(0, 8);
+        candidate = `${base}-${shortId}.docx`;
+        let suffix = 2;
+        while (usedNames.has(candidate.toLowerCase())) {
+          candidate = `${base}-${shortId}-${suffix}.docx`;
+          suffix += 1;
+        }
+      }
+      usedNames.add(candidate.toLowerCase());
+      return candidate;
+    };
     for (let index = 0; index < targets.length; index += 1) {
       const slot = targets[index];
       setBatchMessage(`正在导出 ${index + 1}/${targets.length}：${slot.name}`);
       try {
         await bridge.load(slot.slotId);
-        const fileName = `${slot.name || slot.slotId}.docx`.replace(/[\\/:*?"<>|]/g, '_');
+        const fileName = uniqueOutputName(slot);
         const outcome = await exportBridge.exportWordBatch({
           batchId: `archive-${slot.slotId}`,
           overwrite: true,

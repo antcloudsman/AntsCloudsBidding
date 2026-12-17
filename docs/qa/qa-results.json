@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-17T08:22:50.444Z",
+  "at": "2026-12-17T10:45:05.611Z",
   "appVersion": "0.1.0",
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 蚁创云智慧标书系统/0.1.0 Chrome/146.0.7680.216 Electron/41.10.2 Safari/537.36",
   "platform": "win32",
-  "port": 20120,
-  "titleA": "QA-复测-A-mxraj8fs",
-  "titleB": "QA-复测-B-mxraj8fs",
+  "port": 20130,
+  "titleA": "QA-复测-A-mxrfm79g",
+  "titleB": "QA-复测-B-mxrfm79g",
   "total": 24,
   "pass": 24,
   "fail": 0,
@@ -36,25 +36,25 @@
       "detail": {
         "status": "ready"
       },
-      "durationMs": 6084
+      "durationMs": 6513
     },
     {
       "id": "ENG-02",
       "title": "公告检索返回数据",
       "status": "PASS",
       "detail": {
-        "total": 33605,
+        "total": 33632,
         "returned": 5,
-        "firstTitle": "五河县第一中学净水设备维保服务三次更正公告WHF"
+        "firstTitle": "固镇县人民法院互联网云上法庭租赁服务项目询比采购"
       },
-      "durationMs": 51
+      "durationMs": 64
     },
     {
       "id": "PROJ-01",
       "title": "公告建档与幂等",
       "status": "PASS",
       "detail": {
-        "projectId": "e7ecec77",
+        "projectId": "1111c49b",
         "created": true,
         "dedupe": true,
         "allowedActions": [
@@ -63,7 +63,7 @@
           "discard"
         ]
       },
-      "durationMs": 9
+      "durationMs": 8
     },
     {
       "id": "PROJ-02",
@@ -72,11 +72,11 @@
       "detail": {
         "feeGate": "unknown/unpaid 均被拦截",
         "stage": "tender_uploaded",
-        "versionId": "c919dc26",
+        "versionId": "eae193f1",
         "markdownChars": 143,
         "contentHash": "b557618547"
       },
-      "durationMs": 950
+      "durationMs": 1018
     },
     {
       "id": "PROJ-03",
@@ -86,7 +86,7 @@
         "flow": "approved→tender_uploaded→analyzing→drafting",
         "illegalTransitionRejected": true
       },
-      "durationMs": 22
+      "durationMs": 20
     },
     {
       "id": "CHK-01",
@@ -101,7 +101,7 @@
           "rejection"
         ]
       },
-      "durationMs": 12
+      "durationMs": 16
     },
     {
       "id": "CHK-02",
@@ -111,7 +111,7 @@
         "gateAfterAllPass": true,
         "stage": "checked"
       },
-      "durationMs": 17
+      "durationMs": 22
     },
     {
       "id": "CHK-03",
@@ -122,7 +122,7 @@
         "resolvedResolution": "fixed",
         "gateOkAfter": true
       },
-      "durationMs": 15
+      "durationMs": 17
     },
     {
       "id": "CHK-04",
@@ -139,13 +139,13 @@
       "title": "导出登记留痕与产物列表",
       "status": "PASS",
       "detail": {
-        "artifactId": "5560be5f",
+        "artifactId": "ceb721e2",
         "hash": "c0b567d1fc80",
         "bytes": 75732,
         "stage": "exported",
         "eventKinds": 15
       },
-      "durationMs": 9
+      "durationMs": 10
     },
     {
       "id": "VER-01",
@@ -162,7 +162,7 @@
         ],
         "summary": "较上一版：新增 5 行、删除 0 行；涉及 资格/资质条件、时间节点、采购需求/范围"
       },
-      "durationMs": 144
+      "durationMs": 124
     },
     {
       "id": "ISO-01",
@@ -172,9 +172,9 @@
         "bEmpty": true,
         "mismatchRejected": true,
         "restoredAFiles": 2,
-        "currentProject": "e7ecec77"
+        "currentProject": "1111c49b"
       },
-      "durationMs": 122
+      "durationMs": 130
     },
     {
       "id": "ISO-02",
@@ -184,7 +184,7 @@
         "blocked": true,
         "overrideRecorded": "跳过检查门禁：QA 跳过检查"
       },
-      "durationMs": 209
+      "durationMs": 239
     },
     {
       "id": "SYNC-01",
@@ -198,7 +198,7 @@
         ],
         "gateOk": false
       },
-      "durationMs": 5
+      "durationMs": 6
     },
     {
       "id": "SYNC-02",
@@ -208,12 +208,12 @@
         "before": null,
         "snapshot": {
           "taskType": "blind-check-run",
-          "projectId": "e7ecec77",
+          "projectId": "1111c49b",
           "syncedTypes": [],
           "gateOk": false
         }
       },
-      "durationMs": 5
+      "durationMs": 7
     },
     {
       "id": "CLAUSE-01",
@@ -237,7 +237,7 @@
           "message": "当前工作区还没有「无效标与废标项」解析结果，请先完成招标文件解析"
         }
       },
-      "durationMs": 23
+      "durationMs": 25
     },
     {
       "id": "CLAUSE-02",
@@ -279,7 +279,7 @@
           "skipped": false
         }
       },
-      "durationMs": 4556
+      "durationMs": 4577
     },
     {
       "id": "SUB-01",
@@ -297,20 +297,20 @@
         "discarded": "ignored",
         "discardReason": "QA 舍弃测试"
       },
-      "durationMs": 35123
+      "durationMs": 33204
     },
     {
       "id": "UI-01",
       "title": "商机监测页列表布局与渲染",
       "status": "PASS",
       "detail": {
-        "itemCount": 40,
+        "itemCount": 41,
         "overlaps": 0,
         "lists": 2,
-        "scrollHeight": 3789,
+        "scrollHeight": 3855,
         "clientHeight": 811
       },
-      "durationMs": 7491
+      "durationMs": 7477
     },
     {
       "id": "UI-02",
@@ -325,7 +325,7 @@
         ],
         "gate": "门禁未通过： 暗标合规：招标文件已换版，需重新检查 废标项：招标文件已换版，需重新检查"
       },
-      "durationMs": 7932
+      "durationMs": 7930
     },
     {
       "id": "CLEAN-01",
@@ -337,7 +337,7 @@
         "restoredTenderFiles": 0,
         "unreadAfterCleanup": 0
       },
-      "durationMs": 75
+      "durationMs": 87
     }
   ]
 }

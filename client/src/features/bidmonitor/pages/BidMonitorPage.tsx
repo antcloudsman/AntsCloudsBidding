@@ -164,8 +164,15 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     }).catch(() => undefined);
   }, [bridge, ready]);
 
+  /**
+   * S7-04：搜索请求序号。旧请求（慢响应）晚到时会覆盖新结果，
+   * 因此只接受最新一次请求的响应；配合下方 300ms 防抖，避免每敲一个字符就发一次 IPC。
+   */
+  const searchSeqRef = useRef(0);
   const loadNotices = useCallback(async (targetPage: number) => {
     if (!bridge || !ready) return;
+    const seq = searchSeqRef.current + 1;
+    searchSeqRef.current = seq;
     setLoading(true);
     try {
       const data = await bridge.search({
@@ -175,20 +182,25 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         limit: PAGE_SIZE,
         offset: targetPage * PAGE_SIZE,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== searchSeqRef.current) return;
       setResult(data);
       setPage(targetPage);
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== searchSeqRef.current) return;
       showToast(error instanceof Error ? error.message : '读取公告失败', 'error');
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current && seq === searchSeqRef.current) setLoading(false);
     }
   }, [bridge, ready, query, noticeType, recentDays, showToast]);
 
   useEffect(() => {
     if (!ready) return;
-    void loadNotices(0);
+    // 输入/筛选条件变化时先让在途请求失效，再延迟 300ms 搜索（回车与刷新按钮仍立即搜索）
+    searchSeqRef.current += 1;
+    const timer = window.setTimeout(() => {
+      void loadNotices(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [ready, loadNotices]);
 
   const handleOpenOriginal = async (notice: BidMonitorNotice) => {

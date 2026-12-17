@@ -3,7 +3,7 @@ const path = require('node:path');
 const { analyzeTenderImpact } = require('../services/tenderImpactService.cjs');
 const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage, classifyAttachment } = require('../services/tenderAttachmentService.cjs');
 const { renderAndExtractAttachments } = require('../services/tenderAttachmentRenderer.cjs');
-const { openLoginWindow } = require('../services/tenderLoginWindow.cjs');
+const { openLoginWindow, sameOrigin } = require('../services/tenderLoginWindow.cjs');
 
 /**
  * 投标项目主档的 IPC 通道（竞标侧唯一的项目事实源）。
@@ -300,8 +300,16 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     if (!projectId) return { success: false, closed: false, message: '缺少项目标识' };
     const project = bidProjectStore.get(projectId);
     if (!project) return { success: false, closed: false, message: '项目不存在' };
-    const targetUrl = String(payload.url || project.url || '').trim();
+    const projectUrl = String(project.url || '').trim();
+    const targetUrl = String(payload.url || projectUrl || '').trim();
     if (!targetUrl) return { success: false, closed: false, message: '该项目没有公告链接' };
+    /**
+     * S8-03：只允许打开与项目公告同源的地址。
+     * 之前渲染层传任意 http(s) URL 都会在默认 session 的登录窗口里打开（可被诱导打开钓鱼站点）。
+     */
+    if (projectUrl && !sameOrigin(targetUrl, projectUrl)) {
+      return { success: false, closed: false, message: '登录窗口只能打开与项目公告链接同源的地址' };
+    }
     const parentWindow = BrowserWindow.getFocusedWindow() || undefined;
     return openLoginWindow({ pageUrl: targetUrl, parentWindow });
   });

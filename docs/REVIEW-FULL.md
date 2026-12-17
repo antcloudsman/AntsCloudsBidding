@@ -238,6 +238,13 @@
 | **S5-02**（中危，追加修复） | `runWithAiRetry` 传入调用方 `signal`（5 处调用点），取消立即停止重试与延迟；取消文案区分"超时"与"取消"；队列取消 reason 归一为中文「AI 请求已取消」（保留 AbortError 名称） | **运行**：取消耗时 **8336ms → 325ms**，服务器命中保持 1 次，错误信息由 `This operation was aborted` → `AI 请求已取消` |
 | **S6-06**（中危，追加修复） | 导出远程图片 `fetch` 加 `AbortSignal.timeout(15s)`；流式读取限制 20MB（先查 content-length，再逐块累计、超限 cancel） | **运行**：`runtime-s5s6/export-image-main.cjs` —— 25MB 流 0.4s 内被中止并写警告、正常 PNG 导出无警告、挂起连接 15s 超时后导出仍完成 |
 | **S6-07**（中危，追加修复） | `readFileHeader` 改用 `open` + `read` 只读前 8 字节，不再整文件读入 | **运行**：200MB 伪 PDF，`detectFileFormat` 2ms 返回 pdf、RSS/heap 增长 0MB |
+| **S7-06**（中危，追加修复） | 检查门禁弹窗打开时以主进程 `checkGate` 返回的当前必查项为基准（异步回填不覆盖用户已改勾选）；保存前重新取权威基准计算移除项并确认；基准不可读时也要求确认 | `verify-s7s8`：权威基准/不可读兜底确认断言通过；构建通过 |
+| **S7-05**（中危，追加修复） | 项目档批量导出为本次批量内每个目标生成唯一文件名（按小写判重，冲突追加 slotId 短码/序号），同名档案不再互相覆盖 | `verify-s7s8`：唯一文件名/大小写不敏感/后缀逻辑断言通过 |
+| **S7-04**（中危，追加修复） | 公告搜索加 300ms 防抖；请求序号 `searchSeqRef` 保证只接受最新请求响应（过期响应/异常不再覆盖新结果），回车与刷新仍立即搜索 | `verify-s7s8`：防抖 300ms 与序号守卫断言通过；构建通过 |
+| **S8-03**（中危，追加修复） | 登录窗口 IPC 校验目标 URL 与项目公告链接同源（否则拒绝）；窗口注册 `will-navigate` 同源拦截与 `setWindowOpenHandler` 一律 deny | `verify-s7s8` + **运行**：CDP 实测跨源 URL 被拒（"登录窗口只能打开与项目公告链接同源的地址"）、非 http(s) 被拒、QA 项目已清理 |
+| **S8-04**（中危，追加修复） | `taskService.subscribe` 只在首次订阅时挂 `once('destroyed')` 清理监听，重复订阅不再累积 | `verify-s7s8`：`isNewSubscriber` 守卫断言通过 |
+| **S8-05**（中危，追加修复） | 移除主进程同步 PowerShell Add-Type 占用探测与 taskkill 强杀（最长 30s 阻塞、可能杀掉用户正在编辑的 Word/WPS）；改为少量同步重试（6×120ms）→ 改名进回收目录 → 仍失败登记延迟删除（重启后补删）；`deferOnFailure=false` 仍抛错提示 | `verify-s7s8`：源码无 execFileSync/powershell/taskkill/holder 探测残留，普通文件/目录删除功能通过 |
+| **S8-07**（中危，追加修复） | `export:open-file` 校验收绝对路径、普通文件、扩展名白名单（文档/图片/表格）后再交给系统默认程序；`dual-layer-pdf:show-in-folder` 只允许定位本次转换生成的产物（outputPath/imageDir） | `verify-s7s8`：白名单/绝对路径/isFile/产物归属断言通过 |
 
 **回归结果（最终包 r8）**：`qa-suite` 连续两轮 24/24、`verify-h1h2` 3/3、`verify-h4` 6/6、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
 
@@ -245,13 +252,14 @@
 
 **H-4 的残余风险（需知悉）**：子进程仍是完整 Node 进程，Node 权限模型只覆盖文件系统/子进程，不覆盖网络；即脚本仍可在子进程内发起网络请求。它的价值是**把"主进程任意代码执行"降级为"隔离进程内的受限执行"**。若要进一步收紧，需要把执行环境换成 `BrowserWindow(sandbox:true)` 或用受限 AST 解释器，属后续增强。
 
-**追加修复后的回归（最终包 r11）**：`qa-suite` 24/24、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6；运行时探针（Electron 窗口/本地 HTTP 服务）5/5 + 取消/重试/导出图片/大文件统计。探针脚本见 `docs/qa/runtime-s5s6/`。
+**追加修复后的回归（最终包 r12）**：`qa-suite` 24/24、`verify-s7s8` 7/7、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6；运行时探针（Electron 窗口/本地 HTTP 服务/CDP）5/5 + 取消/重试/导出图片/大文件 + S8-03 跨源拒绝。探针脚本见 `docs/qa/runtime-s5s6/` 与 `docs/qa/runtime-s7s8/`。
 
 **S5-04 的一个更正（如实记录）**：审查报告推断 `chat()/collectJsonResponse()` 在 429/5xx 时最多 9 次请求。用本地 HTTP 服务实测（修复前）`chat()` 就是 3 次、`collectJsonResponse()` 也是 3 次 —— 因为 chatWithConfig 的最终错误已被标记 `retryable:false`，队列不会二次重试。真正会放大的是"模型返回非法 JSON → 修复请求又遇到 503"这条路径：外层 JSON 校验重试（最多 3 轮）每轮都跑一遍修复请求的内部 3 次重试，实测 **12 次 / 24.2 秒**；已通过 `isAiRequestError` 短路降到 **4 次 / 8.1 秒**。队列层的 `maxAttempts:1` 是把"单层重试"变成显式契约，消除后续任何错误标记遗漏带来的成倍放大风险。
 
 ## 九、一句话总结
 
 这条产品线的**主链路是通的**（解析 → 目录 → 事实 → 正文 → 检查 → 导出，本轮之前已跑通端到端），但**数据安全与项目隔离仍有 8 个高危口子**：两个"一次误操作就不可恢复"（H-1 密文清空、H-2 存档打不开）、两个"串项目"（H-3 检查单例、H-7 批量导出）、两个"逃生通道"（H-4 代码执行、H-5 Cookie 外泄）、一个"业务出口失效"（H-6 prompt）、一个"多实例互删"（H-8）。建议按上表顺序修复，修完再跑一次全量回归 + 真实数据冒烟。
+
 
 
 
