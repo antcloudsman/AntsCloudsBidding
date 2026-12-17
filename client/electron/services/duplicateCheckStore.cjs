@@ -972,6 +972,8 @@ function createDuplicateCheckStore({ app, db, taskLogStore }) {
   ensureMetaRow();
 
   return {
+    // S3-02：桥接同步需要按当前文件指纹判断分区结果是否过期
+    createSignature,
     loadDuplicateCheck,
     saveDuplicateCheck,
     updateDuplicateCheck,

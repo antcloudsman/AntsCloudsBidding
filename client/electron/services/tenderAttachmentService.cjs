@@ -74,6 +74,40 @@ function safeFileName(name, fallbackExt) {
 }
 
 /** 下载单个附件到指定目录，返回本地路径。 */
+/**
+ * 流式读取响应体，累计超过上限立即中止（S6-02）。
+ * 优先用 ReadableStream reader；环境不支持时回退 arrayBuffer（仍做最终长度校验）。
+ */
+async function readBodyWithLimit(response, limitBytes) {
+  const body = response.body;
+  if (body && typeof body.getReader === 'function') {
+    const reader = body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        total += chunk.length;
+        if (total > limitBytes) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw new Error(`附件过大（超过 ${(limitBytes / 1024 / 1024).toFixed(0)}MB），已中止下载`);
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+    return Buffer.concat(chunks, total);
+  }
+  const fallback = Buffer.from(await response.arrayBuffer());
+  if (fallback.length > limitBytes) {
+    throw new Error(`附件过大（${(fallback.length / 1024 / 1024).toFixed(1)}MB），超过上限`);
+  }
+  return fallback;
+}
+
 async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = '', referer = '' }) {
   // 头值全部净化成 ASCII（ByteString 要求），否则含中文的 URL/cookie 会让请求直接失败。
   const asciiOnly = /^[\x20-\x7E]*$/;
@@ -105,11 +139,14 @@ async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = ''
     throw new Error(`附件过大（${(contentLength / 1024 / 1024).toFixed(1)}MB），超过上限`);
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
+  /**
+   * S6-02：不能先整包读进内存再判上限。
+   * 响应缺 content-length（chunked）或服务端给出偏小/伪造值时，
+   * `arrayBuffer()` 会先把整个响应读完——单个超大文件即可打爆主进程内存。
+   * 改为流式累加，超过上限立即 cancel 并抛错。
+   */
+  const buffer = await readBodyWithLimit(response, MAX_FILE_BYTES);
   if (!buffer.length) throw new Error('下载到的文件为空');
-  if (buffer.length > MAX_FILE_BYTES) {
-    throw new Error(`附件过大（${(buffer.length / 1024 / 1024).toFixed(1)}MB），超过上限`);
-  }
 
   // 内容嗅探：有些平台对任意路径都返回 HTML 登录页，需要识别出来而不是当成招标文件。
   const head = buffer.subarray(0, 200).toString('utf-8').toLowerCase();
@@ -227,6 +264,8 @@ module.exports = {
   discoverAttachmentsFromPage,
   fetchAttachmentList,
   downloadAttachments,
+  // 供验证脚本直接测试单文件路径（流式限长在 downloadOne 内）
+  downloadOne,
   IMPORTABLE_EXTENSIONS,
   MAX_FILE_BYTES,
 };

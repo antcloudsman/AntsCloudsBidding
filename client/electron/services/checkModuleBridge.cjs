@@ -48,6 +48,14 @@ function collectBlind(blindCheckStore) {
   const resultStatus = state.result?.status || 'idle';
   if (resultStatus === 'idle') return { skipped: true, reason: '尚未运行暗标检查' };
   if (resultStatus === 'running') return { skipped: true, reason: '暗标检查正在运行' };
+  /**
+   * S3-01：AI 复核还在跑时，程序检查结果已经 success，但派生的问题清单刻意返回空
+   * （loadBlindCheck 在 review.status === 'running' 时 issues: []）。
+   * 此刻同步会把"0 问题通过"写进门禁；复核结束后再同步才会写真实问题，错误的通过记录已留在审计里。
+   */
+  if (state.review?.status === 'running') {
+    return { skipped: true, reason: 'AI 复核正在运行，完成后会自动同步' };
+  }
   const issues = (state.issues || []).map((issue) => {
     const first = (issue.occurrences || [])[0] || {};
     const where = String(first.where || '').trim();
@@ -76,6 +84,23 @@ function collectRejection(rejectionCheckStore) {
   const result = state.rejectionCheckResult || {};
   if (!result.status || result.status === 'idle') return { skipped: true, reason: '尚未运行废标项检查' };
   if (result.status === 'running') return { skipped: true, reason: '废标项检查正在运行' };
+  /**
+   * S3-02：结果里的 inputSignature 是"检查开始时的输入"。用户之后改了投标文件、
+   * 重新解析了无效与废标项、或改了自定义检查项，结果就已经过期（导出侧也是这么判的）。
+   * 桥接同步若不校验，会把过期结果写成当前项目最新一次门禁记录。
+   */
+  const bidDocuments = Array.isArray(state.bidDocuments) ? state.bidDocuments : [];
+  const createDocumentSignature = rejectionCheckStore?.createDocumentSignature;
+  const createInputSignature = rejectionCheckStore?.createRejectionCheckInputSignature;
+  const expectedBidSignature = typeof createDocumentSignature === 'function'
+    ? bidDocuments.map((document) => createDocumentSignature(document)).filter(Boolean).join('\n---yibiao-rejection-bid-document---\n')
+    : '';
+  const expectedRejectionSignature = typeof createInputSignature === 'function'
+    ? createInputSignature(bidDocuments, String(state.invalidBidAndRejectionItems?.content || ''), state.customCheckItems)
+    : '';
+  if (expectedRejectionSignature && result.inputSignature && result.inputSignature !== expectedRejectionSignature) {
+    return { skipped: true, reason: '检查结果已过期（投标文件或解析内容已变更），请重新检查' };
+  }
   const issues = (result.findings || []).map((item) => ({
     severity: normalizeSeverity(item.severity),
     title: truncate(item.title || item.summary || '废标风险'),
@@ -89,15 +114,17 @@ function collectRejection(rejectionCheckStore) {
     issues,
     note: `自动同步自废标项检查（${issues.length} 项）`,
     extra: {
-      typo: collectSimpleResult(state.typoCheckResult, '错别字'),
-      logic: collectSimpleResult(state.logicCheckResult, '逻辑谬误'),
+      typo: collectSimpleResult(state.typoCheckResult, '错别字', expectedBidSignature),
+      logic: collectSimpleResult(state.logicCheckResult, '逻辑谬误', expectedBidSignature),
     },
   };
 }
 
 /** 错别字/逻辑：结构同样是 {status, findings}。 */
-function collectSimpleResult(result, label) {
+function collectSimpleResult(result, label, expectedSignature = '') {
   if (!result || !result.status || result.status === 'idle' || result.status === 'running') return null;
+  // S3-02：输入签名不一致视为过期，不进入门禁记录（这两类不是必查项）。
+  if (expectedSignature && result.inputSignature && result.inputSignature !== expectedSignature) return null;
   const issues = (result.findings || []).map((item) => ({
     severity: normalizeSeverity(item.severity),
     title: truncate(item.title || item.summary || label),
@@ -118,6 +145,20 @@ function collectDuplicate(duplicateCheckStore) {
     .filter(Boolean);
   if (!sections.length) return { skipped: true, reason: '尚未运行查重' };
   if (sections.some((item) => item.status === 'running')) return { skipped: true, reason: '查重正在运行' };
+  /**
+   * S3-02（查重侧）：各分区记录了自己的 signature（分析开始时的文件指纹）。
+   * 分析期间换过文件时，分区可能残留旧签名；不校验就会把旧结果写成最新门禁记录。
+   */
+  const expectedSignature = duplicateCheckStore?.createSignature
+    ? duplicateCheckStore.createSignature({
+      tenderFiles: state.tenderFiles,
+      bidFiles: state.bidFiles,
+    })
+    : '';
+  if (expectedSignature) {
+    const stale = sections.find((item) => item.signature && item.signature !== expectedSignature);
+    if (stale) return { skipped: true, reason: '查重结果已过期（文件已变更），请重新查重' };
+  }
 
   const issues = [];
   for (const item of state.outlineAnalysis?.pairwiseSimilarities || []) {
