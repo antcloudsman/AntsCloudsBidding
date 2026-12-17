@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-17T10:45:05.611Z",
+  "at": "2026-12-17T11:50:57.256Z",
   "appVersion": "0.1.0",
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 蚁创云智慧标书系统/0.1.0 Chrome/146.0.7680.216 Electron/41.10.2 Safari/537.36",
   "platform": "win32",
-  "port": 20130,
-  "titleA": "QA-复测-A-mxrfm79g",
-  "titleB": "QA-复测-B-mxrfm79g",
+  "port": 20140,
+  "titleA": "QA-复测-A-mxrhyw5p",
+  "titleB": "QA-复测-B-mxrhyw5p",
   "total": 24,
   "pass": 24,
   "fail": 0,
@@ -18,7 +18,7 @@
         "title": "蚁创云智慧标书系统",
         "version": "0.1.0"
       },
-      "durationMs": 4
+      "durationMs": 3
     },
     {
       "id": "APP-02",
@@ -36,25 +36,25 @@
       "detail": {
         "status": "ready"
       },
-      "durationMs": 6513
+      "durationMs": 6608
     },
     {
       "id": "ENG-02",
       "title": "公告检索返回数据",
       "status": "PASS",
       "detail": {
-        "total": 33632,
+        "total": 33643,
         "returned": 5,
-        "firstTitle": "固镇县人民法院互联网云上法庭租赁服务项目询比采购"
+        "firstTitle": "怀远第三中学阳台封闭及压印地坪、护角安装项目采购"
       },
-      "durationMs": 64
+      "durationMs": 458
     },
     {
       "id": "PROJ-01",
       "title": "公告建档与幂等",
       "status": "PASS",
       "detail": {
-        "projectId": "1111c49b",
+        "projectId": "ce307f19",
         "created": true,
         "dedupe": true,
         "allowedActions": [
@@ -63,7 +63,7 @@
           "discard"
         ]
       },
-      "durationMs": 8
+      "durationMs": 10
     },
     {
       "id": "PROJ-02",
@@ -72,11 +72,11 @@
       "detail": {
         "feeGate": "unknown/unpaid 均被拦截",
         "stage": "tender_uploaded",
-        "versionId": "eae193f1",
+        "versionId": "3d015600",
         "markdownChars": 143,
         "contentHash": "b557618547"
       },
-      "durationMs": 1018
+      "durationMs": 1320
     },
     {
       "id": "PROJ-03",
@@ -86,7 +86,7 @@
         "flow": "approved→tender_uploaded→analyzing→drafting",
         "illegalTransitionRejected": true
       },
-      "durationMs": 20
+      "durationMs": 26
     },
     {
       "id": "CHK-01",
@@ -101,7 +101,7 @@
           "rejection"
         ]
       },
-      "durationMs": 16
+      "durationMs": 18
     },
     {
       "id": "CHK-02",
@@ -111,7 +111,7 @@
         "gateAfterAllPass": true,
         "stage": "checked"
       },
-      "durationMs": 22
+      "durationMs": 21
     },
     {
       "id": "CHK-03",
@@ -132,20 +132,20 @@
         "custom": "blind",
         "restored": "blind,rejection,duplicate"
       },
-      "durationMs": 9
+      "durationMs": 10
     },
     {
       "id": "CHK-05",
       "title": "导出登记留痕与产物列表",
       "status": "PASS",
       "detail": {
-        "artifactId": "ceb721e2",
+        "artifactId": "d4a3a4dc",
         "hash": "c0b567d1fc80",
         "bytes": 75732,
         "stage": "exported",
         "eventKinds": 15
       },
-      "durationMs": 10
+      "durationMs": 12
     },
     {
       "id": "VER-01",
@@ -162,7 +162,7 @@
         ],
         "summary": "较上一版：新增 5 行、删除 0 行；涉及 资格/资质条件、时间节点、采购需求/范围"
       },
-      "durationMs": 124
+      "durationMs": 163
     },
     {
       "id": "ISO-01",
@@ -172,9 +172,9 @@
         "bEmpty": true,
         "mismatchRejected": true,
         "restoredAFiles": 2,
-        "currentProject": "1111c49b"
+        "currentProject": "ce307f19"
       },
-      "durationMs": 130
+      "durationMs": 139
     },
     {
       "id": "ISO-02",
@@ -208,12 +208,12 @@
         "before": null,
         "snapshot": {
           "taskType": "blind-check-run",
-          "projectId": "1111c49b",
+          "projectId": "ce307f19",
           "syncedTypes": [],
           "gateOk": false
         }
       },
-      "durationMs": 7
+      "durationMs": 8
     },
     {
       "id": "CLAUSE-01",
@@ -237,7 +237,7 @@
           "message": "当前工作区还没有「无效标与废标项」解析结果，请先完成招标文件解析"
         }
       },
-      "durationMs": 25
+      "durationMs": 30
     },
     {
       "id": "CLAUSE-02",
@@ -254,7 +254,7 @@
         },
         "libraryTotal": 44
       },
-      "durationMs": 8
+      "durationMs": 10
     },
     {
       "id": "DUP-01",
@@ -279,7 +279,7 @@
           "skipped": false
         }
       },
-      "durationMs": 4577
+      "durationMs": 4610
     },
     {
       "id": "SUB-01",
@@ -297,20 +297,20 @@
         "discarded": "ignored",
         "discardReason": "QA 舍弃测试"
       },
-      "durationMs": 33204
+      "durationMs": 32281
     },
     {
       "id": "UI-01",
       "title": "商机监测页列表布局与渲染",
       "status": "PASS",
       "detail": {
-        "itemCount": 41,
+        "itemCount": 40,
         "overlaps": 0,
         "lists": 2,
-        "scrollHeight": 3855,
+        "scrollHeight": 3789,
         "clientHeight": 811
       },
-      "durationMs": 7477
+      "durationMs": 7488
     },
     {
       "id": "UI-02",
@@ -325,7 +325,7 @@
         ],
         "gate": "门禁未通过： 暗标合规：招标文件已换版，需重新检查 废标项：招标文件已换版，需重新检查"
       },
-      "durationMs": 7930
+      "durationMs": 7937
     },
     {
       "id": "CLEAN-01",
@@ -337,7 +337,7 @@
         "restoredTenderFiles": 0,
         "unreadAfterCleanup": 0
       },
-      "durationMs": 87
+      "durationMs": 376
     }
   ]
 }

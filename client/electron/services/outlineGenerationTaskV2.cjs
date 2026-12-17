@@ -341,16 +341,19 @@ function normalizeWordControlOptions(value) {
 
 function deriveTargetLeafCount(options) {
   const sectionWords = options.sectionWords > 0 ? options.sectionWords : DEFAULT_ESTIMATED_SECTION_WORDS;
+  let target;
   if (options.minimumWords > 0 && options.maximumWords > 0) {
-    return Math.ceil(((options.minimumWords + options.maximumWords) / 2) / sectionWords);
+    target = Math.ceil(((options.minimumWords + options.maximumWords) / 2) / sectionWords);
+  } else if (options.maximumWords > 0) {
+    target = Math.floor(options.maximumWords / sectionWords) - 2;
+  } else if (options.minimumWords > 0) {
+    target = Math.ceil(options.minimumWords / sectionWords) + 2;
+  } else {
+    return null;
   }
-  if (options.maximumWords > 0) {
-    return Math.floor(options.maximumWords / sectionWords) - 2;
-  }
-  if (options.minimumWords > 0) {
-    return Math.ceil(options.minimumWords / sectionWords) + 2;
-  }
-  return null;
+  // S2-01：字数目标较小（或每节字数较大）时上限算法会得到 0/负数——AI 叶子目标至少为 1，
+  // 否则后续分配/校验（minimum 1）永远无法满足。
+  return Math.max(1, target);
 }
 
 // 独立成册时每个技术分支至少保留根节点作为正文叶子；字数允许时再推荐向下展开。
@@ -1529,12 +1532,18 @@ async function runOutlineGenerationTaskV2({ agentService, ordinaryAgentService, 
         // 不作为挂载节点的 AI 叶子保持为单个正文小节，计入固定数量。
         fixedAiLeafCount = collectOutlineLeaves(confirmedOutline)
           .filter(({ item }) => item.content_mode === AI_CONTENT_MODE && !anchorNodeIds.has(item.id)).length;
-        if (standaloneTechnical) {
+        /**
+         * S2-01：无论是否独立成册，每个技术挂载分支至少需要 1 个 AI 叶子，
+         * 因此可分配数下限 = 分支数（standalone 时每个分支连根节点都算一个叶子，规则相同）。
+         * 之前只有 standaloneTechnical 走了 enforceMinimumLeafTarget，非独立成册下
+         * allocatedAiLeafCount 可能为 0/负数，分配阶段 Schema（minimum 1）永远不可满足。
+         */
+        {
           const requestedLeafTarget = targetLeafCount;
           targetLeafCount = enforceMinimumLeafTarget(
             targetLeafCount,
             fixedAiLeafCount,
-            technicalBranches.length,
+            Math.max(1, technicalBranches.length),
           );
           if (requestedLeafTarget !== null && targetLeafCount !== requestedLeafTarget) {
             publish(`已按技术分支结构将 AI 生成叶子目标从 ${requestedLeafTarget} 调整为 ${targetLeafCount}`, 50);
@@ -1806,4 +1815,5 @@ module.exports = {
   createScorePlanningPrompt,
   createChildrenPrompt,
   enforceMinimumLeafTarget,
+  deriveTargetLeafCount,
 };
