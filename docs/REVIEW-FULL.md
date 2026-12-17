@@ -249,6 +249,18 @@
 | **S4-6**（中危，追加修复） | 导入/移除招标文件不再提前永久删除商务模版、旧原件与主 markdown：`stageBidTemplateClear` / `stagePruneTenderOriginals` / 主 markdown 覆盖全部纳入 `createContentWordTransaction`（旧文件先改名暂存、新文件登记 created），DB 提交成功后才真正删除、失败按 moves 逆序还原；失败时清理本次新复制的原件副本；`clearDownstreamFromBidSectionChange`、`selectBidSection`、删除最后一份招标文件同样走事务暂存 | **运行** `verify-s46`（真实 store + 内存 SQLite schema + 临时工作区）4/4：保存原件失败时模版/旧原件/markdown 保持不变；注入 DB 提交失败后模版 6 文件、旧原件、主 markdown、DB meta 全部回滚且无暂存残留；成功导入后模版清理、孤儿原件被 prune、V1+V2 合并生效 |
 | **S1-02**（中危，追加修复） | 暂停后旧 runner 未结算时若"继续/重试"新建 runner，旧 control 立即标记 `superseded`：其 `checkpointTask`/`updateTask`/`applyTaskPatch` 全部忽略、不覆盖新任务状态、不再把新任务从 `activeTasks` 顶掉，finally 的 `afterSettled` 也不执行；新 control 正常接管 | `verify-s12`：superseded 标记/三处守卫/afterSettled 阻断断言通过；**说明**：该项为审查推断项，本轮以代码断言验证，未做真实 AI 任务的并发端到端复现 |
 | **S2-01**（中危，追加修复） | `deriveTargetLeafCount` 结果下限 clamp 为 1（上限算法 small maxWords 不再得 0/负数）；`score-planning` 阶段对**所有模式**执行 `enforceMinimumLeafTarget(target, fixed, max(1, branches))`，保证 `allocatedAiLeafCount = target - fixed ≥ 分支数 ≥ 1`，与分配 Schema `minimum: 1` 一致 | `verify-s12`：`deriveTargetLeafCount({maximumWords:100,sectionWords:1000})===1`；`enforceMinimumLeafTarget(2,1,3)===4`、`(1,5,2)===7`、`null` 保持 agent-decides；静态断言非 standalone 也执行下限 |
+| **S1-04**（低危，追加修复） | 收尾成功 checkpoint 只写裁剪过的 runtime 子集（缺 `section_words`/`html_output`/`touched_item_ids`/`completed_stages`/`phase`），整段替换后 `collectPendingSectionIds` 把所有小节重新判为待生成 | `verify-s-lows`：收尾改用 `syncRuntime({...})` 生成 `finalRuntime` 并断言无裁剪对象直写；构建通过 |
+| **S3-03**（低危，追加修复） | 手动「沉淀当前」固定 `projectId:''`，与按项目/自动沉淀身份不一致导致同项目同条款被计两次 | IPC 读取 `projectWorkspaceService.describe().projectId` 传入；`verify-s-lows`：同项目重复沉淀 skipped、断言 IPC 已读取当前项目 |
+| **S3-04**（低危，追加修复） | 未绑定项目时匿名身份仅取来源标题，不同标书同名文件被当成同一来源 | 匿名身份改为 `anon:<sourceTitle>:<markdown 内容摘要>`；`verify-s-lows`：同名不同标书新增/更新各 1、共享条款 source_count=2；同一标书重复沉淀 skipped=2 |
+| **S3-05**（低危，追加修复） | 投标文件导入未串行化，并发导入时重复判定失效并残留 Markdown | 新增 `runSerializedBidImport` 串行队列包裹投标文件导入分支；`verify-s-lows`：`Promise.all` 并发导入同一文件 → 一个成功 added=1、一个判重 skipped=1、库中仅 1 份 |
+| **S4-7**（低危，追加修复） | 覆盖保存存档时先 `rmSync` 旧目录再 rename，rename 失败两份都丢 | 旧目录先改名 `.replaced-<id>-<uuid>` 备份 → staging 改名正式目录 → 成功后删备份、失败回滚备份；`list()` 恢复/清理隐藏暂存与备份目录；`verify-s-lows`：注入 rename 失败旧存档保留、覆盖成功、模拟崩溃备份被恢复并列出来 |
+| **S5-05**（低危，追加修复） | 更新源 JSON 请求跟随重定向无上限，重定向环可无限递归 | `MAX_UPDATE_REDIRECTS=5` 计数 + 目标必须为 https + 地址解析校验；`verify-s-lows` 静态断言通过 |
+| **S6-04**（低危，追加修复） | 引擎 `engine.log` 无限追加且不在存储清理范围 | `appendLog` 超 5MB 轮转 `.1/.2/.3` 保留最近 3 份；`verify-s-lows` 静态断言通过 |
+| **S6-08**（低危，追加修复） | 外部转换超时强杀后立即 rm 临时 profile，删不掉时抛错掩盖真实原因并残留目录 | 新增 `removeTempDirQuietly`（maxRetries:5/retryDelay:200，失败静默）；`withLegacyWordDocxFile`/`runLibreOfficeConvert`/`officePdfExport` 改用；`runProcess` 超时后等 close（最多 5s 宽限）再以超时错误 reject；`verify-s-lows`：20s 子进程 400ms 超时在 0.66s 内报“命令执行超时”、正常子进程输出正确、临时目录清理成功且不存在的目录静默 |
+| **S6-09**（低危，追加修复） | 变更公告比对用集合语义，行序调整/删重复行被判“完全一致” | 计重 diff + 严格序列 identical 判定 + `reordered` 标记与摘要；`verify-s-lows`：行序调整 identical=false/reordered=true、删重复行 removed=1、普通增删正确、相同内容仍判一致 |
+| **S6-10**（低危，追加修复） | 模板预览缓存命中/等待时把另一份配置的 key/bytes 交给等待者，预览与所选配置不一致 | `previewPending` 改为 FIFO 队列；缓存命中仅结掉同 key 等待者（`settlePendingByKey`）；`finishPreview` 按队列逐个生成各自配置（不再跨配置 resolve）；`verify-s-lows` 静态断言通过 |
+| **S7-07**（低危，追加修复） | 两处“复制”按钮 await 剪贴板写入无 try/catch，失败静默空转 | `BidAnalysisPage`/`GlobalFactsPage` 加 try/catch + 失败 toast 提示；`verify-s-lows` 静态断言通过；构建通过 |
+| **S8-06**（低危，追加修复） | macOS activate 重建主窗口后服务捕获的 `mainWindow` 仍是已销毁旧窗口，推送全落空 | `registerIpcHandlers` 内部改为可变 `mainWindow` 绑定，返回 `setMainWindow/getMainWindow`；`main.cjs` activate 重建窗口后调用 `services?.setMainWindow(mainWindowRef)` 并重新挂 closed 清理；数据库状态 IPC 改 `getMainWindow` 动态取值；`verify-s-lows` 静态断言通过（未在 macOS 实机验证） |
 
 **回归结果（最终包 r8）**：`qa-suite` 连续两轮 24/24、`verify-h1h2` 3/3、`verify-h4` 6/6、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
 
@@ -256,13 +268,12 @@
 
 **H-4 的残余风险（需知悉）**：子进程仍是完整 Node 进程，Node 权限模型只覆盖文件系统/子进程，不覆盖网络；即脚本仍可在子进程内发起网络请求。它的价值是**把"主进程任意代码执行"降级为"隔离进程内的受限执行"**。若要进一步收紧，需要把执行环境换成 `BrowserWindow(sandbox:true)` 或用受限 AST 解释器，属后续增强。
 
-**追加修复后的回归（最终包 r13）**：`qa-suite` 24/24、`verify-s12` 3/3、`verify-s46` 4/4（真实 store + 内存 SQLite + 临时工作区）、`verify-s7s8` 7/7、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6；运行时探针见 `docs/qa/runtime-s5s6/` 与 `docs/qa/runtime-s7s8/`。
+**追加修复后的回归（最终包 r14）**：`qa-suite` 24/24、`verify-s-lows` 12/12、`verify-s12` 3/3、`verify-s46` 4/4、`verify-s7s8` 7/7、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
 
 **S5-04 的一个更正（如实记录）**：审查报告推断 `chat()/collectJsonResponse()` 在 429/5xx 时最多 9 次请求。用本地 HTTP 服务实测（修复前）`chat()` 就是 3 次、`collectJsonResponse()` 也是 3 次 —— 因为 chatWithConfig 的最终错误已被标记 `retryable:false`，队列不会二次重试。真正会放大的是"模型返回非法 JSON → 修复请求又遇到 503"这条路径：外层 JSON 校验重试（最多 3 轮）每轮都跑一遍修复请求的内部 3 次重试，实测 **12 次 / 24.2 秒**；已通过 `isAiRequestError` 短路降到 **4 次 / 8.1 秒**。队列层的 `maxAttempts:1` 是把"单层重试"变成显式契约，消除后续任何错误标记遗漏带来的成倍放大风险。
 
-## 九、一句话总结（更新至 r13）
+## 九、一句话总结（更新至 r14）
 
-本轮全量复审共 **10 高危 / 23 中危 / 22 低危 / 1 观察**。截至最终包 r13：**高危 10/10、中危 23/23 已修复并验证**；低危 22 条与 1 条观察尚未批量处理（清单见第四节）。
+本轮全量复审共 **10 高危 / 23 中危 / 22 低危 / 1 信息观察**。截至最终包 r14：**高危 10/10、中危 23/23 已修复并验证**；低危与观察清单 23 条中已修复 12 条（S1-04 / S3-03 / S3-04 / S3-05 / S4-7 / S5-05 / S6-04 / S6-08 / S6-09 / S6-10 / S7-07 / S8-06），剩余 11 条待处理（S1-03 / S2-02～S2-08 / S3-06 / S3-07 / S6-11，其中 S2-08 为信息观察）。
 
-中危收尾的四条（S4-5 / S4-6 / S1-02 / S2-01）里，S4-5 与 S4-6 用真实 `technicalPlanStore` + 内存 SQLite schema + 临时工作区做了事务回滚实测；S1-02 为审查推断项（并发时序），本轮修复了旧 runner 被新 runner 取代后仍可写 checkpoint / 顶掉 activeTasks 的根因，并用代码断言验证，**未做真实 AI 任务的并发端到端复现**；S2-01 用导出的纯函数做了下限数值验证。建议后续对 S1-02 做一次真实的暂停→继续并发冒烟。
-
+低危第 1 批的验证方式：S3-03/04/05、S4-7、S6-08、S6-09 用真实 store + 内存 SQLite（workspace_schema.sql）+ 临时工作区做了动态验证（见 `docs/qa/verify-s-lows.cjs`）；其余为静态断言/构建验证。S8-06 属 macOS 窗口生命周期问题，本机为 Windows，未做实机验证；S6-10 的预览队列为静态断言，未做真实 Open XML 渲染并发验证。

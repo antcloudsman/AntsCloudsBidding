@@ -2922,17 +2922,25 @@ async function runContentGenerationTask({ aiService, agentService, workspaceStor
       stats: statsSnapshot(),
       touched_item_ids: [...touchedItemIds],
     });
+    /**
+     * S1-04：收尾 checkpoint 之前只写了一个裁剪过的 runtime 子集（没有 section_words / html_output /
+     * touched_item_ids / completed_stages / phase），而 technicalPlanStore 是整段替换
+     * content_generation_runtime_json。之后 collectPendingSectionIds 用
+     * "!Object.hasOwn(runtime.section_words, item.id)" 判断待生成，会把所有小节重新判为待生成。
+     * 这里统一用 syncRuntime() 生成完整 runtime（保留已有字段并更新收尾状态）。
+     */
+    const finalRuntime = syncRuntime({
+      generation_started: true,
+      direct_generation_item_ids: contentRuntime.direct_generation_item_ids,
+      pending_item_ids: contentRuntime.pending_item_ids.filter(id => sections[id]?.status !== 'success'),
+      business_fill: contentRuntime.business_fill,
+      rule_page: contentRuntime.rule_page,
+    });
     checkpointTask({ status: finalStatus, progress: finalProgress, logs, stats: statsSnapshot(), pause_requested: false }, {
       outlineData,
       contentGenerationSections: sections,
       contentGenerationPlans: storedContentPlans,
-      contentGenerationRuntime: {
-        generation_started: true,
-        direct_generation_item_ids: contentRuntime.direct_generation_item_ids,
-        pending_item_ids: contentRuntime.pending_item_ids.filter(id => sections[id]?.status !== 'success'),
-        business_fill: contentRuntime.business_fill,
-        rule_page: contentRuntime.rule_page,
-      },
+      contentGenerationRuntime: finalRuntime,
     });
   } catch (error) {
     await stopBusinessFill();

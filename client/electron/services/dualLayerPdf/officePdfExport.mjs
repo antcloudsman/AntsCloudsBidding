@@ -8,6 +8,7 @@ import {
   findLibreOfficeCommand,
   findPowerShellCommand,
   isComProgIdRegistered,
+  removeTempDirQuietly,
   runProcess,
 } from '../doc2markdown/convert.mjs';
 
@@ -133,7 +134,8 @@ async function runLibreOfficePdfExport(backend, inputPath, outputPath, workDir) 
       inputPath,
     ], { timeoutMs: PDF_EXPORT_TIMEOUT_MS });
   } finally {
-    await rm(profileDir, { recursive: true, force: true });
+    // S6-08：清理失败不掩盖真实导出/超时错误（内部带重试后静默放弃）。
+    await removeTempDirQuietly(profileDir);
   }
 
   const generated = path.join(workDir, `${path.basename(inputPath, path.extname(inputPath))}.pdf`);

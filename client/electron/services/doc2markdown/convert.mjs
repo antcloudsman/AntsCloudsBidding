@@ -1105,7 +1105,19 @@ export async function withLegacyWordDocxFile(inputPath, callback) {
 
     throw createOfficeConversionFailedError(inputPath, attempts);
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    // S6-08：临时目录清理失败（句柄尚未释放等）不能掩盖真实转换结果/错误，加重试后静默放弃。
+    await removeTempDirQuietly(tempDir);
+  }
+}
+
+const TEMP_DIR_CLEANUP_OPTIONS = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
+
+/** S6-08：清理临时目录失败只留残留（系统临时目录会回收），绝不改写调用方看到的真实结果/错误。 */
+export async function removeTempDirQuietly(dir) {
+  try {
+    await rm(dir, TEMP_DIR_CLEANUP_OPTIONS);
+  } catch {
+    // 忽略清理失败
   }
 }
 
@@ -1426,7 +1438,7 @@ async function runLibreOfficeConvert(soffice, inputPath, outputDir) {
     ];
     await runProcess(soffice, args, { timeoutMs: 180000 });
   } finally {
-    await rm(profileDir, { recursive: true, force: true });
+    await removeTempDirQuietly(profileDir);
   }
 }
 
@@ -1448,14 +1460,33 @@ export function runProcess(command, args, options = {}) {
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let timedOut = false;
     const timeout = options.timeoutMs
       ? setTimeout(() => {
           if (settled) {
             return;
           }
-          settled = true;
+          timedOut = true;
           killProcessTree(child);
-          reject(new Error(`命令执行超时: ${command}`));
+          /**
+           * S6-08：强杀后给进程树一点退出时间，并等 close 事件（最多 5 秒兜底）再以超时错误结束。
+           * 之前 kills 后立刻 reject，调用方的 finally 马上删除临时 profile，句柄未释放导致 EBUSY，
+           * 真实的“转换超时”被删除失败错误掩盖。现在正常情况下 close 先到，句柄已释放。
+           */
+          const finishTimeout = () => {
+            if (settled) return;
+            settled = true;
+            reject(new Error(`命令执行超时: ${command}`));
+          };
+          const graceTimer = setTimeout(finishTimeout, 5000);
+          child.once('close', () => {
+            clearTimeout(graceTimer);
+            finishTimeout();
+          });
+          child.once('error', () => {
+            clearTimeout(graceTimer);
+            finishTimeout();
+          });
         }, options.timeoutMs)
       : null;
 
@@ -1482,6 +1513,10 @@ export function runProcess(command, args, options = {}) {
       settled = true;
       if (timeout) {
         clearTimeout(timeout);
+      }
+      if (timedOut) {
+        reject(new Error(`命令执行超时: ${command}`));
+        return;
       }
       if (code === 0) {
         resolve({ stdout, stderr });

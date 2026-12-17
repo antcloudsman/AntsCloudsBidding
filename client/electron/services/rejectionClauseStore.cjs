@@ -144,6 +144,14 @@ function createRejectionClauseStore({ db }) {
     const clauses = parseClauseMarkdown(markdown);
     if (!clauses.length) return { parsed: 0, added: 0, updated: 0, skipped: 0 };
     const timestamp = now();
+    /**
+     * S3-04：未绑定项目时，匿名身份不能只取来源标题——不同招标文件同名（“招标文件.docx”）
+     * 会被当成同一来源，新文件里的条款只算重复、source_count 不增长。
+     * 用条款来源 markdown 的内容摘要作为稳定区分：同一份标书重复沉淀仍判同源，不同标书互不混淆。
+     */
+    const contentKey = crypto.createHash('sha1').update(String(markdown || '').trim()).digest('hex').slice(0, 16);
+    const anonymousIdentity = `anon:${sourceTitle}:${contentKey}`;
+    const identity = String(projectId || '').trim() || anonymousIdentity;
     let added = 0;
     let updated = 0;
     let skipped = 0;
@@ -176,8 +184,8 @@ function createRejectionClauseStore({ db }) {
             clause.category,
             clause.basis,
             clause.text,
-            JSON.stringify([projectId || `anon:${sourceTitle}`]),
-            projectId || '',
+            JSON.stringify([identity]),
+            String(projectId || '').trim(),
             sourceTitle,
             sourceTitle,
             timestamp,
@@ -196,7 +204,6 @@ function createRejectionClauseStore({ db }) {
         const identities = ids;
         // 同一来源重复沉淀不应增加计数（只更新最后出现时间）。
         // 没有 projectId 时用「anon:来源标题」作为身份，否则每次沉淀都会虚增出现次数。
-        const identity = projectId || `anon:${sourceTitle}`;
         if (identities.includes(identity)) {
           skipped += 1;
           db.prepare('UPDATE rejection_clause SET last_seen_at = ? WHERE clause_hash = ?').run(timestamp, hash);

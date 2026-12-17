@@ -319,7 +319,7 @@ function registerUnavailableWorkspaceDatabaseIpc(error) {
   ipcMain.on('tasks:subscribe', () => {});
 }
 
-function registerWorkspaceDatabaseStatusIpc({ mainWindow }) {
+function registerWorkspaceDatabaseStatusIpc({ getMainWindow }) {
   let status = {
     phase: 'checking',
     ready: false,
@@ -334,8 +334,10 @@ function registerWorkspaceDatabaseStatusIpc({ mainWindow }) {
       ready: nextStatus?.phase === 'ready' ? true : Boolean(nextStatus?.ready),
       updatedAt: new Date().toISOString(),
     };
-    if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
-      mainWindow.webContents.send('workspace-database:status', status);
+    // S8-06：主窗口可能在 macOS activate 后重建，状态推送要发给“当前”主窗口而不是捕获的旧窗口。
+    const target = typeof getMainWindow === 'function' ? getMainWindow() : null;
+    if (target && !target.isDestroyed() && !target.webContents.isDestroyed()) {
+      target.webContents.send('workspace-database:status', status);
     }
   };
 
@@ -506,7 +508,12 @@ function registerWorkspaceDatabaseServices({ app, configStore, aiService, agentS
 }
 
 // 装配应用服务与 IPC；公告缓存独立于工作区数据库生命周期。
-function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerUpdateDownload, isUpdateCacheInUse, quitAndInstall, getLatestVersion, getUpdateDownloadUrl, gpuStartupState = {}, gpuTrialArg = '--yibiao-trial-hardware-acceleration', forceDisableGpuArgs = [], openDeveloperTokenStatsWindow, closeDeveloperTokenStatsWindow, openDeveloperAgentMonitorWindow, closeDeveloperAgentMonitorWindow, getRendererWindowUrl }) {
+function registerIpcHandlers({ app, mainWindow: initialMainWindow, checkAndDownloadUpdate, triggerUpdateDownload, isUpdateCacheInUse, quitAndInstall, getLatestVersion, getUpdateDownloadUrl, gpuStartupState = {}, gpuTrialArg = '--yibiao-trial-hardware-acceleration', forceDisableGpuArgs = [], openDeveloperTokenStatsWindow, closeDeveloperTokenStatsWindow, openDeveloperAgentMonitorWindow, closeDeveloperAgentMonitorWindow, getRendererWindowUrl }) {
+  /**
+   * S8-06：macOS 关闭主窗口后 activate 会新建窗口；registerIpcHandlers 里的所有回调必须读取
+   * 当前主窗口（可被 setMainWindow 更新），不能一直用启动时捕获、已经销毁的旧窗口。
+   */
+  let mainWindow = initialMainWindow;
   void checkRequiredOnlineServices();
   const configStore = createConfigStore(app);
   // 文档解析：把设置里的自定义 LibreOffice 路径注入环境变量（convert.mjs 读取 LIBREOFFICE_PATH）
@@ -553,7 +560,7 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
     getRendererWindowUrl,
     onEvent: (payload) => sendToWebContents(mainWindow.webContents, 'dual-layer-pdf:event', payload),
   });
-  const databaseStatus = registerWorkspaceDatabaseStatusIpc({ mainWindow });
+  const databaseStatus = registerWorkspaceDatabaseStatusIpc({ getMainWindow: () => mainWindow });
   let workspaceDatabaseStarted = false;
   let gpuTrialRelaunchStarted = false;
 
@@ -848,6 +855,13 @@ function registerIpcHandlers({ app, mainWindow, checkAndDownloadUpdate, triggerU
   return {
     closeServices,
     closeHiddenWindows: () => dualLayerPdfService.close(),
+    // S8-06：macOS activate 重建主窗口后由 main.cjs 调用，后续通知/推送改用新窗口。
+    setMainWindow(nextMainWindow) {
+      if (nextMainWindow && !nextMainWindow.isDestroyed()) {
+        mainWindow = nextMainWindow;
+      }
+    },
+    getMainWindow: () => mainWindow,
   };
 }
 

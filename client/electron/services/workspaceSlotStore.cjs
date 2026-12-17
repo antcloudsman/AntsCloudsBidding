@@ -212,18 +212,91 @@ function createWorkspaceSlotStore({ app, db }) {
       };
       fs.writeFileSync(path.join(staging, MANIFEST_FILE), JSON.stringify(manifest, null, 2), 'utf-8');
 
-      fs.rmSync(target, { recursive: true, force: true });
-      fs.renameSync(staging, target);
+      /**
+       * S4-7：覆盖保存不能“先删旧目录再改名”。改名失败（被杀毒/索引占用、权限、磁盘问题）时
+       * 旧存档与新存档会同时丢失。改为：旧目录先改名为隐藏备份 → staging 改名为正式目录；
+       * 成功后再异步删除备份；失败则把备份改回原位，旧存档完好。
+       */
+      const backup = path.join(rootDir, `.replaced-${id}-${crypto.randomUUID()}`);
+      let movedOld = false;
+      try {
+        if (fs.existsSync(target)) {
+          fs.renameSync(target, backup);
+          movedOld = true;
+        }
+        fs.renameSync(staging, target);
+      } catch (renameError) {
+        if (movedOld) {
+          try {
+            if (!fs.existsSync(target)) fs.renameSync(backup, target);
+          } catch {
+            // 还原失败保留备份目录（list() 会按 .replaced-<id>- 前缀尝试恢复）
+          }
+        }
+        throw renameError;
+      }
+      if (movedOld) {
+        try {
+          fs.rmSync(backup, { recursive: true, force: true });
+        } catch {
+          // 旧备份清理失败不影响新存档；残留目录由 list() 清理
+        }
+      }
       return { success: true, slot: manifest };
     } catch (error) {
-      fs.rmSync(staging, { recursive: true, force: true });
+      try {
+        fs.rmSync(staging, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
       throw error;
+    }
+  }
+
+  /**
+   * S4-7：清理/恢复上次保存中断留下的隐藏目录：
+   * - `.replaced-<slotId>-<uuid>`：正式槽位不存在时改名恢复（崩溃发生在两次改名之间）；
+   *   正式槽位存在时说明是已成功保存后的备份残留，删除即可；
+   * - `.staging-<uuid>`：未完成的暂存目录，直接清理。
+   */
+  function recoverHiddenEntries(entries) {
+    const backupPattern = /^\.replaced-(.+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith('.staging-')) {
+        try { fs.rmSync(path.join(rootDir, entry.name), { recursive: true, force: true }); } catch { /* ignore */ }
+        continue;
+      }
+      const match = backupPattern.exec(entry.name);
+      if (!match) continue;
+      const backupPath = path.join(rootDir, entry.name);
+      let id = match[1];
+      try {
+        id = safeSlotId(id);
+      } catch {
+        try { fs.rmSync(backupPath, { recursive: true, force: true }); } catch { /* ignore */ }
+        continue;
+      }
+      const target = slotDir(id);
+      if (fs.existsSync(target)) {
+        try { fs.rmSync(backupPath, { recursive: true, force: true }); } catch { /* ignore */ }
+      } else {
+        try { fs.renameSync(backupPath, target); } catch { /* ignore */ }
+      }
     }
   }
 
   function list() {
     let entries = [];
     try {
+      entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    } catch {
+      return { slots: [] };
+    }
+    // S4-7：先恢复/清理上次保存中断留下的隐藏备份与暂存目录
+    recoverHiddenEntries(entries);
+    try {
+      // 恢复回来的槽位目录不在上次 readdir 结果里，重新读取一次才能本次就列出来。
       entries = fs.readdirSync(rootDir, { withFileTypes: true });
     } catch {
       return { slots: [] };
