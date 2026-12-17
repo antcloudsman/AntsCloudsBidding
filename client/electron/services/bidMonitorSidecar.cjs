@@ -9,6 +9,8 @@ const ENGINE_USERNAME = 'antsclouds-engine';
 const HEALTH_TIMEOUT_MS = 90 * 1000;
 const HEALTH_POLL_MS = 400;
 const REQUEST_TIMEOUT_MS = 30 * 1000;
+/** manage 子命令（建账号/重置密码）超时：卡住时会拖死整个引擎启动流程。 */
+const MANAGE_TIMEOUT_MS = 60 * 1000;
 const LOG_TAIL_LIMIT = 32 * 1024;
 
 /**
@@ -279,8 +281,33 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       let output = '';
       proc.stdout?.on('data', (buffer) => { output += buffer.toString('utf-8'); });
       proc.stderr?.on('data', (buffer) => { output += buffer.toString('utf-8'); });
-      proc.once('error', (error) => resolve({ ok: false, output: `${output}${error.message}` }));
-      proc.once('exit', (code) => resolve({ ok: code === 0, output }));
+      /**
+       * S6-03：manage 子进程没有超时/强杀。若它因数据库锁、等待输入或杀毒拦截而永不退出，
+       * start() 就永远不 settle，状态卡在 starting，之后所有请求都 await 同一个 Promise。
+       * 这里加超时并杀掉整个进程树。
+       */
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        output += '\n[账号准备超时，已终止 manage 子进程]';
+        try {
+          if (process.platform === 'win32') {
+            spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+          } else {
+            proc.kill('SIGKILL');
+          }
+        } catch {
+          // 进程可能已退出
+        }
+        finish({ ok: false, output });
+      }, MANAGE_TIMEOUT_MS);
+      proc.once('error', (error) => finish({ ok: false, output: `${output}${error.message}` }));
+      proc.once('exit', (code) => finish({ ok: code === 0, output }));
     });
   }
 

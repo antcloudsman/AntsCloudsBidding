@@ -655,15 +655,53 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
         showToast('没有失效章节', 'info');
         return;
       }
+      /**
+       * S7-03：上游在正文任务运行时拒绝单节重生成。
+       * 之前循环里连续提交，第二次开始必然被拒（实际只重做第一节），却提示"整批失败"。
+       * 这里改为：提交一节 → 等任务结束 → 再提交下一节；失败即停，并只清除已成功的标记。
+       */
+      const waitContentTaskDone = async (timeoutMs: number) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          const fresh = await window.yibiao?.technicalPlan?.loadState().catch(() => null);
+          const task = (fresh as { contentGenerationTask?: { status?: string; error?: string } } | null)?.contentGenerationTask;
+          const status = String(task?.status || '');
+          if (['success', 'error', 'canceled', 'paused', 'interrupted'].includes(status)) {
+            return { status, error: String(task?.error || '') };
+          }
+        }
+        return { status: 'timeout', error: '等待单节重生成结束超时' };
+      };
+
+      const doneNodeIds: string[] = [];
+      let failure = '';
       for (let index = 0; index < stale.length; index += 1) {
         const node = stale[index];
         showToast(`重生成 ${index + 1}/${stale.length}：${node.title || node.nodeId}`, 'info');
-        await tasksBridge.startContentGeneration({ regenerate: true, targetItemId: node.nodeId });
+        try {
+          await tasksBridge.startContentGeneration({ regenerate: true, targetItemId: node.nodeId });
+        } catch (error) {
+          failure = `${node.title || node.nodeId}：${error instanceof Error ? error.message : String(error)}`;
+          break;
+        }
+        const outcome = await waitContentTaskDone(10 * 60 * 1000);
+        if (outcome.status !== 'success') {
+          failure = `${node.title || node.nodeId}：${outcome.error || outcome.status}`;
+          break;
+        }
+        doneNodeIds.push(node.nodeId);
+        if (mountedRef.current) setStaleNodes((previous) => previous.filter((item) => item.nodeId !== node.nodeId));
       }
-      // 重生成已提交，清除标记（用户可在需要时重新分析）
-      await projectBridge.clearStale({ projectId: project.projectId });
-      setStaleNodes([]);
-      showToast(`已提交 ${stale.length} 个章节的重生成`, 'success');
+      // 只清除真正重做成功的标记；失败节点保留，便于重试且不会误导。
+      if (doneNodeIds.length) {
+        await projectBridge.clearStale({ projectId: project.projectId, nodeIds: doneNodeIds });
+      }
+      if (failure) {
+        showToast(`重生成中断：${failure}（已完成 ${doneNodeIds.length}/${stale.length} 节）`, 'error');
+      } else {
+        showToast(`已完成 ${doneNodeIds.length} 个章节的重生成`, 'success');
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '重生成失效章节失败', 'error');
     } finally {
