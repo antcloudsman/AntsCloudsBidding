@@ -82,17 +82,6 @@ function createProjectWorkspaceService({ bidProjectStore, workspaceSlotStore, ge
     }
 
     const created = !workspaceSlotStore.exists(slotId);
-    /**
-     * H-3：查重 / 废标 / 暗标是 id=1 的单例工作区（表与文件目录都不在槽位快照里），
-     * 切项目时如果不重置，新项目会看到上一个项目的投标文件与检查结果；
-     * 随后同步会把那些结果写成新项目的检查记录并放行门禁（用错项目的文件过检查）。
-     * 检查结果本身已通过 bid_check_run 绑定项目与招标版本，模块工作区只当草稿，切项目即清空。
-     */
-    try {
-      resetCheckWorkspaces?.();
-    } catch (error) {
-      console.warn('[workspace] 切换项目时重置检查工作区失败', error?.message || String(error));
-    }
     if (created) {
       // 关键：新建槽位时必须先清空单例工作区。
       // 否则上游 technical_plan_* 里残留的上一个项目的招标文件/目录/正文会被新项目继承
@@ -103,6 +92,19 @@ function createProjectWorkspaceService({ bidProjectStore, workspaceSlotStore, ge
     }
     workspaceSlotStore.setCurrent(slotId, id);
     bidProjectStore.setWorkspaceSlot(id, slotId);
+    /**
+     * H-3：查重 / 废标 / 暗标是 id=1 的单例工作区（表与文件目录都不在槽位快照里），
+     * 切项目时如果不重置，新项目会看到上一个项目的投标文件与检查结果；
+     * 随后同步会把那些结果写成新项目的检查记录并放行门禁（用错项目的文件过检查）。
+     * 检查结果本身已通过 bid_check_run 绑定项目与招标版本，模块工作区只当草稿，切项目即清空。
+     *
+     * 放在绑定完成之后：重置会做同步文件删除，任何失败都不应中断已经成功的切换。
+     */
+    try {
+      resetCheckWorkspaces?.();
+    } catch (error) {
+      console.warn('[workspace] 切换项目时重置检查工作区失败', error?.message || String(error));
+    }
     return { slotId, projectId: id, switched: true, created, saved };
   }
 

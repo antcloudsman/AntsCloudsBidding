@@ -300,8 +300,9 @@ async function main() {
     const assertB = await run(`window.yibiao.bidprojects.assertWorkspace(${JSON.stringify(pidB)})`);
     assert(assertB.ok === true, `assertWorkspace(B) 失败: ${assertB.error}`);
 
-    await ev(`window.yibiao.bidprojects.ensureWorkspace(${JSON.stringify(pidA)})`);
+    const backToA = await run(`window.yibiao.bidprojects.ensureWorkspace(${JSON.stringify(pidA)})`);
     const infoA = await ev(`window.yibiao.bidprojects.workspaceInfo()`);
+    assert(backToA.ok, `切回 A 失败: ${backToA.error}`);
     assert(infoA?.projectId === pidA, `切回 A 后归属=${infoA?.projectId}`);
     const aFiles = await ev(`(async () => { const s = await window.yibiao.technicalPlan.loadState(); return (s.tenderFiles || []).length; })()`);
     assert(aFiles >= 2, `切回 A 后招标文件数=${aFiles}（应恢复 A 的 2 份）`);
@@ -564,6 +565,7 @@ main().catch((e) => {
   fs.writeFileSync('E:/Project/_stage/qa-results.json', JSON.stringify({ fatal: String(e?.stack || e), results }, null, 2));
   process.exit(1);
 });
+
 
 
 
