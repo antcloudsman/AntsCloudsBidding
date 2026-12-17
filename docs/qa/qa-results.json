@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-17T03:02:47.751Z",
+  "at": "2026-12-17T04:57:16.759Z",
   "appVersion": "0.1.0",
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 蚁创云智慧标书系统/0.1.0 Chrome/146.0.7680.216 Electron/41.10.2 Safari/537.36",
   "platform": "win32",
-  "port": 20090,
-  "titleA": "QA-复测-A-mxqz3pta",
-  "titleB": "QA-复测-B-mxqz3pta",
+  "port": 20100,
+  "titleA": "QA-复测-A-mxr374bu",
+  "titleB": "QA-复测-B-mxr374bu",
   "total": 24,
   "pass": 24,
   "fail": 0,
@@ -27,7 +27,7 @@
       "detail": {
         "namespaces": 13
       },
-      "durationMs": 1
+      "durationMs": 2
     },
     {
       "id": "ENG-01",
@@ -36,16 +36,16 @@
       "detail": {
         "status": "ready"
       },
-      "durationMs": 3
+      "durationMs": 6
     },
     {
       "id": "ENG-02",
       "title": "公告检索返回数据",
       "status": "PASS",
       "detail": {
-        "total": 33589,
+        "total": 33600,
         "returned": 5,
-        "firstTitle": "沫河口镇中心卫生院预防接种门诊智慧化提升改造项目"
+        "firstTitle": "怀远县古城镇合淝村和美乡村精品示范村建设结余资金"
       },
       "durationMs": 37
     },
@@ -54,7 +54,7 @@
       "title": "公告建档与幂等",
       "status": "PASS",
       "detail": {
-        "projectId": "45ce8cff",
+        "projectId": "9a9d8bca",
         "created": true,
         "dedupe": true,
         "allowedActions": [
@@ -63,7 +63,7 @@
           "discard"
         ]
       },
-      "durationMs": 7
+      "durationMs": 10
     },
     {
       "id": "PROJ-02",
@@ -72,11 +72,11 @@
       "detail": {
         "feeGate": "unknown/unpaid 均被拦截",
         "stage": "tender_uploaded",
-        "versionId": "c1eec9df",
+        "versionId": "a24d5e03",
         "markdownChars": 143,
         "contentHash": "b557618547"
       },
-      "durationMs": 230
+      "durationMs": 1336
     },
     {
       "id": "PROJ-03",
@@ -86,7 +86,7 @@
         "flow": "approved→tender_uploaded→analyzing→drafting",
         "illegalTransitionRejected": true
       },
-      "durationMs": 16
+      "durationMs": 22
     },
     {
       "id": "CHK-01",
@@ -101,7 +101,7 @@
           "rejection"
         ]
       },
-      "durationMs": 10
+      "durationMs": 18
     },
     {
       "id": "CHK-02",
@@ -111,7 +111,7 @@
         "gateAfterAllPass": true,
         "stage": "checked"
       },
-      "durationMs": 15
+      "durationMs": 25
     },
     {
       "id": "CHK-03",
@@ -122,7 +122,7 @@
         "resolvedResolution": "fixed",
         "gateOkAfter": true
       },
-      "durationMs": 12
+      "durationMs": 30
     },
     {
       "id": "CHK-04",
@@ -132,20 +132,20 @@
         "custom": "blind",
         "restored": "blind,rejection,duplicate"
       },
-      "durationMs": 8
+      "durationMs": 9
     },
     {
       "id": "CHK-05",
       "title": "导出登记留痕与产物列表",
       "status": "PASS",
       "detail": {
-        "artifactId": "1b56f351",
+        "artifactId": "69bb7a1b",
         "hash": "c0b567d1fc80",
         "bytes": 75732,
         "stage": "exported",
         "eventKinds": 15
       },
-      "durationMs": 9
+      "durationMs": 10
     },
     {
       "id": "VER-01",
@@ -162,7 +162,7 @@
         ],
         "summary": "较上一版：新增 5 行、删除 0 行；涉及 资格/资质条件、时间节点、采购需求/范围"
       },
-      "durationMs": 135
+      "durationMs": 133
     },
     {
       "id": "ISO-01",
@@ -172,9 +172,9 @@
         "bEmpty": true,
         "mismatchRejected": true,
         "restoredAFiles": 2,
-        "currentProject": "45ce8cff"
+        "currentProject": "9a9d8bca"
       },
-      "durationMs": 118
+      "durationMs": 126
     },
     {
       "id": "ISO-02",
@@ -184,7 +184,7 @@
         "blocked": true,
         "overrideRecorded": "跳过检查门禁：QA 跳过检查"
       },
-      "durationMs": 214
+      "durationMs": 222
     },
     {
       "id": "SYNC-01",
@@ -198,22 +198,22 @@
         ],
         "gateOk": false
       },
-      "durationMs": 4
+      "durationMs": 7
     },
     {
       "id": "SYNC-02",
       "title": "检查任务完成自动同步钩子",
       "status": "PASS",
       "detail": {
-        "before": "duplicate-analysis",
+        "before": null,
         "snapshot": {
           "taskType": "blind-check-run",
-          "projectId": "45ce8cff",
+          "projectId": "9a9d8bca",
           "syncedTypes": [],
           "gateOk": false
         }
       },
-      "durationMs": 5
+      "durationMs": 6
     },
     {
       "id": "CLAUSE-01",
@@ -237,7 +237,7 @@
           "message": "当前工作区还没有「无效标与废标项」解析结果，请先完成招标文件解析"
         }
       },
-      "durationMs": 20
+      "durationMs": 27
     },
     {
       "id": "CLAUSE-02",
@@ -279,7 +279,7 @@
           "skipped": false
         }
       },
-      "durationMs": 4556
+      "durationMs": 4573
     },
     {
       "id": "SUB-01",
@@ -297,7 +297,7 @@
         "discarded": "ignored",
         "discardReason": "QA 舍弃测试"
       },
-      "durationMs": 39129
+      "durationMs": 29646
     },
     {
       "id": "UI-01",
@@ -310,7 +310,7 @@
         "scrollHeight": 3789,
         "clientHeight": 811
       },
-      "durationMs": 7450
+      "durationMs": 7465
     },
     {
       "id": "UI-02",
@@ -325,7 +325,7 @@
         ],
         "gate": "门禁未通过： 暗标合规：招标文件已换版，需重新检查 废标项：招标文件已换版，需重新检查"
       },
-      "durationMs": 7891
+      "durationMs": 7912
     },
     {
       "id": "CLEAN-01",
@@ -337,7 +337,7 @@
         "restoredTenderFiles": 0,
         "unreadAfterCleanup": 0
       },
-      "durationMs": 63
+      "durationMs": 66
     }
   ]
 }

@@ -76,5 +76,7 @@ export interface SubscriptionScanResult {
   scanned?: number;
   matched?: number;
   skipped?: boolean;
+  /** 扫描结果是否因页数上限被截断（还有更早的公告未取回）。 */
+  truncated?: boolean;
   error?: string;
 }

@@ -193,7 +193,7 @@ function createSubscriptionStore({ db }) {
       enabled: payload.enabled === false ? 0 : 1,
       updated_at: timestamp,
     };
-    const existing = db.prepare('SELECT subscription_id FROM bid_subscription WHERE subscription_id = ?').get(id);
+  const existing = db.prepare('SELECT subscription_id, include_history FROM bid_subscription WHERE subscription_id = ?').get(id);
     if (existing) {
       db.prepare(`
         UPDATE bid_subscription SET name=@name, include_words_json=@include_words_json,
@@ -217,6 +217,15 @@ function createSubscriptionStore({ db }) {
         )
       `).run({ ...values, created_at: timestamp });
     }
+    /**
+     * S4-4：勾上「回填历史公告」时必须清空水位，否则 last_scan_at 已被之前的扫描写过，
+     * 扫描器会认为回填已完成，勾选动作完全无效（界面上也没有任何提示）。
+     */
+    if (values.include_history === 1 && !Number(existing?.include_history)) {
+      // 列是 TEXT NOT NULL DEFAULT ''，用空串表示"未扫描/未回填"（与 mapSubscription 的判空一致）。
+      db.prepare('UPDATE bid_subscription SET last_scan_at=?, scan_error=? WHERE subscription_id=?')
+        .run('', '', id);
+    }
     return getSubscription(id);
   }
 
@@ -226,8 +235,20 @@ function createSubscriptionStore({ db }) {
     return { removed: true };
   }
 
-  function touchScan(subscriptionId, { error = '', matched = 0 } = {}) {
+  /**
+   * 记录一次扫描结果。
+   *
+   * S4-4：`last_scan_at` 同时是"历史回填是否已完成"的判据。
+   * 扫描失败（引擎未就绪、超时、搜索报错）时**不能**推进水位，
+   * 否则勾了「回填历史公告」的订阅会在第一次失败后就被判定为已回填，永远拿不到历史公告。
+   */
+  function touchScan(subscriptionId, { error = '', matched = 0, advance = true } = {}) {
     const timestamp = now();
+    const shouldAdvance = advance && !error;
+    if (!shouldAdvance) {
+      db.prepare('UPDATE bid_subscription SET scan_error=? WHERE subscription_id=?').run(error, subscriptionId);
+      return;
+    }
     const hasMatch = matched > 0 ? timestamp : null;
     if (hasMatch) {
       db.prepare('UPDATE bid_subscription SET last_scan_at=?, last_match_at=?, scan_error=? WHERE subscription_id=?')
