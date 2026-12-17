@@ -107,7 +107,9 @@ async function runOutlineAdjustmentTask({ agentService, workspaceStore, updateTa
     max_retries: 0,
     onActivity: publishAgentActivity,
     validateOutput(candidate) {
-      return validateOutlineOutput(candidate.output_content, collectOutlineIds(storedPlan.outlineData.outline), { checkSchema: false });
+      // S2-03：恢复 Schema 校验——结构非法的输出（缺 content_mode、多余字段、层级/children 不合法等）
+      // 进入提交修复，而不是被 buildFinalOutline 规范化/直接落库；提示词本身已要求结构规则。
+      return validateOutlineOutput(candidate.output_content, collectOutlineIds(storedPlan.outlineData.outline));
     },
     async continueTask(_candidate, meta) {
       await meta.writeFiles([{ path: OUTLINE_OUTPUT_FILE, content: JSON.stringify(meta.validation_result, null, 2) }]);

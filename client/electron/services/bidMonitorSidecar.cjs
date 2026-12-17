@@ -1,4 +1,4 @@
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -279,15 +279,78 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
         });
         if (response.ok) {
           const body = await response.json();
-          if (body?.app === 'bidmonitor-workbench') return body;
+          if (body?.app === 'bidmonitor-workbench') {
+            /**
+             * S6-11：端口是“先探测空闲→关闭→让引擎重新绑定”，存在 TOCTOU 窗口：
+             * 其它本地进程可能抢到该端口并伪造 health（app 字段是固定字符串），随后 establishSession
+             * 会把引擎账号密码发给它。这里在发送任何凭据之前核对：监听该端口的 PID 必须是我们刚启动的 child。
+             */
+            const ownership = await verifyHealthResponderOwnership();
+            if (!ownership.ok) {
+              const error = new Error(ownership.message);
+              error.code = 'ENGINE_PORT_OWNERSHIP_MISMATCH';
+              throw error;
+            }
+            return body;
+          }
         }
         lastError = `健康检查返回 ${response.status}`;
       } catch (error) {
+        if (error?.code === 'ENGINE_PORT_OWNERSHIP_MISMATCH') throw error;
         lastError = error?.message || String(error);
       }
       await new Promise((resolve) => setTimeout(resolve, HEALTH_POLL_MS));
     }
     throw new Error(`监测引擎启动超时：${lastError || '未知原因'}`);
+  }
+
+  function execFileText(command, args, timeoutMs = 6000) {
+    return new Promise((resolve) => {
+      execFile(command, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+        resolve({ ok: !error, stdout: String(stdout || '') });
+      });
+    });
+  }
+
+  /** 当前监听指定本地端口的进程 PID 集合（Windows netstat / POSIX lsof）。 */
+  async function findListeningPids(port) {
+    if (process.platform === 'win32') {
+      const { ok, stdout } = await execFileText('netstat', ['-ano', '-p', 'tcp']);
+      if (!ok) return null;
+      const pids = new Set();
+      const suffix = `:${port}`;
+      for (const line of stdout.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!/^TCP\b/i.test(trimmed)) continue;
+        const parts = trimmed.split(/\s+/);
+        if (parts.length < 4) continue;
+        const local = parts[1] || '';
+        const pid = Number(parts[parts.length - 1]);
+        if (!Number.isInteger(pid) || pid <= 4) continue;
+        if (local.endsWith(suffix)) pids.add(pid);
+      }
+      return pids;
+    }
+    const { ok, stdout } = await execFileText('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']);
+    if (!ok && !stdout.trim()) return null;
+    return new Set(stdout.split(/\r?\n/).map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value > 4));
+  }
+
+  async function verifyHealthResponderOwnership() {
+    const expectedPid = child?.pid;
+    if (!expectedPid) return { ok: false, message: '无法确认端口归属：监测引擎进程标识缺失' };
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const pids = await findListeningPids(state.port);
+      if (pids) {
+        if (pids.has(expectedPid)) return { ok: true };
+        return {
+          ok: false,
+          message: `监测引擎健康检查响应的端口 ${state.port} 不属于本次启动的引擎进程（期望 PID ${expectedPid}，实际监听 PID ${[...pids].join('、') || '未知'}）；已拒绝发送账号凭据。请检查端口是否被其它程序占用后重试。`,
+        };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return { ok: false, message: `无法确认端口 ${state.port} 的监听进程归属（系统端口查询不可用），已拒绝向健康检查响应方发送账号凭据。` };
   }
 
   /** 运行引擎的 manage 子命令；用于建账号与重置本服务专用账号的密码。 */

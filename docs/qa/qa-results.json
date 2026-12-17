@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-17T13:48:18.115Z",
+  "at": "2026-12-17T15:59:27.798Z",
   "appVersion": "0.1.0",
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 蚁创云智慧标书系统/0.1.0 Chrome/146.0.7680.216 Electron/41.10.2 Safari/537.36",
   "platform": "win32",
-  "port": 20150,
-  "titleA": "QA-复测-A-mxrm5s1x",
-  "titleB": "QA-复测-B-mxrm5s1x",
+  "port": 20160,
+  "titleA": "QA-复测-A-mxrqugzb",
+  "titleB": "QA-复测-B-mxrqugzb",
   "total": 24,
   "pass": 24,
   "fail": 0,
@@ -36,25 +36,25 @@
       "detail": {
         "status": "ready"
       },
-      "durationMs": 6589
+      "durationMs": 6917
     },
     {
       "id": "ENG-02",
       "title": "公告检索返回数据",
       "status": "PASS",
       "detail": {
-        "total": 33643,
+        "total": 33644,
         "returned": 5,
-        "firstTitle": "怀远第三中学阳台封闭及压印地坪、护角安装项目采购"
+        "firstTitle": "蚌埠市第二人民医院2026年12月政府采购意向"
       },
-      "durationMs": 72
+      "durationMs": 82
     },
     {
       "id": "PROJ-01",
       "title": "公告建档与幂等",
       "status": "PASS",
       "detail": {
-        "projectId": "a33f560e",
+        "projectId": "5b48b518",
         "created": true,
         "dedupe": true,
         "allowedActions": [
@@ -72,11 +72,11 @@
       "detail": {
         "feeGate": "unknown/unpaid 均被拦截",
         "stage": "tender_uploaded",
-        "versionId": "b1ec90a8",
+        "versionId": "84db0241",
         "markdownChars": 143,
         "contentHash": "b557618547"
       },
-      "durationMs": 1084
+      "durationMs": 1181
     },
     {
       "id": "PROJ-03",
@@ -86,7 +86,7 @@
         "flow": "approved→tender_uploaded→analyzing→drafting",
         "illegalTransitionRejected": true
       },
-      "durationMs": 27
+      "durationMs": 21
     },
     {
       "id": "CHK-01",
@@ -101,7 +101,7 @@
           "rejection"
         ]
       },
-      "durationMs": 20
+      "durationMs": 13
     },
     {
       "id": "CHK-02",
@@ -111,7 +111,7 @@
         "gateAfterAllPass": true,
         "stage": "checked"
       },
-      "durationMs": 24
+      "durationMs": 21
     },
     {
       "id": "CHK-03",
@@ -122,7 +122,7 @@
         "resolvedResolution": "fixed",
         "gateOkAfter": true
       },
-      "durationMs": 20
+      "durationMs": 17
     },
     {
       "id": "CHK-04",
@@ -132,20 +132,20 @@
         "custom": "blind",
         "restored": "blind,rejection,duplicate"
       },
-      "durationMs": 17
+      "durationMs": 9
     },
     {
       "id": "CHK-05",
       "title": "导出登记留痕与产物列表",
       "status": "PASS",
       "detail": {
-        "artifactId": "f9e772ce",
+        "artifactId": "81b23208",
         "hash": "c0b567d1fc80",
         "bytes": 75732,
         "stage": "exported",
         "eventKinds": 15
       },
-      "durationMs": 16
+      "durationMs": 11
     },
     {
       "id": "VER-01",
@@ -163,7 +163,7 @@
         ],
         "summary": "较上一版：新增 7 行、删除 0 行；涉及 资格/资质条件、评标办法/评分、时间节点、采购需求/范围"
       },
-      "durationMs": 196
+      "durationMs": 149
     },
     {
       "id": "ISO-01",
@@ -173,9 +173,9 @@
         "bEmpty": true,
         "mismatchRejected": true,
         "restoredAFiles": 2,
-        "currentProject": "a33f560e"
+        "currentProject": "5b48b518"
       },
-      "durationMs": 161
+      "durationMs": 138
     },
     {
       "id": "ISO-02",
@@ -185,7 +185,7 @@
         "blocked": true,
         "overrideRecorded": "跳过检查门禁：QA 跳过检查"
       },
-      "durationMs": 330
+      "durationMs": 246
     },
     {
       "id": "SYNC-01",
@@ -199,7 +199,7 @@
         ],
         "gateOk": false
       },
-      "durationMs": 7
+      "durationMs": 5
     },
     {
       "id": "SYNC-02",
@@ -209,12 +209,12 @@
         "before": null,
         "snapshot": {
           "taskType": "blind-check-run",
-          "projectId": "a33f560e",
+          "projectId": "5b48b518",
           "syncedTypes": [],
           "gateOk": false
         }
       },
-      "durationMs": 8
+      "durationMs": 7
     },
     {
       "id": "CLAUSE-01",
@@ -238,7 +238,7 @@
           "message": "当前工作区还没有「无效标与废标项」解析结果，请先完成招标文件解析"
         }
       },
-      "durationMs": 34
+      "durationMs": 28
     },
     {
       "id": "CLAUSE-02",
@@ -255,7 +255,7 @@
         },
         "libraryTotal": 44
       },
-      "durationMs": 14
+      "durationMs": 10
     },
     {
       "id": "DUP-01",
@@ -280,7 +280,7 @@
           "skipped": false
         }
       },
-      "durationMs": 4594
+      "durationMs": 4571
     },
     {
       "id": "SUB-01",
@@ -298,7 +298,7 @@
         "discarded": "ignored",
         "discardReason": "QA 舍弃测试"
       },
-      "durationMs": 34251
+      "durationMs": 33156
     },
     {
       "id": "UI-01",
@@ -311,7 +311,7 @@
         "scrollHeight": 3789,
         "clientHeight": 811
       },
-      "durationMs": 7443
+      "durationMs": 7485
     },
     {
       "id": "UI-02",
@@ -326,7 +326,7 @@
         ],
         "gate": "门禁未通过： 暗标合规：招标文件已换版，需重新检查 废标项：招标文件已换版，需重新检查"
       },
-      "durationMs": 7917
+      "durationMs": 7923
     },
     {
       "id": "CLEAN-01",
@@ -338,7 +338,7 @@
         "restoredTenderFiles": 0,
         "unreadAfterCleanup": 0
       },
-      "durationMs": 73
+      "durationMs": 81
     }
   ]
 }
