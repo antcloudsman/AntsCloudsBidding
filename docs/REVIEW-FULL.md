@@ -233,6 +233,11 @@
 | **S6-02**（中危，追加修复） | 附件下载改流式读取，累计超限立即 `cancel()` 并抛错（不再先整包读入内存） | `verify-s3s6.cjs`：90MB 流被中止且未落盘、小文件正常下载 |
 | **S6-03**（中危，追加修复） | 引擎 manage 子进程加 60s 超时 + 进程树强杀，避免启动永久卡在 starting | `verify-s3s6.cjs`：超时常量/强杀/提示齐备 |
 | **S7-03**（中危，追加修复） | 「重生成失效章节」改为逐节点等待任务结束再提交下一节；失败即停、只清除已成功节点的失效标记 | 构建通过；回归 24/24；逻辑为 read-code（需要真实正文任务才能端到端） |
+| **S5-03**（中危，追加修复） | 转图窗口 `webSecurity` 恢复 true；模型 HTML/SVG 文档加 CSP（`script-src 'none'`、`connect-src 'none'`、只允许本地图片/字体）并剥掉 `<script>`、内联事件、`javascript:`、iframe/object/embed/base、meta refresh；SVG 系统脚本改用一次性 nonce 放行 | **运行**：`runtime-s5s6/render-security-main.cjs` 5/5 —— 正常 HTML 转图、注入脚本背景不变红、SVG nonce 壳正常渲染、SVG 内脚本无效、exact HTML 正常 |
+| **S5-04**（中危，追加修复） | 队列层显式 `maxAttempts:1`（chat/requestJson/collectJsonResponse/parseJsonResponseContent），传输重试只由 chatWithConfig 内部一层负责；JSON 修复请求遇到传输错误（`isAiRequestError`）立即抛出，不再让外层 JSON 校验重试循环重跑整轮 | **运行**：真实测量 —— 2026-12-17 修复前 `chat()` 503 实际就是 3 次（chatWithConfig 已标 retryable=false，审查推断的 9 次未复现）；但 JSON 修复遇 503 确实放大：修复前 **12 次/24.2s** → 修复后 **4 次/8.1s** |
+| **S5-02**（中危，追加修复） | `runWithAiRetry` 传入调用方 `signal`（5 处调用点），取消立即停止重试与延迟；取消文案区分"超时"与"取消"；队列取消 reason 归一为中文「AI 请求已取消」（保留 AbortError 名称） | **运行**：取消耗时 **8336ms → 325ms**，服务器命中保持 1 次，错误信息由 `This operation was aborted` → `AI 请求已取消` |
+| **S6-06**（中危，追加修复） | 导出远程图片 `fetch` 加 `AbortSignal.timeout(15s)`；流式读取限制 20MB（先查 content-length，再逐块累计、超限 cancel） | **运行**：`runtime-s5s6/export-image-main.cjs` —— 25MB 流 0.4s 内被中止并写警告、正常 PNG 导出无警告、挂起连接 15s 超时后导出仍完成 |
+| **S6-07**（中危，追加修复） | `readFileHeader` 改用 `open` + `read` 只读前 8 字节，不再整文件读入 | **运行**：200MB 伪 PDF，`detectFileFormat` 2ms 返回 pdf、RSS/heap 增长 0MB |
 
 **回归结果（最终包 r8）**：`qa-suite` 连续两轮 24/24、`verify-h1h2` 3/3、`verify-h4` 6/6、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
 
@@ -240,11 +245,14 @@
 
 **H-4 的残余风险（需知悉）**：子进程仍是完整 Node 进程，Node 权限模型只覆盖文件系统/子进程，不覆盖网络；即脚本仍可在子进程内发起网络请求。它的价值是**把"主进程任意代码执行"降级为"隔离进程内的受限执行"**。若要进一步收紧，需要把执行环境换成 `BrowserWindow(sandbox:true)` 或用受限 AST 解释器，属后续增强。
 
-**追加修复后的回归（最终包 r10）**：`qa-suite` 24/24、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
+**追加修复后的回归（最终包 r11）**：`qa-suite` 24/24、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6；运行时探针（Electron 窗口/本地 HTTP 服务）5/5 + 取消/重试/导出图片/大文件统计。探针脚本见 `docs/qa/runtime-s5s6/`。
+
+**S5-04 的一个更正（如实记录）**：审查报告推断 `chat()/collectJsonResponse()` 在 429/5xx 时最多 9 次请求。用本地 HTTP 服务实测（修复前）`chat()` 就是 3 次、`collectJsonResponse()` 也是 3 次 —— 因为 chatWithConfig 的最终错误已被标记 `retryable:false`，队列不会二次重试。真正会放大的是"模型返回非法 JSON → 修复请求又遇到 503"这条路径：外层 JSON 校验重试（最多 3 轮）每轮都跑一遍修复请求的内部 3 次重试，实测 **12 次 / 24.2 秒**；已通过 `isAiRequestError` 短路降到 **4 次 / 8.1 秒**。队列层的 `maxAttempts:1` 是把"单层重试"变成显式契约，消除后续任何错误标记遗漏带来的成倍放大风险。
 
 ## 九、一句话总结
 
 这条产品线的**主链路是通的**（解析 → 目录 → 事实 → 正文 → 检查 → 导出，本轮之前已跑通端到端），但**数据安全与项目隔离仍有 8 个高危口子**：两个"一次误操作就不可恢复"（H-1 密文清空、H-2 存档打不开）、两个"串项目"（H-3 检查单例、H-7 批量导出）、两个"逃生通道"（H-4 代码执行、H-5 Cookie 外泄）、一个"业务出口失效"（H-6 prompt）、一个"多实例互删"（H-8）。建议按上表顺序修复，修完再跑一次全量回归 + 真实数据冒烟。
+
 
 
 

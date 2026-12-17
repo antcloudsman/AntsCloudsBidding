@@ -7,6 +7,17 @@ const {
   isRetryableAiRequestError,
 } = require('./aiRetry.cjs');
 
+function describeAbortReason(signal) {
+  const reason = signal?.reason;
+  // 默认 abort() 的 reason 是 DOMException('This operation was aborted')，对用户不友好，且容易被误读为超时。
+  if (reason && !(String(reason?.name) === 'AbortError' && /This operation was aborted/i.test(String(reason?.message || '')))) {
+    return reason;
+  }
+  const error = new Error('AI 请求已取消');
+  error.name = 'AbortError';
+  return error;
+}
+
 function createQueueScopePausedError() {
   const error = new Error('AI 请求队列已暂停');
   error.code = AI_QUEUE_SCOPE_PAUSED;
@@ -82,14 +93,14 @@ function createAiRequestQueue(options = {}) {
     } else {
       return;
     }
-    settleJob(job, 'reject', job.signal?.reason || new Error('AI 请求已取消'));
+    settleJob(job, 'reject', describeAbortReason(job.signal));
   }
 
   function pump() {
     while (activeCount < currentLimit() && queue.length) {
       const job = queue.shift();
       if (job.signal?.aborted) {
-        settleJob(job, 'reject', job.signal.reason || new Error('AI 请求已取消'));
+        settleJob(job, 'reject', describeAbortReason(job.signal));
         continue;
       }
       if (rejectIfPaused(job)) {
@@ -126,7 +137,7 @@ function createAiRequestQueue(options = {}) {
       settleJob(job, 'resolve', result);
     } catch (error) {
       if (job.signal?.aborted) {
-        settleJob(job, 'reject', job.signal.reason || error);
+        settleJob(job, 'reject', describeAbortReason(job.signal) || error);
       } else if (isRetryableAiRequestError(error) && job.attempts < job.maxAttempts) {
         job.attempts += 1;
         scheduleRetry(job);
@@ -157,7 +168,7 @@ function createAiRequestQueue(options = {}) {
 
       job.onAbort = () => cancelPendingJob(job);
       if (job.signal?.aborted) {
-        settleJob(job, 'reject', job.signal.reason || new Error('AI 请求已取消'));
+        settleJob(job, 'reject', describeAbortReason(job.signal));
         return;
       }
       job.signal?.addEventListener?.('abort', job.onAbort, { once: true });

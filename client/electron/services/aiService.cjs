@@ -1019,6 +1019,15 @@ async function collectJsonResponseWithConfig(app, config, request) {
         return normalizeJsonPayload(request, repairedParsed);
       } catch (repairError) {
         lastError = repairError;
+        /**
+         * S5-04：修复请求本身遇到的是 AI 请求失败（HTTP 429/5xx、网络、超时、取消），
+         * chatWithConfig 内部已经重试过，不要再让外层"JSON 校验失败重试"循环把整轮再来 2 次
+         * ——否则一次业务调用会放大成 N（外层）× M（内层）次真实请求，浪费模型额度。
+         * 只有真正的 JSON 格式校验失败才继续下一次尝试。
+         */
+        if (repairError?.isAiRequestError) {
+          throw jsonFailureError(failureMessage, repairError);
+        }
 
         if (attempt === maxRetries) {
           await emitProgress(request.progressCallback, `${progressLabel}连续 ${totalAttempts} 次校验失败。`);
@@ -1591,6 +1600,12 @@ async function chatWithConfig(app, config, request) {
       created_at: new Date().toISOString(),
     });
     let result = null;
+    /**
+     * S5-02：把调用方的取消信号也传给重试循环。
+     * 之前只在 runWithOperationTimeout 里合并 parentSignal，重试循环看不到 signal ——
+     * 用户取消后仍按 3s+5s 再重试两次（每次立即失败），约 8 秒后才抛出，
+     * 而且最终错误会被当成"超时"。这里传入 signal，取消时立刻停止并抛出。
+     */
     result = await runWithAiRetry(() => runWithOperationTimeout(async (signal) => {
       try {
         return await requestTextAi(app, config, requestBody, { signal, requestMode, rawLog });
@@ -1602,7 +1617,7 @@ async function chatWithConfig(app, config, request) {
         requestBody = createChatRequestBody(config, preparedRequest, { omitResponseFormat: true, stream: requestMode === 'stream' });
         return requestTextAi(app, config, requestBody, { signal, requestMode, rawLog });
       }
-    }, timeoutMs, request.signal));
+    }, timeoutMs, request.signal), { signal: request.signal });
 
     responseData = result.responseData;
     recordTextTokenStats(config, result.usage);
@@ -1629,9 +1644,20 @@ async function chatWithConfig(app, config, request) {
   } catch (error) {
     rawLog?.finish(request.signal?.aborted && (error === request.signal.reason || error.name === 'AbortError')
       ? 'cancelled' : 'failed', error, request.signal);
-    errorMessage = error.name === 'AbortError'
-      ? request.timeout_message || `AI 请求超时（${timeoutMs / 1000} 秒）`
-      : error.message;
+    // S5-02：用户主动取消不是"超时"，不能显示超时文案。
+    if (request.signal?.aborted) {
+      const abortReason = request.signal.reason;
+      const reasonMessage = abortReason instanceof Error && abortReason.name !== 'AbortError'
+        ? abortReason.message
+        : '';
+      // fetch/undici 在默认 abort 下给出的英文原文不是给用户看的
+      const rawMessage = /This operation was aborted/i.test(String(error?.message || '')) ? '' : error?.message;
+      errorMessage = reasonMessage || rawMessage || 'AI 请求已取消';
+    } else {
+      errorMessage = error.name === 'AbortError'
+        ? request.timeout_message || `AI 请求超时（${timeoutMs / 1000} 秒）`
+        : error.message;
+    }
     if (!analyticsTracked) {
       recordTextTokenStats(config, null);
       trackAiRequest(app, config, { ai_request_type: 'text' });
@@ -2000,7 +2026,7 @@ async function generateOpenAICompatibleImage(app, config, request, provider) {
       ),
       AI_REQUEST_TIMEOUT_MS,
       request.signal,
-    ));
+    ), { signal: request.signal });
     trackAiRequest(app, config, { ai_request_type: 'image', usage: extractOpenAIUsage(responseData) });
     analyticsTracked = true;
 
@@ -2084,7 +2110,7 @@ async function generateGoogleImage(app, config, request) {
       ),
       AI_REQUEST_TIMEOUT_MS,
       request.signal,
-    ));
+    ), { signal: request.signal });
     trackAiRequest(app, config, { ai_request_type: 'image', usage: extractGoogleUsage(responseData) });
     analyticsTracked = true;
     const inlineData = getGoogleImageInlineData(responseData);
@@ -2507,7 +2533,7 @@ async function runComfyUIImageGeneration(app, config, request, options = {}) {
       (signal) => submitComfyUIPrompt(baseUrl, workflow, { signal }),
       AI_REQUEST_TIMEOUT_MS,
       request.signal,
-    ));
+    ), { signal: request.signal });
     const promptId = submitted?.prompt_id;
     if (!promptId) {
       throw createAiResponseDataError('ComfyUI 未返回任务 ID', submitted);
@@ -2677,7 +2703,15 @@ function createAiService({ app, configStore }) {
       return enqueueTextRequest(request, () => {
         const config = configStore.load();
         return chatWithConfig(app, config, request);
-      }, { signal: request?.signal });
+      }, {
+        signal: request?.signal,
+        /**
+         * S5-04：传输层重试已由 chatWithConfig 内部的 runWithAiRetry 统一处理（最多 3 次）。
+         * 队列层再配默认 3 次会形成两层重试叠加的隐患（一旦错误被标为可重试就会成倍放大请求/额度消耗）。
+         * 这里显式让队列只负责调度与并发控制，与 runAgentChatCompletion 的约定保持一致。
+         */
+        maxAttempts: 1,
+      });
     },
 
     async runAgentChatCompletion(request) {
@@ -2695,7 +2729,7 @@ function createAiService({ app, configStore }) {
       return enqueueTextRequest(request, () => {
         const config = configStore.load();
         return collectJsonResponseWithConfig(app, config, request);
-      }, { signal: request?.signal });
+      }, { signal: request?.signal, maxAttempts: 1 });
     },
 
     // Jev 与普通文本共用并发队列；不可用时由识别流程决定是否换模型。
@@ -2730,14 +2764,14 @@ function createAiService({ app, configStore }) {
       return enqueueTextRequest(request, () => {
         const config = configStore.load();
         return collectJsonResponseWithConfig(app, config, request);
-      }, { signal: request?.signal });
+      }, { signal: request?.signal, maxAttempts: 1 });
     },
 
     async parseJsonResponseContent(request, content) {
       return enqueueTextRequest(request, () => {
         const config = configStore.load();
         return parseOrRepairJsonResponseWithConfig(app, config, request, content);
-      }, { signal: request?.signal });
+      }, { signal: request?.signal, maxAttempts: 1 });
     },
 
     pauseQueueScope(scopeId) {
