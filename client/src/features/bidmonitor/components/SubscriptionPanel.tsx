@@ -68,7 +68,9 @@ export default function SubscriptionPanel({ open, onOpenChange, onProjectsChange
       if (result?.error) {
         showToast(result.error, 'error');
       } else {
-        showToast(`扫描 ${result?.scanned ?? 0} 条公告，新增 ${result?.matched ?? 0} 条命中`, 'success');
+        // S4-4：结果被截断时如实提示，否则用户以为已经扫完、实际还有更早的公告没取回。
+        const truncatedHint = result?.truncated ? '（结果被截断，还有更早的公告未取回）' : '';
+        showToast(`扫描 ${result?.scanned ?? 0} 条公告，新增 ${result?.matched ?? 0} 条命中${truncatedHint}`, result?.truncated ? 'info' : 'success');
       }
       await refresh();
     } catch (error) {

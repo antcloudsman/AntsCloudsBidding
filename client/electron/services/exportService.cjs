@@ -2866,7 +2866,20 @@ function createExportService({ openXmlHelperService, getTechnicalPlanExport } = 
             buffer_bytes: buildResult.buffer.length,
           });
           writingOutput = true;
-          fs.writeFileSync(targetPath, buildResult.buffer);
+          /**
+           * S6-05：覆盖导出不能直接截断目标文件。
+           * 直接 writeFileSync 会先把旧文件清空，写到一半失败（磁盘满/被占用/进程被杀）
+           * 就同时丢掉上一次的导出物、又在原路径留下损坏的 docx。
+           * 这里先写同目录临时文件，成功后 rename 原子替换；失败只清理临时文件。
+           */
+          const tempPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+          try {
+            fs.writeFileSync(tempPath, buildResult.buffer);
+            fs.renameSync(tempPath, targetPath);
+          } catch (error) {
+            try { fs.rmSync(tempPath, { force: true }); } catch { /* 清理失败不影响原文件 */ }
+            throw new Error(`写入导出文件失败：${error.message}`);
+          }
           const message = buildResult.message || (buildResult.warnings.length
             ? `Word 已导出，但有 ${buildResult.warnings.length} 处图片未能插入，请打开文档核对。`
             : 'Word 已导出，请打开文档核对图片、表格和版式。');
