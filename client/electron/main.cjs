@@ -546,6 +546,13 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindowRef = createMainWindow();
+      // S8-06：把重建的主窗口同步给服务层；否则发往旧窗口的通知全部落空（macOS 点 Dock 图标重开窗口后）。
+      services?.setMainWindow?.(mainWindowRef);
+      mainWindowRef.on('closed', () => {
+        closeDeveloperTokenStatsWindow();
+        closeDeveloperAgentMonitorWindow();
+        services?.closeHiddenWindows?.();
+      });
     }
   });
   startLogCleanup(app);

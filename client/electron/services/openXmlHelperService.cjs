@@ -376,7 +376,8 @@ function createOpenXmlHelperService({ app } = {}) {
   let debugBuildPromise = null;
   let previewAssetPromise = null;
   let previewActive = null;
-  let previewPending = null;
+  // S6-10：等待队列（FIFO）。每个请求只能拿到与自己 key 匹配的结果，不能把另一份配置的样张交给它。
+  let previewPending = [];
   // 正在使用任务目录的调用数，存储清理据此跳过运行中的助手任务。
   let activeJobCount = 0;
   // 模板预览会在几份配置之间来回切换，留一小段最近结果就能把重复生成挡在链路之外。
@@ -519,15 +520,20 @@ function createOpenXmlHelperService({ app } = {}) {
       .digest('hex');
     const cached = readPreviewCache(key);
     if (cached) {
-      settleSupersededPreview({ key, ...cached });
+      /**
+       * S6-10：命中缓存只结掉“同一配置”的等待者。
+       * 之前会把 previewPending 里另一份配置的 promise 用这份缓存的 bytes 结掉，
+       * 调用方保存的样张与所选配置不一致。
+       */
+      settlePendingByKey(key, { key, ...cached });
       return Promise.resolve({ key, ...cached });
     }
     if (previewActive?.key === key) {
-      settleSupersededPreview(previewActive.promise);
       return previewActive.promise;
     }
-    if (previewPending?.key === key) {
-      return previewPending.promise;
+    const queued = previewPending.find((item) => item.key === key);
+    if (queued) {
+      return queued.promise;
     }
 
     const request = { key, html, exportFormat, assetRoot };
@@ -535,9 +541,9 @@ function createOpenXmlHelperService({ app } = {}) {
       return startPreview(request);
     }
 
+    // 其他配置正在生成：本次请求进入等待队列，等轮到它时用自己的 html/配置生成。
     const next = createPendingPreview(request);
-    if (previewPending) previewPending.resolve(next.promise);
-    previewPending = next;
+    previewPending.push(next);
     return next.promise;
   }
 
@@ -552,12 +558,12 @@ function createOpenXmlHelperService({ app } = {}) {
     return { ...request, promise, resolve, reject };
   }
 
-  /** 当前配置已有结果时，让被覆盖的等待调用跟随该结果正常结束。 */
-  function settleSupersededPreview(result) {
-    if (!previewPending) return;
-    const superseded = previewPending;
-    previewPending = null;
-    superseded.resolve(result);
+  /** S6-10：只结掉等待队列中与结果 key 相同的请求（缓存命中/正在生成的那一份配置）。 */
+  function settlePendingByKey(key, result) {
+    const index = previewPending.findIndex((item) => item.key === key);
+    if (index < 0) return;
+    const [pending] = previewPending.splice(index, 1);
+    pending.resolve(result);
   }
 
   /** 启动一个预览；结束后只把最后一次等待配置送入队列。 */
@@ -576,12 +582,11 @@ function createOpenXmlHelperService({ app } = {}) {
     return promise;
   }
 
-  /** 完成运行中的预览，并提升唯一保留的等待请求。 */
+  /** 完成运行中的预览，然后按队列顺序启动下一个等待请求（各自生成自己的配置）。 */
   function finishPreview(task) {
     if (previewActive !== task) return;
     previewActive = null;
-    const next = previewPending;
-    previewPending = null;
+    const next = previewPending.shift();
     if (!next) return;
     startPreview(next).then(next.resolve, next.reject);
   }
@@ -788,11 +793,11 @@ function createOpenXmlHelperService({ app } = {}) {
 
   /** 结束助手进程并拒绝未完成任务。 */
   async function close() {
-    const queuedPreview = previewPending;
-    previewPending = null;
+    const queuedPreviews = previewPending;
+    previewPending = [];
     previewActive = null;
     previewCache.clear();
-    queuedPreview?.reject(new Error('Open XML 助手已关闭'));
+    for (const queuedPreview of queuedPreviews) queuedPreview.reject(new Error('Open XML 助手已关闭'));
     await Promise.all([runner.close(), previewRunner.close()]);
   }
 

@@ -124,12 +124,33 @@ function getUpdateChannel(configStore) {
   return normalizeUpdateChannel(config.update_channel);
 }
 
-function requestJson(url, label, headers = {}) {
+const MAX_UPDATE_REDIRECTS = 5;
+
+function requestJson(url, label, headers = {}, redirectCount = 0) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { headers: { 'User-Agent': 'yibiao-client', ...headers } }, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
         response.resume();
-        requestJson(new URL(response.headers.location, url).toString(), label, headers).then(resolve, reject);
+        /**
+         * S5-05：跟随重定向必须有次数上限并校验目标协议。
+         * 之前是无条件递归，重定向环会无限次请求（直到堆栈/超时），也可能被引到非 https 目标。
+         */
+        if (redirectCount >= MAX_UPDATE_REDIRECTS) {
+          reject(new Error(`${label}请求重定向次数过多（已限制 ${MAX_UPDATE_REDIRECTS} 次）`));
+          return;
+        }
+        let nextUrl;
+        try {
+          nextUrl = new URL(response.headers.location, url).toString();
+        } catch {
+          reject(new Error(`${label}重定向地址无效`));
+          return;
+        }
+        if (!/^https:\/\//i.test(nextUrl)) {
+          reject(new Error(`${label}重定向目标不是 https 地址，已拒绝`));
+          return;
+        }
+        requestJson(nextUrl, label, headers, redirectCount + 1).then(resolve, reject);
         return;
       }
 

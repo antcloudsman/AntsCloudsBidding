@@ -35,20 +35,34 @@ function toLines(text) {
 }
 
 /**
- * 行级 diff：以最长公共子序列求增删行。
- * 招标文档通常几千行，这里用 O(n*m) 的经典 DP 会有压力，故采用简化策略：
- * 先按行做「存在性集合」比对，再用二次扫描找出连续差异块。
+ * 行级 diff（S6-09 修正）：
+ * 之前用「集合」语义判增删：行序调整、删掉重复行都会被判成“两版完全一致”。
+ * 现改为：
+ * 1) 计重比对——按出现次数消费，多出来的旧行才算删除、多出来的新行才算新增（删重复行会被识别）；
+ * 2) 严格序列比较判定 identical——行序变化即使增删为 0 也不相同，并给出 reordered 标记。
  */
 function diffLines(previousLines, nextLines) {
-  const previousSet = new Map();
-  previousLines.forEach((line, index) => {
-    if (!previousSet.has(line)) previousSet.set(line, index);
-  });
-  const nextSet = new Set(nextLines);
+  const previousCounts = new Map();
+  for (const line of previousLines) previousCounts.set(line, (previousCounts.get(line) || 0) + 1);
+  const remainingNext = new Map();
+  for (const line of nextLines) remainingNext.set(line, (remainingNext.get(line) || 0) + 1);
 
-  const removed = previousLines.filter((line) => !nextSet.has(line));
-  const added = nextLines.filter((line) => !previousSet.has(line));
-  return { removed, added };
+  const removed = [];
+  for (const line of previousLines) {
+    const remain = remainingNext.get(line) || 0;
+    if (remain > 0) remainingNext.set(line, remain - 1);
+    else removed.push(line);
+  }
+  const remainingPrevious = new Map(previousCounts);
+  const added = [];
+  for (const line of nextLines) {
+    const remain = remainingPrevious.get(line) || 0;
+    if (remain > 0) remainingPrevious.set(line, remain - 1);
+    else added.push(line);
+  }
+  const identical = previousLines.length === nextLines.length
+    && previousLines.every((line, index) => line === nextLines[index]);
+  return { removed, added, identical };
 }
 
 function classify(lines) {
@@ -120,22 +134,28 @@ function analyzeTenderImpact({ versions = [], outlineTitles = [] } = {}) {
 
   const previousLines = toLines(previousText);
   const nextLines = toLines(latestText);
-  const { removed, added } = diffLines(previousLines, nextLines);
+  const { removed, added, identical: sequenceIdentical } = diffLines(previousLines, nextLines);
+  const reordered = !sequenceIdentical && removed.length === 0 && added.length === 0;
   const changedLines = [...removed, ...added];
-  const risks = classify(changedLines);
-  const affectedOutline = matchOutlineNodes(changedLines, outlineTitles);
+  // 纯行序调整时所有行的相对位置都变了，按新版全部行做风险归类与章节匹配。
+  const riskSourceLines = reordered ? nextLines : changedLines;
+  const risks = classify(riskSourceLines);
+  const affectedOutline = matchOutlineNodes(riskSourceLines, outlineTitles);
 
-  const identical = removed.length === 0 && added.length === 0;
+  const identical = sequenceIdentical;
   const needsRework = !identical;
 
   const summaryParts = [];
-  summaryParts.push(`较上一版：新增 ${added.length} 行、删除 ${removed.length} 行`);
+  summaryParts.push(reordered
+    ? '较上一版：内容行序有调整（相同内容、顺序不同）'
+    : `较上一版：新增 ${added.length} 行、删除 ${removed.length} 行`);
   if (risks.length) summaryParts.push(`涉及 ${risks.map((item) => item.label).join('、')}`);
   if (affectedOutline.length) summaryParts.push(`建议复核 ${affectedOutline.length} 个章节`);
 
   return {
     ready: true,
     identical,
+    reordered,
     needsRework,
     versionCount: versions.length,
     latest: {

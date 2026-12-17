@@ -178,10 +178,39 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       if (state.dataHome) {
         const logDir = path.join(state.dataHome, 'logs');
         fs.mkdirSync(logDir, { recursive: true });
-        fs.appendFileSync(path.join(logDir, 'engine.log'), chunk, 'utf-8');
+        const logFile = path.join(logDir, 'engine.log');
+        // S6-04：engine.log 不能无限追加——超过阈值轮转为 .1/.2/.3 并保留最近 3 份。
+        rotateEngineLogIfNeeded(logFile);
+        fs.appendFileSync(logFile, chunk, 'utf-8');
       }
     } catch {
       // 日志写入失败不影响引擎运行。
+    }
+  }
+
+  const ENGINE_LOG_MAX_BYTES = 5 * 1024 * 1024;
+  const ENGINE_LOG_KEEP_FILES = 3;
+  function rotateEngineLogIfNeeded(logFile) {
+    let size = 0;
+    try {
+      size = fs.statSync(logFile).size;
+    } catch {
+      return;
+    }
+    if (size < ENGINE_LOG_MAX_BYTES) return;
+    for (let index = ENGINE_LOG_KEEP_FILES - 1; index >= 1; index -= 1) {
+      const from = `${logFile}.${index}`;
+      if (!fs.existsSync(from)) continue;
+      try {
+        fs.renameSync(from, `${logFile}.${index + 1}`);
+      } catch {
+        // 单个历史文件轮转失败继续，不阻断后续日志写入
+      }
+    }
+    try {
+      fs.renameSync(logFile, `${logFile}.1`);
+    } catch {
+      // 被占用等情况下保留原文件继续追加，下次再尝试轮转
     }
   }
 

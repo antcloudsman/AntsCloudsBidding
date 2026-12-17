@@ -73,8 +73,14 @@ function registerRejectionClauseIpc({ rejectionClauseStore, technicalPlanStore, 
       };
     }
     const title = plan?.outlineData?.project_name || plan?.tenderFile?.fileName || '未命名项目';
+    /**
+     * S3-03：当前工作区若已绑定项目，必须归属到该项目。
+     * 之前固定传空 projectId，手动沉淀与「按项目沉淀/自动沉淀」用的身份不一致，
+     * 同一条款在同一项目里会被当成不同来源计两次。
+     */
+    const currentProjectId = String(projectWorkspaceService?.describe?.()?.projectId || '').trim();
     const result = rejectionClauseStore.harvestFromMarkdown({
-      projectId: '',
+      projectId: currentProjectId,
       sourceTitle: title,
       markdown: content,
     });

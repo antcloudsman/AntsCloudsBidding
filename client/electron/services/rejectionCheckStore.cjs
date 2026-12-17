@@ -178,6 +178,18 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore, t
     return run;
   }
 
+  /**
+   * S3-05：投标文件导入必须串行。之前只有招标文件导入走了串行队列；
+   * 并发导入两份投标文件时各自读到同一份“已有文件”快照，都判定新文件并各自失效检查结果、
+   * 交错写 Markdown/INSERT，可能出现重复判定、覆盖与残留文件。
+   */
+  let bidImportQueue = Promise.resolve();
+  function runSerializedBidImport(task) {
+    const run = bidImportQueue.then(task, task);
+    bidImportQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   function ensureMetaRow() {
     const existing = db.prepare('SELECT * FROM rejection_check_meta WHERE id = 1').get();
     if (existing) return existing;
@@ -924,6 +936,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore, t
         }
       });
     } else {
+      await runSerializedBidImport(async () => {
       const existingRows = db.prepare("SELECT document_id, file_name, content_hash FROM rejection_check_documents WHERE role = 'bid'").all();
       const existingKeys = new Set(existingRows.map((row) => `${row.file_name}\u0000${row.content_hash}`));
       const preparedDocuments = [];
@@ -973,6 +986,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore, t
         throw error;
       }
       addedCount = preparedDocuments.length;
+      });
     }
     const fallbackToLocal = importedDocuments.some((item) => item?.fallback_to_local) || String(result?.message || '').includes('自动使用本地解析');
     if (addedCount === 0) {

@@ -495,8 +495,13 @@ function BidAnalysisPage({
       return;
     }
 
-    await navigator.clipboard.writeText(activeTaskContent);
-    showToast('解析结果已复制', 'success');
+    try {
+      await navigator.clipboard.writeText(activeTaskContent);
+      showToast('解析结果已复制', 'success');
+    } catch {
+      // S7-07：剪贴板不可用/被拒绝时不能静默空转，明确告诉用户并给出替代方式。
+      showToast('复制失败：无法写入剪贴板，请手动选择文本复制', 'error');
+    }
   };
 
   const renderConfigTask = (definition: typeof bidAnalysisTasks[number]) => {
