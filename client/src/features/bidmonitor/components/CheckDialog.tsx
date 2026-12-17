@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
 import type { CheckAutoSyncSnapshot, CheckGateStatus, CheckIssue, CheckModuleSyncResult, CheckSeverity, CheckType } from '../../../shared/types';
 
@@ -57,6 +57,8 @@ export default function CheckDialog({
   const [note, setNote] = useState('');
   /** P3：项目级必查项（默认三类，可增减错别字/逻辑） */
   const [required, setRequired] = useState<CheckType[]>([]);
+  /** 用户是否已手动改动必查项勾选（异步加载结果回来时不能覆盖用户操作）。 */
+  const requiredTouchedRef = useRef(false);
   const [savingRequired, setSavingRequired] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<CheckModuleSyncResult | null>(null);
@@ -92,9 +94,24 @@ export default function CheckDialog({
       setDrafts([{ severity: 'medium', title: '' }]);
       setNote('');
       setFailed(false);
+      requiredTouchedRef.current = false;
       // 打开即自动同步一次：用户不必记得先跑一遍"同步"
       void sync(true);
-      setRequired(((gate?.required || []).map((item) => item.type)) as CheckType[]);
+      /**
+       * S7-06：门禁快照可能还没加载完（gate 为 null / 旧值），直接按它初始化会让必查项变成空集，
+       * 后续保存就可以无确认地削弱必查项。这里以主进程当前的 checkGate 为准，gate 只作兜底。
+       */
+      const seedRequired = (types: CheckType[]) => {
+        if (!requiredTouchedRef.current && types.length) setRequired(types);
+      };
+      seedRequired(((gate?.required || []).map((item) => item.type)) as CheckType[]);
+      void window.yibiao?.bidprojects?.checkGate?.(projectId)
+        .then((status) => {
+          if (status?.required?.length) {
+            seedRequired((status.required.map((item) => item.type)) as CheckType[]);
+          }
+        })
+        .catch(() => undefined);
       void window.yibiao?.bidprojects?.checkAutoSyncStatus?.()
         .then((snapshot) => { if (snapshot) setAutoSync(snapshot); })
         .catch(() => undefined);
@@ -142,14 +159,29 @@ export default function CheckDialog({
      * 削弱必查项会让门禁更容易通过（复审 M-6）：
      * 减少必查项时必须二次确认，避免在导出受阻时被当成绕过手段。
      */
-    const previous = (gate?.required || []).map((item) => item.type);
-    const removed = previous.filter((type) => !required.includes(type));
-    if (removed.length) {
+    /**
+     * S7-06：以主进程当前配置作为"削弱前"的基准，而不是可能为空的门禁快照；
+     * 读不到基准时无法判断是否削弱，也要求确认。
+     */
+    let previous: CheckType[] | null = null;
+    try {
+      const status = await bridge.checkGate(projectId);
+      if (status?.required?.length) previous = status.required.map((item) => item.type) as CheckType[];
+    } catch {
+      previous = null;
+    }
+    if (!previous && gate?.required?.length) {
+      previous = gate.required.map((item) => item.type) as CheckType[];
+    }
+    const removed = previous ? previous.filter((type) => !required.includes(type)) : [];
+    if (!previous || removed.length) {
       const names = removed
         .map((type) => CHECK_OPTIONS.find((option) => option.value === type)?.label || type)
         .join('、');
       const confirmed = window.confirm(
-        `将从必查项中移除：${names}。\n移除后这些检查不再阻塞导出，操作会记入项目事件。确定继续？`,
+        previous
+          ? `将从必查项中移除：${names}。\n移除后这些检查不再阻塞导出，操作会记入项目事件。确定继续？`
+          : '无法读取当前必查项配置，保存会覆盖项目级必查项设置。确定继续？',
       );
       if (!confirmed) return;
     }
@@ -232,9 +264,10 @@ export default function CheckDialog({
                 <label key={option.value} className={checked ? 'is-checked' : ''}>
                   <input
                     type="checkbox"
-                    checked={checked}
-                    onChange={() => {
-                      setRequired((prev) => (prev.includes(option.value)
+              checked={checked}
+              onChange={() => {
+                requiredTouchedRef.current = true;
+                setRequired((prev) => (prev.includes(option.value)
                         ? prev.filter((item) => item !== option.value)
                         : [...prev, option.value]));
                     }}

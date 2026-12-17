@@ -284,7 +284,22 @@ function createDualLayerPdfService({ app, dependencyService, getRendererWindowUr
   }
 
   function showInFolder(filePath) {
-    shell.showItemInFolder(String(filePath || ''));
+    /**
+     * S8-07：只允许定位到本次转换生成的产物（outputPath / imageDir），
+     * 不接受渲染层传入的任意路径。
+     */
+    const target = String(filePath || '').trim();
+    if (!target) throw new Error('缺少要定位的文件路径');
+    const resolved = path.resolve(target);
+    const allowed = state.items.some((item) => {
+      const candidates = [item.outputPath, item.imageDir]
+        .filter(Boolean)
+        .map((value) => path.resolve(String(value)));
+      return candidates.includes(resolved);
+    });
+    if (!allowed) throw new Error('只能定位本次转换生成的文件');
+    if (!fs.existsSync(resolved)) throw new Error('文件不存在或已被移动');
+    shell.showItemInFolder(resolved);
   }
 
   /** 主窗口关闭或应用退出时结束转换，避免隐藏窗口让应用无法退出。 */

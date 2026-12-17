@@ -58,6 +58,18 @@ async function openLoginWindow({ pageUrl, parentWindow }) {
     },
   });
   loginWindow.webContents.setUserAgent(CHROME_UA);
+  /**
+   * S8-03：同源限制不只是注释——登录窗口使用默认 session（与抓取/下载同一个 cookie 容器），
+   * 不能让它变成任意网址浏览器。
+   * 1) 页面内的导航（点到外链等）不同源一律拦截；
+   * 2) window.open / target=_blank 一律拒绝，避免打开未受控的新窗口。
+   */
+  loginWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!sameOrigin(targetUrl, url)) {
+      event.preventDefault();
+    }
+  });
+  loginWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   try {
     await loginWindow.loadURL(url, { userAgent: CHROME_UA });
   } catch {
