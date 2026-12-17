@@ -957,14 +957,15 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     return fs.readFileSync(filePath, 'utf-8');
   }
 
-  function writeTenderSourceMarkdown(source, index) {
+  function writeTenderSourceMarkdown(source, index, changes = null) {
     const markdown = String(source?.file_content || '').trim();
     const fileName = source?.file_name || '招标文件';
     const id = createTenderSourceId(fileName, markdown, index);
     const relativePath = path.join(tenderSourceFilesDirRelativePath, `${id}-${safeFileNamePart(fileName)}.md`).replace(/\\/g, '/');
     const targetPath = resolveMarkdownPath(relativePath);
+    changes?.created.push(targetPath);
     writeMarkdownFile(targetPath, markdown, id);
-    const sourceDocxPath = persistExistingTenderOriginal(source, id);
+    const sourceDocxPath = persistExistingTenderOriginal(source, id, changes);
     return {
       id,
       fileName,
@@ -979,7 +980,7 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
   }
 
   /** 把已有或刚落下的招标 Word 原件归到当前源文件编号下。 */
-  function persistExistingTenderOriginal(source, id) {
+  function persistExistingTenderOriginal(source, id, changes = null) {
     const destRelative = path.join(tenderOriginalsDirRelativePath, `${id}.docx`).replace(/\\/g, '/');
     const destPath = resolveMarkdownPath(destRelative);
     const incoming = String(source?.source_docx_path || source?.sourceDocxPath || '').trim();
@@ -992,6 +993,8 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     if (filePathKey(sourcePath) !== filePathKey(destPath)) {
       tenderOriginalLogger.write('tender-original.copy.started', { phase: 'state-rebuild', source_path: sourcePath, dest_path: destPath });
       try {
+        // S4-6：本次新建的原件登记到 created，事务失败回滚时删除（已存在的同名文件不登记，避免误删）。
+        if (changes && !fs.existsSync(destPath)) changes.created.push(destPath);
         copyFileToWorkspaceSync(sourcePath, destPath);
         tenderOriginalLogger.write('tender-original.copy.completed', { phase: 'state-rebuild', source_path: sourcePath, dest_path: destPath });
       } catch (error) {
@@ -1092,7 +1095,26 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
   }
 
   function readBidTemplateFields() {
-    return JSON.parse(fs.readFileSync(bidTemplateFieldsPath, 'utf-8'));
+    /**
+     * S4-5：清单文件损坏（被中断的写入、磁盘满等）时不能让整个技术方案工作区无法加载。
+     * 坏文件改名留证后按“模版清单不可用（无字段/无章节）”降级；文件缺失同样降级。
+     */
+    try {
+      return JSON.parse(fs.readFileSync(bidTemplateFieldsPath, 'utf-8'));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        try {
+          if (fs.existsSync(bidTemplateFieldsPath)) {
+            const corruptPath = `${bidTemplateFieldsPath}.corrupt-${Date.now()}`;
+            fs.renameSync(bidTemplateFieldsPath, corruptPath);
+            tenderOriginalLogger.write('bid-template.fields-corrupt', { source_path: bidTemplateFieldsPath, corrupt_path: corruptPath, error: compactLogError(error) });
+          }
+        } catch {
+          // 留证失败也不能阻断工作区加载
+        }
+      }
+      return { chapters: [], fields: [] };
+    }
   }
 
   function hasBidTemplateFillValues(payload) {
@@ -1192,7 +1214,8 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     // 商务生成模板随填写值一起失效，清单恢复为提取部分。
     const extracted = withoutGeneratedTemplates(payload);
     const blankPayload = { ...extracted, fields: extracted.fields.map(withoutBidTemplateFillValues) };
-    fs.writeFileSync(bidTemplateFieldsPath, `${JSON.stringify(blankPayload, null, 2)}\n`, 'utf-8');
+    // S4-5：与其他清单写入一致走临时文件 + 改名原子替换，避免中途失败留下截断 JSON。
+    writeBidTemplateFile(bidTemplateFieldsPath, tempPath => fs.writeFileSync(tempPath, `${JSON.stringify(blankPayload, null, 2)}\n`, 'utf-8'));
   }
 
   function clearTenderSourceFiles(phase = 'technical-plan-reset') {
@@ -1758,7 +1781,8 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
 
   function clearDownstreamFromBidSectionChange(wordChanges) {
     stageContentWordRemoval(wordChanges);
-    clearBidTemplate();
+    // S4-6：模版删除随事务暂存，失败可还原。
+    stageBidTemplateClear(wordChanges);
     deleteOutlineAgentTask();
     deleteGlobalFactsAgentTask();
     db.prepare('DELETE FROM technical_plan_tasks').run();
@@ -1920,7 +1944,8 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
         // 先删除本次新建的文件，腾出原位置再恢复暂存文件。
         for (const created of changes.created.reverse()) {
           try {
-            fs.rmSync(created, { force: true });
+            // S4-6：created 可能是本次新建的目录（如来源文件目录），递归删除后才能把暂存目录改回原位。
+            fs.rmSync(created, { recursive: true, force: true });
           } catch (restoreError) {
             restoreErrors.push(restoreError);
           }
@@ -1937,7 +1962,8 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
         throw error;
       }
       // 到此数据库已提交，暂存文件已失效且不能再按小节 ID 读取。
-      for (const temporary of changes.removed) fs.unlinkSync(temporary);
+      // S4-6：暂存项可能是目录（模版分组/来源文件目录），统一用 rmSync 递归清理。
+      for (const temporary of changes.removed) fs.rmSync(temporary, { recursive: true, force: true });
       return result;
     };
   }
@@ -1949,6 +1975,65 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     fs.renameSync(source, temporary);
     changes.moves.push([source, temporary]);
     changes.removed.push(temporary);
+  }
+
+  /**
+   * S4-6：把“清空商务模版”改成事务内暂存删除（先改名到同目录临时位置）。
+   * 数据库提交成功后由事务收尾真正删除；任一步失败都会按 moves 逆序还原，用户不会丢已生成的模版/规则页码。
+   */
+  function stageBidTemplateClear(changes) {
+    const sourcePathParts = path.parse(bidTemplateSourcePath);
+    const templateFiles = [
+      bidTemplatePath,
+      bidTemplateSourcePath,
+      path.join(sourcePathParts.dir, `${sourcePathParts.name}.chapters.json`),
+      bidTemplateFieldsPath,
+      bidTemplateBlankPath,
+      rulePageTablesPath,
+      bidTemplateBasePath,
+      path.join(path.dirname(bidTemplatePath), 'bid-template-groups'),
+    ];
+    for (const filePath of templateFiles) {
+      if (!fs.existsSync(filePath)) continue;
+      try {
+        stageContentFileRemoval(changes, filePath);
+      } catch (error) {
+        throw toBidTemplateLockError(error);
+      }
+    }
+  }
+
+  /**
+   * S4-6：pruneTenderOriginals 的事务版——未引用的旧原件先改名暂存，提交后才真正删除，失败可还原。
+   */
+  function stagePruneTenderOriginals(changes, keptRelativePaths, phase = 'state-rebuild') {
+    const keep = new Set((Array.isArray(keptRelativePaths) ? keptRelativePaths : []).map((item) => filePathKey(resolveMarkdownPath(item))));
+    if (!fs.existsSync(tenderOriginalsDir)) return;
+    for (const name of fs.readdirSync(tenderOriginalsDir)) {
+      const filePath = path.join(tenderOriginalsDir, name);
+      if (keep.has(filePathKey(filePath))) continue;
+      tenderOriginalLogger.write('tender-original.delete.started', { phase, file_path: filePath });
+      try {
+        stageContentFileRemoval(changes, filePath);
+        tenderOriginalLogger.write('tender-original.delete.completed', { phase, file_path: filePath });
+      } catch (error) {
+        tenderOriginalLogger.write('tender-original.delete.failed', {
+          phase,
+          file_path: filePath,
+          code: error?.code,
+          syscall: error?.syscall,
+          error: compactLogError(error),
+        });
+        const fileName = path.basename(filePath);
+        const message = isFileLockError(error)
+          ? `无法删除旧招标 Word 原件“${fileName}”，请关闭可能占用该文件的 Word/WPS，并确认文件可写后重试`
+          : `无法清理旧招标 Word 原件“${fileName}”：${error?.message || error}`;
+        const cleanupError = new Error(message);
+        cleanupError.code = 'TENDER_ORIGINAL_CLEANUP_FAILED';
+        cleanupError.cause = error;
+        throw cleanupError;
+      }
+    }
   }
 
   // 只暂存小节 Word，绝不按 *.docx 清空业务目录中的投标模板或原件。
@@ -2480,14 +2565,13 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     }
 
     await runBeforeCommit(options.beforeCommit);
-    clearBidTemplate();
-    cleanupPendingTenderSelection();
-
+    /**
+     * S4-6：不再在导入一开始就永久删除商务模版、待选范围与未引用原件。
+     * 保存新原件、写盘或数据库提交任一步失败时，它们必须保持原样；
+     * 清模版/清旧原件已改为 saveTenderMarkdownAndState 事务内的暂存删除，提交成功后才真正删除。
+     */
     const mergedDocuments = [...existingSourceDocuments, ...addedDocuments];
-    pruneTenderOriginals([
-      ...existingSourceDocuments.map((item) => item.source_docx_path),
-      ...addedDocuments.map((item) => item.source_path),
-    ].filter(Boolean), 'import-preflight');
+    const newlyCopiedOriginals = [];
     for (let index = 0; index < mergedDocuments.length; index += 1) {
       const item = mergedDocuments[index];
       const sourcePath = String(item.source_path || '').trim();
@@ -2503,9 +2587,13 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
       }
       tenderOriginalLogger.write('tender-original.persist.started', { phase: 'import', source_path: sourcePath, dest_path: destPath });
       try {
+        const destExistedBefore = fs.existsSync(destPath);
         const persisted = filePathKey(sourcePath) === filePathKey(destPath)
           ? true
           : await fileService.persistTenderSourceDocx(sourcePath, destPath);
+        if (persisted && !destExistedBefore && filePathKey(sourcePath) !== filePathKey(destPath)) {
+          newlyCopiedOriginals.push(destPath);
+        }
         if (persisted) item.source_docx_path = relativePath;
         tenderOriginalLogger.write('tender-original.persist.completed', { phase: 'import', source_path: sourcePath, dest_path: destPath, persisted: Boolean(persisted) });
       } catch (error) {
@@ -2530,14 +2618,33 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     if (skippedCount > 0) messageParts.push(`跳过 ${skippedCount} 份重复文件`);
     appendImportFailureParts(messageParts, result.errors);
 
-    return saveTenderMarkdownAndState(markdown, {
-      fileName,
-      parserLabel,
-      message: messageParts.join('，'),
-      fallbackToLocal: result.fallbackToLocal === true,
-      resetOriginal: true,
-      sourceFiles: mergedDocuments,
-    });
+    try {
+      const saved = saveTenderMarkdownAndState(markdown, {
+        fileName,
+        parserLabel,
+        message: messageParts.join('，'),
+        fallbackToLocal: result.fallbackToLocal === true,
+        resetOriginal: true,
+        sourceFiles: mergedDocuments,
+      });
+      // 提交成功后才清理待选范围与孤立临时文件。
+      try {
+        cleanupPendingTenderSelection();
+      } catch {
+        // 清理失败不影响已完成的导入
+      }
+      return saved;
+    } catch (error) {
+      // 事务失败：旧模版/旧原件已由事务回滚恢复，这里只清理本次新复制的原件副本。
+      for (const created of newlyCopiedOriginals) {
+        try {
+          fs.rmSync(created, { force: true });
+        } catch {
+          // 清理失败不掩盖原始错误
+        }
+      }
+      throw error;
+    }
   }
 
   async function removeTenderDocument(sourceId, options = {}) {
@@ -2549,12 +2656,17 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
     }
 
     await runBeforeCommit(options.beforeCommit);
-    clearBidTemplate();
     if (!remainingFiles.length) {
-      clearTenderSourceFiles('remove-last-tender');
-      removeWorkspacePathSync(tenderMarkdownPath);
-      removeWorkspacePathSync(tenderOriginalMarkdownPath);
+      /**
+       * S4-6：删除最后一份招标文件时，模版/原件/markdown 全部改为事务内暂存删除，
+       * 数据库提交成功后才真正删除；任何一步失败都会还原，不再出现“已删文件但状态未变”。
+       */
       const transaction = createContentWordTransaction((wordChanges) => {
+        stageBidTemplateClear(wordChanges);
+        if (fs.existsSync(tenderOriginalsDir)) stageContentFileRemoval(wordChanges, tenderOriginalsDir);
+        if (fs.existsSync(tenderSourceFilesDir)) stageContentFileRemoval(wordChanges, tenderSourceFilesDir);
+        if (fs.existsSync(tenderMarkdownPath)) stageContentFileRemoval(wordChanges, tenderMarkdownPath);
+        if (fs.existsSync(tenderOriginalMarkdownPath)) stageContentFileRemoval(wordChanges, tenderOriginalMarkdownPath);
         clearDownstreamFromTender(wordChanges);
         updateMeta({
           tender_file_name: null,
@@ -2716,25 +2828,38 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
 
   function saveTenderMarkdownAndState(markdown, { fileName, parserLabel, message, selectedSection, fallbackToLocal, resetOriginal, sourceFiles }) {
     const nextMarkdown = String(markdown || '').trim();
-    if (Array.isArray(sourceFiles)) {
-      clearBidTemplate();
-      if (fs.existsSync(tenderSourceFilesDir)) {
-        removeWorkspacePathSync(tenderSourceFilesDir);
-      }
-    }
-    const tenderSourceFiles = Array.isArray(sourceFiles)
-      ? sourceFiles.map(writeTenderSourceMarkdown)
-      : undefined;
-    if (tenderSourceFiles) {
-      pruneTenderOriginals(tenderSourceFiles.map((file) => file.sourceDocxPath).filter(Boolean));
-    }
-    writeMarkdownFile(tenderMarkdownPath, nextMarkdown, 'tender');
-    if (resetOriginal) {
-      writeMarkdownFile(tenderOriginalMarkdownPath, nextMarkdown, 'tender-original');
-    }
-
     const timestamp = now();
+    /**
+     * S4-6：之前 clearBidTemplate / 删除来源目录 / pruneTenderOriginals / 覆盖主 markdown 都发生在事务之前，
+     * 任一步失败（或数据库提交失败）已删除的商务模版、规则页码结果与旧原件都无法恢复。
+     * 现在全部放进同一个事务：先把旧文件改名暂存（changes.moves），再写新文件并登记 changes.created；
+     * 提交成功后才真正删除暂存项，失败时事务包装器删除新建文件并把旧文件改回原位。
+     */
+    let tenderSourceFiles;
     const transaction = createContentWordTransaction((wordChanges) => {
+      if (Array.isArray(sourceFiles)) {
+        stageBidTemplateClear(wordChanges);
+        if (fs.existsSync(tenderSourceFilesDir)) {
+          stageContentFileRemoval(wordChanges, tenderSourceFilesDir);
+        }
+        fs.mkdirSync(tenderSourceFilesDir, { recursive: true });
+        wordChanges.created.push(tenderSourceFilesDir);
+      }
+      if (Array.isArray(sourceFiles)) {
+        tenderSourceFiles = sourceFiles.map((source, index) => writeTenderSourceMarkdown(source, index, wordChanges));
+      }
+      if (tenderSourceFiles) {
+        stagePruneTenderOriginals(wordChanges, tenderSourceFiles.map((file) => file.sourceDocxPath).filter(Boolean), 'import-preflight');
+      }
+      // 主招标文件 markdown：旧文件先暂存，再原子写入新内容（失败回滚时恢复旧内容）。
+      if (fs.existsSync(tenderMarkdownPath)) stageContentFileRemoval(wordChanges, tenderMarkdownPath);
+      wordChanges.created.push(tenderMarkdownPath);
+      writeMarkdownFile(tenderMarkdownPath, nextMarkdown, 'tender');
+      if (resetOriginal) {
+        if (fs.existsSync(tenderOriginalMarkdownPath)) stageContentFileRemoval(wordChanges, tenderOriginalMarkdownPath);
+        wordChanges.created.push(tenderOriginalMarkdownPath);
+        writeMarkdownFile(tenderOriginalMarkdownPath, nextMarkdown, 'tender-original');
+      }
       clearDownstreamFromTender(wordChanges);
       updateMeta({
         tender_file_name: fileName || '未命名文件',
@@ -2752,6 +2877,14 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
       });
     });
     transaction();
+    if (Array.isArray(sourceFiles)) {
+      // 提交后清理历史遗留的模版临时文件（正式文件已在事务提交时删除）。
+      try {
+        clearBidTemplate();
+      } catch {
+        // 清理残留失败不影响已完成的导入
+      }
+    }
     cleanupOriginalImageBatches();
     return {
       success: true,
@@ -2775,9 +2908,11 @@ function createTechnicalPlanStore({ app, db, fileService, agentService, taskLogS
         throw new Error('原始招标文件内容为空，请重新上传');
       }
       const workingMarkdown = buildSelectedSectionMarkdown(originalMarkdown, aiSections, matched.id);
-      clearBidTemplate();
-      writeMarkdownFile(tenderMarkdownPath, workingMarkdown, 'tender');
       const transaction = createContentWordTransaction((wordChanges) => {
+        // S4-6：主招标文件 markdown 的覆盖也放进事务（旧文件暂存，失败回滚恢复）。
+        if (fs.existsSync(tenderMarkdownPath)) stageContentFileRemoval(wordChanges, tenderMarkdownPath);
+        wordChanges.created.push(tenderMarkdownPath);
+        writeMarkdownFile(tenderMarkdownPath, workingMarkdown, 'tender');
         clearDownstreamFromBidSectionChange(wordChanges);
         updateGenerationConfig({ bidSectionMode: 'multiple' });
         updateMeta({

@@ -850,6 +850,16 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
       return existingTask;
     }
 
+    /**
+     * S1-02：暂停后旧 runner 可能尚未结算（还在 await stopBusinessFill/stopRulePage 等），
+     * 此时它写出的 paused checkpoint 会让状态变成非活动，新的“继续/重置”便可能再起一个 runner。
+     * 一旦为同一任务类型创建新 control，旧 control 立即标记为 superseded：
+     * 旧 runner 之后的 checkpointTask / updateTask 全部忽略，不能再覆盖新任务状态、
+     * 也不能通过 activeTasks.set 把新任务顶掉后在 finally 中把自己移出互斥表。
+     */
+    const previousControl = activeTaskControls.get(type);
+    if (previousControl) previousControl.superseded = true;
+
     assertTaskCanStart(type, payload);
     startOptions.beforeStart?.();
 
@@ -983,6 +993,7 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
     activeTaskControls.set(type, taskControl);
 
     const applyTaskPatch = (partial) => {
+      if (taskControl.superseded) return currentTask;
       const nextStatus = currentTask.status === 'pausing' && partial.status === 'running'
         ? 'pausing'
         : partial.status || currentTask.status;
@@ -1000,6 +1011,7 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
 
     // 仅更新内存并推送 Renderer，用于无恢复价值的高频展示状态。
     const updateTask = (partial, workspaceState = {}, eventPatch) => {
+      if (taskControl.superseded) return currentTask;
       const nextTask = applyTaskPatch(partial);
       emit(nextTask, buildSnapshot(definition, { ...(workspaceState || {}), [taskField]: nextTask }, nextTask, eventPatch));
       return nextTask;
@@ -1009,6 +1021,10 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
     const checkpointTask = (taskPartial, workspacePartial = {}, eventPatch) => {
       if (taskControl.signal.aborted) {
         throw taskControl.signal.reason || new Error('后台任务已取消');
+      }
+      // S1-02：被新 runner 取代的旧 runner 不得再写业务状态/任务状态。
+      if (taskControl.superseded) {
+        return { task: currentTask, ignored: true };
       }
       const nextTask = applyTaskPatch(taskPartial);
       const persistedPatch = {
@@ -1125,6 +1141,7 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
       }
     }).finally(() => {
       const aborted = taskControl.signal.aborted;
+      const superseded = Boolean(taskControl.superseded);
       taskControl.dispose();
       if (aiService?.resumeQueueScope) {
         aiService.resumeQueueScope(queueScopeId);
@@ -1133,7 +1150,8 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
       if (activeTaskControls.get(type) === taskControl) activeTaskControls.delete(type);
       resolveSettled();
       // 后续任务在本任务移出活动列表后启动；取消（如重置）时不衔接。
-      if (!aborted) startOptions.afterSettled?.();
+      // S1-02：被新 runner 取代的旧 runner 也不再执行后续衔接，避免与新任务并发。
+      if (!aborted && !superseded) startOptions.afterSettled?.();
     });
 
     return currentTask;
