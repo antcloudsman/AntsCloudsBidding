@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -170,8 +170,20 @@ function isOleCompoundHeader(header) {
 }
 
 async function readFileHeader(inputPath, bytes) {
-  const buffer = await readFile(inputPath);
-  return buffer.subarray(0, bytes);
+  /**
+   * S6-07：只需要前几个字节判断格式，不能把整个文件读进内存。
+   * 之前每次导入（含招标文件/知识库文档/暗标文件）都把整个文件读一遍只为比较头部，
+   * 随后解析阶段又整读一次；几百 MB 的 PDF 会让峰值内存放大约 3–4 倍。
+   * 改用文件句柄只读头部 bytes 字节。
+   */
+  const handle = await open(inputPath, 'r');
+  try {
+    const buffer = Buffer.alloc(bytes);
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function convertMarkdownFile(inputPath, includeImages, imageResolver) {

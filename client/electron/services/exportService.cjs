@@ -48,6 +48,9 @@ const {
 } = require('docx');
 
 const MAX_IMAGE_WIDTH = 520;
+/** S6-06：导出时远程图片下载上限与超时，避免一次导出无限挂起或吃满主进程内存。 */
+const REMOTE_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+const REMOTE_IMAGE_TIMEOUT_MS = 15_000;
 const MAX_IMAGE_HEIGHT_PERCENT = 90;
 const NUMBERING_REFERENCE_PREFIX = 'technical-plan-numbering';
 const HEADING_NUMBERING_REFERENCE = 'technical-plan-heading-numbering';
@@ -1541,6 +1544,39 @@ function resolveAssetImagePath(url) {
   return resolvedPath;
 }
 
+/**
+ * 流式读取远程图片并在超限时立即中止（S6-06）。
+ */
+async function readRemoteImageWithLimit(response, limitBytes) {
+  const body = response.body;
+  if (body && typeof body.getReader === 'function') {
+    const reader = body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        total += chunk.length;
+        if (total > limitBytes) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw new Error(`远程图片过大（超过 ${(limitBytes / 1024 / 1024).toFixed(0)}MB），已跳过`);
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+    return Buffer.concat(chunks, total);
+  }
+  const fallback = Buffer.from(await response.arrayBuffer());
+  if (fallback.length > limitBytes) {
+    throw new Error(`远程图片过大（${(fallback.length / 1024 / 1024).toFixed(1)}MB），已跳过`);
+  }
+  return fallback;
+}
+
 async function loadImage(source, context = {}) {
   const url = String(source || '').trim();
   if (!url) return null;
@@ -1566,12 +1602,22 @@ async function loadImage(source, context = {}) {
   }
 
   if (/^https?:\/\//i.test(url)) {
-    const response = await fetch(url);
+    /**
+     * S6-06：远程图片必须有超时与大小上限。
+     * 之前是不带 signal、不限长度的 fetch + arrayBuffer：图片主机不响应会让整个导出无限期卡住
+     * （无进度、无失败），对方返回超大文件则直接吃满主进程内存。
+     */
+    const response = await fetch(url, { signal: AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`图片下载失败：${url}`);
     }
+    const contentLength = Number(response.headers.get('content-length') || 0);
+    if (contentLength > REMOTE_IMAGE_MAX_BYTES) {
+      try { await response.body?.cancel(); } catch { /* ignore */ }
+      throw new Error(`远程图片过大（${(contentLength / 1024 / 1024).toFixed(1)}MB），已跳过`);
+    }
     const type = imageTypeFromMime(response.headers.get('content-type')) || imageTypeFromPath(new URL(url).pathname);
-    return { buffer: Buffer.from(await response.arrayBuffer()), type };
+    return { buffer: await readRemoteImageWithLimit(response, REMOTE_IMAGE_MAX_BYTES), type };
   }
 
   const fileUrlPrefix = 'file://';

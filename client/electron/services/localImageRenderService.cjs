@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { compileIsoScriptInChild } = require('./isoScriptRunner.cjs');
 const { BrowserWindow, nativeImage } = require('electron');
@@ -95,7 +96,12 @@ function createRenderWindow(width, height) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      webSecurity: false,
+      /**
+       * S5-03：这个窗口加载的是模型生成、写到临时文件再用 file:// 打开的页面。
+       * 关闭 webSecurity 会让页面里的脚本可以读任意 file:// 路径（如配置文件里的 API Key）
+       * 并把内容发到外部。文档层已加 CSP 与主动内容剥离，这里同时恢复同源策略。
+       */
+      webSecurity: true,
       backgroundThrottling: false,
     },
   });
@@ -537,8 +543,43 @@ async function waitForLayoutReady(webContents, timeoutMs, minWidth = 1, options 
 }
 
 // body 本身作为固定画布，保留生成源码的 Flex/Grid 父子关系。
+/**
+ * S5-03：转图窗口加载的 HTML/SVG 来自模型生成（可被招标文件内容提示注入）。
+ * 即使窗口已关闭 webSecurity，也必须在文档层：
+ * 1) 剥掉脚本、内联事件、javascript: 协议与可加载外部文档的元素；
+ * 2) 用 CSP 限定资源只能来自本地图片/字体，禁止脚本执行与任何网络连接。
+ */
+const RENDER_CSP_BASE = [
+  "default-src 'none'",
+  "img-src file: data: blob:",
+  "style-src 'unsafe-inline'",
+  "font-src data: file:",
+  "media-src file: data: blob:",
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+function cspMetaTag(scriptPolicy = "script-src 'none'") {
+  return `<meta http-equiv="Content-Security-Policy" content="${RENDER_CSP_BASE}; ${scriptPolicy}">`;
+}
+
+function stripActiveContent(source) {
+  return String(source || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<script\b[^>]*\/>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, '')
+    .replace(/<iframe\b[^>]*\/>/gi, '')
+    .replace(/<(object|embed|base)\b[^>]*>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src|xlink:href)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1=$2#$2');
+}
+
 function buildHtmlDocument(html, height) {
-  const source = String(html || '').trim();
+  const source = stripActiveContent(String(html || '').trim());
   const styleTag = `<style id="yibiao-capture-style">
 html, body {
   margin: 0 !important;
@@ -557,20 +598,21 @@ body { padding: ${HTML_CANVAS_PADDING}px !important; }
 img, svg, canvas, video { max-width: 100%; height: auto; }
 </style>`;
   if (/<html[\s>]/i.test(source)) {
-    if (/<\/head>/i.test(source)) return source.replace(/<\/head>/i, `<meta charset="utf-8">${styleTag}</head>`);
-    return source.replace(/<html([^>]*)>/i, `<html$1><head><meta charset="utf-8">${styleTag}</head>`);
+    if (/<\/head>/i.test(source)) return source.replace(/<\/head>/i, `<meta charset="utf-8">${cspMetaTag()}${styleTag}</head>`);
+    return source.replace(/<html([^>]*)>/i, `<html$1><head><meta charset="utf-8">${cspMetaTag()}${styleTag}</head>`);
   }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">${styleTag}</head><body>${source}</body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${cspMetaTag()}${styleTag}</head><body>${source}</body></html>`;
 }
 
 function buildExactHtmlDocument(html, width, height) {
-  const source = String(html || '').trim();
+  const source = stripActiveContent(String(html || '').trim());
   const safeWidth = Math.max(1, Math.round(width));
   const safeHeight = Math.max(1, Math.round(height));
   return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
+  ${cspMetaTag()}
   <style>
     html, body {
       margin: 0 !important;
@@ -598,15 +640,22 @@ function buildExactHtmlDocument(html, width, height) {
 function buildSvgDocument(svgSource, width, height) {
   const safeWidth = Math.max(1, Math.round(width));
   const safeHeight = Math.max(1, Math.round(height));
-  const cleaned = String(svgSource || '')
+  const cleaned = stripActiveContent(String(svgSource || '')
     .replace(/^\uFEFF/, '')
     .replace(/<\?xml[\s\S]*?\?>/gi, '')
     .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
-    .trim();
+    .trim());
+  /**
+   * S5-03：SVG 同样来自模型生成。
+   * 用一次性 nonce 只放行下面这段系统脚本（测量 SVG 是否可见），
+   * 模型源码里的脚本/内联事件一律不执行；网络连接与外部文档也被 CSP 禁止。
+   */
+  const scriptNonce = crypto.randomBytes(16).toString('base64');
   return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
+  ${cspMetaTag(`script-src 'nonce-${scriptNonce}'`)}
   <style>
     html, body {
       margin: 0 !important;
@@ -633,7 +682,7 @@ function buildSvgDocument(svgSource, width, height) {
 </head>
 <body>
   <div id="yibiao-capture-root">${cleaned}</div>
-  <script>
+  <script nonce="${scriptNonce}">
     (() => {
       window.__yibiaoSvgError = '';
       const root = document.getElementById('yibiao-capture-root');
