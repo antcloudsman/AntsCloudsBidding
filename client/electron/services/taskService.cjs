@@ -1137,7 +1137,16 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
     });
     runner({ app, technicalPlanExport, templateStore, aiService: runnerAiService, agentService: runnerAgentService, ordinaryAgentService: runnerOrdinaryAgentService, workspaceStore: runnerWorkspaceStore, knowledgeBaseService, openXmlHelperService, credentialLibraryService, updateTask, checkpointTask, payload, taskControl, previousState }).catch((error) => {
       if (!taskControl.signal.aborted) {
-        checkpointTask({ status: 'error', error: error.message || '任务执行失败' });
+        /**
+         * S1-03：失败处理里的 checkpointTask 自己也可能抛错（DB 忙/磁盘失败、或恰在此时被取消/取代），
+         * 而这条 Promise 链没有调用方 await —— 抛出去就是未处理的 Promise 拒绝。
+         * 这里兜住并记录日志，避免“任务错误”变成进程级的 unhandledRejection。
+         */
+        try {
+          checkpointTask({ status: 'error', error: error?.message || '任务执行失败' });
+        } catch (checkpointError) {
+          console.error('[task-service] 写入任务失败状态时出错:', checkpointError?.message || checkpointError);
+        }
       }
     }).finally(() => {
       const aborted = taskControl.signal.aborted;
@@ -1152,6 +1161,8 @@ function createTaskService({ app, technicalPlanExport, templateStore, aiService,
       // 后续任务在本任务移出活动列表后启动；取消（如重置）时不衔接。
       // S1-02：被新 runner 取代的旧 runner 也不再执行后续衔接，避免与新任务并发。
       if (!aborted && !superseded) startOptions.afterSettled?.();
+    }).catch((error) => {
+      console.error('[task-service] 任务收尾处理异常:', error?.message || error);
     });
 
     return currentTask;

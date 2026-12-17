@@ -112,6 +112,52 @@ function validateSectionsResponse(value) {
   }
 }
 
+/** 合并结果的行范围 [start,end] 是否完全落在候选行范围并集内（允许候选分段相邻拼接）。 */
+function isRangeCoveredByCandidates(range, candidateRanges) {
+  let cursor = range.startLine;
+  const intervals = (candidateRanges || []).slice().sort((a, b) => a.startLine - b.startLine || a.endLine - b.endLine);
+  for (const candidate of intervals) {
+    if (candidate.endLine < cursor) continue;
+    if (candidate.startLine > cursor) break;
+    cursor = Math.max(cursor, candidate.endLine + 1);
+    if (cursor > range.endLine) return true;
+  }
+  return cursor > range.endLine;
+}
+
+/**
+ * S2-06：AI 合并后的 sections 直接决定工作副本；之前只校验"至少两个标段"，不与分段候选交叉核对。
+ * 这里做双向核对：
+ * 1) 合并结果的每一条行范围必须被分段候选范围并集覆盖（不允许编造/扩大行号）；
+ * 2) 每个分段候选标段的每一条范围都必须被合并结果覆盖（不允许合并时悄悄丢失标段内容）。
+ * 不一致时以 BID_SECTION_MERGE_MISMATCH 失败，不把可疑范围写入 bidSections。
+ */
+function validateMergedAgainstCandidates(merged, segmentResults) {
+  const candidates = (segmentResults || []).flatMap((result) => result?.sections || []);
+  if (!candidates.length) throw new Error('缺少分段识别候选，无法校验多标段合并结果');
+  const candidateRanges = candidates.flatMap((section) => section.includeRanges || []);
+  const mergedSections = merged?.sections || [];
+  const issues = [];
+  for (const section of mergedSections) {
+    for (const range of section.includeRanges || []) {
+      if (!isRangeCoveredByCandidates(range, candidateRanges)) {
+        issues.push(`合并结果标段「${section.title}」的行范围 ${range.startLine}-${range.endLine} 超出分段候选范围`);
+      }
+    }
+  }
+  for (const candidate of candidates) {
+    for (const range of candidate.includeRanges || []) {
+      const covered = mergedSections.some((section) => isRangeCoveredByCandidates(range, section.includeRanges || []));
+      if (!covered) issues.push(`分段候选「${candidate.title}」的行范围 ${range.startLine}-${range.endLine} 未出现在合并结果中`);
+    }
+  }
+  if (issues.length) {
+    const error = new Error(`多标段合并结果与分段候选不一致：${[...new Set(issues)].slice(0, 8).join('；')}`);
+    error.code = 'BID_SECTION_MERGE_MISMATCH';
+    throw error;
+  }
+}
+
 function buildExtractMessages(segment, segmentIndex, totalSegments) {
   return [
     {
@@ -241,6 +287,10 @@ async function runBidSectionExtractionTask({ aiService, workspaceStore, updateTa
       : segmentResults[0];
     const merged = normalizeSectionsResponse(mergedRaw, totalLines);
     validateSectionsResponse(merged);
+    // S2-06：多段合并结果必须与分段候选双向交叉校验通过，才能写入 bidSections。
+    if (sourceSegments.length > 1) {
+      validateMergedAgainstCandidates(merged, segmentResults);
+    }
 
     const finalLogs = pushLog(logs, `已识别 ${merged.sections.length} 个标段，请选择本次投标范围。`);
     checkpointTask({ status: 'success', progress: 100, logs: finalLogs }, {
@@ -261,4 +311,6 @@ async function runBidSectionExtractionTask({ aiService, workspaceStore, updateTa
 
 module.exports = {
   runBidSectionExtractionTask,
+  validateMergedAgainstCandidates,
+  normalizeSectionsResponse,
 };

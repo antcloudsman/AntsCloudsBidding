@@ -1068,8 +1068,64 @@ async function runOutlineGenerationTaskV2({ agentService, ordinaryAgentService, 
       Object.assign(outputs, planningReport.value);
     }
     // 用户未批准一级目录调整时，后续阶段只能在技术挂载节点下扩展，其他已确认节点保持原样。
-    if (CONFIRMED_OUTLINE_LOCKED_STAGES.has(meta.workflow_stage) && !allowRootChanges && !issues.length) {
+    /**
+     * S2-04：即使 allow_root_changes=true（用户在评分规划阶段批准新增一级目录），
+     * 后续阶段也不能删改任何已确认节点——新增的一级目录此时已在 confirmedOutline / anchorNodeIds 中。
+     * 之前这里用 !allowRootChanges 把整个已确认目录保护关掉了，子目录生成/数量调整/审核阶段可任意删改。
+     */
+    if (CONFIRMED_OUTLINE_LOCKED_STAGES.has(meta.workflow_stage) && !issues.length) {
       issues.push(...collectConfirmedOutlineIssues(outputs[OUTLINE_OUTPUT_FILE].outline, confirmedOutline, anchorNodeIds));
+    }
+    /**
+     * S2-05：小节分配结果不能只靠 JSON Schema 的形状校验——
+     * 必须恰好覆盖全部技术挂载分支各一次，leaf_count 合计等于可分配数，且上下文计数一致；
+     * 否则直接进入提交修复，而不是带着错误分配去生成子目录。
+     */
+    if (meta.workflow_stage === 'leaf_allocation' && allocatedAiLeafCount !== null && !issues.length) {
+      const allocation = outputs[LEAF_ALLOCATION_FILE];
+      const branchIds = new Set(technicalBranches.map((branch) => branch.node_id));
+      const seen = new Set();
+      const addAllocationIssue = (message) => issues.push({ severity: 'blocking', file: LEAF_ALLOCATION_FILE, path: '/allocations', message });
+      for (const item of allocation?.allocations || []) {
+        if (!branchIds.has(item.node_id)) addAllocationIssue(`分配了未知或非挂载节点：${item.node_id}`);
+        else if (seen.has(item.node_id)) addAllocationIssue(`技术分支 ${item.node_id} 被重复分配`);
+        seen.add(item.node_id);
+      }
+      for (const branch of technicalBranches) {
+        if (!seen.has(branch.node_id)) addAllocationIssue(`缺少技术分支的小节分配：${branch.node_title || branch.node_id}`);
+      }
+      const totalAllocated = (allocation?.allocations || []).reduce((sum, item) => sum + Number(item.leaf_count || 0), 0);
+      if (totalAllocated !== allocatedAiLeafCount) addAllocationIssue(`leaf_count 合计 ${totalAllocated} 与可分配数 ${allocatedAiLeafCount} 不一致`);
+      if (allocation?.allocatable_ai_leaf_count !== allocatedAiLeafCount
+        || allocation?.target_ai_leaf_count !== targetLeafCount
+        || allocation?.fixed_ai_leaf_count !== fixedAiLeafCount) {
+        addAllocationIssue('分配结果中的 target/fixed/allocatable 计数与规划上下文不一致');
+      }
+    }
+    /**
+     * S2-05：评分映射覆盖（目标标题是否齐、是否位于指定挂载节点下的指定层级、是否出现规划外节点）
+     * 之前只作为审核提示出现在 review 上下文里，AI 可以忽略并照样落库。
+     * 现作为 blocked 阶段（子目录生成/数量调整/审核）的阻塞问题，必须修复后才能被接受。
+     */
+    if (!noTechnicalScoreMode && scoreDirectoryPlan && CONFIRMED_OUTLINE_LOCKED_STAGES.has(meta.workflow_stage) && !issues.length) {
+      const outlineItems = outputs[OUTLINE_OUTPUT_FILE]?.outline;
+      if (Array.isArray(outlineItems)) {
+        const coverage = collectScoreMappingCoverage(outlineItems, scoreDirectoryPlan);
+        if (!coverage.valid) {
+          for (const branch of coverage.branches) {
+            if (!branch.node_found) {
+              issues.push({ severity: 'blocking', file: OUTLINE_OUTPUT_FILE, path: '/outline', message: `评分规划中的挂载节点不存在：${branch.node_title || branch.node_id}` });
+              continue;
+            }
+            for (const title of branch.missing_titles) {
+              issues.push({ severity: 'blocking', file: OUTLINE_OUTPUT_FILE, path: '/outline', message: `缺少评分映射目标节点「${title}」（应位于挂载节点「${branch.node_title}」下第 ${branch.score_item_level} 层）` });
+            }
+            for (const title of branch.unexpected_titles) {
+              issues.push({ severity: 'blocking', file: OUTLINE_OUTPUT_FILE, path: '/outline', message: `挂载节点「${branch.node_title}」下出现了评分规划外的节点「${title}」` });
+            }
+          }
+        }
+      }
     }
     return { value: outputs, issues };
   }
@@ -1758,9 +1814,30 @@ async function runOutlineGenerationTaskV2({ agentService, ordinaryAgentService, 
       } : { template_agent: undefined }),
     },
   };
+  /**
+   * S2-08：目录生成从不写 outlineData.project_name，导致 technicalPlanExport.prepare 返回的
+   * project_name 为 undefined、导出封面只能退回默认值。这里依次取：已保存的项目名 →
+   * 招标解析「项目信息」里的 project_name → 招标文件名（去扩展名）。
+   */
+  let resolvedProjectName = String(storedPlan.outlineData?.project_name || '').trim();
+  if (!resolvedProjectName) {
+    try {
+      const projectInfo = JSON.parse(String(storedPlan.bidAnalysisTasks?.projectInfo?.content || '').trim());
+      resolvedProjectName = String(projectInfo?.project_name || '').trim();
+    } catch {
+      resolvedProjectName = '';
+    }
+  }
+  if (!resolvedProjectName) {
+    resolvedProjectName = String(storedPlan.tenderFile?.fileName || '').replace(/\.[^.]+$/, '').trim();
+  }
   const finalCheckpoint = checkpointTask(finalTaskPatch, {
     bidTemplateExists: extractTemplate && workspaceStore.hasBidTemplate(),
-    outlineData: { ...finalOutline, project_overview: storedPlan.projectOverview || '' },
+    outlineData: {
+      ...finalOutline,
+      ...(resolvedProjectName ? { project_name: resolvedProjectName } : {}),
+      project_overview: storedPlan.projectOverview || '',
+    },
     outlineWordControlSnapshot: wordControlOptions,
     contentGenerationTask: undefined,
     contentGenerationSections: {},

@@ -119,11 +119,25 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
   }
 
   function latestAnalysisMessage(state) {
-    return state?.imageAnalysis?.message
-      || state?.contentAnalysis?.message
-      || state?.outlineAnalysis?.message
-      || state?.metadataAnalysis?.message
-      || '标书查重分析运行中。';
+    /**
+     * S3-06：之前固定优先取 imageAnalysis.message，而图片分析在正文完成前是 pending 状态
+     * （"等待正文内容提取完成后开始图片比对"），导致元数据/目录/正文阶段的进度文案永远不显示。
+     * 现按阶段状态选择：正在运行（取进度最高/最近更新）→ 失败阶段 → 最近更新的阶段消息。
+     */
+    const stages = ['metadataAnalysis', 'outlineAnalysis', 'contentAnalysis', 'imageAnalysis']
+      .map((key) => state?.[key])
+      .filter(Boolean);
+    const withMessage = stages.filter((value) => String(value.message || '').trim());
+    const running = withMessage.filter((value) => value.status === 'running');
+    if (running.length) {
+      running.sort((a, b) => (Number(b.progress) || 0) - (Number(a.progress) || 0)
+        || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+      return running[0].message;
+    }
+    const failed = withMessage.find((value) => value.status === 'error');
+    if (failed) return failed.message;
+    const recent = withMessage.slice().sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    return recent[0]?.message || '标书查重分析运行中。';
   }
 
   function isCurrentDuplicateCheckSignature(signature) {

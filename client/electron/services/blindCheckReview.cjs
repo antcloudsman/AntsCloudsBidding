@@ -203,7 +203,7 @@ function candidateCoverage(groups, verdicts) {
  * 核对一处标书摘录：只和段落的标书原文比对（不含标注）。很短的段落（如页脚只有页码"2"）允许整段引用；
  * 段落编号写错、但原文只在另一段出现时直接改正编号。返回核对不上的原因，核对通过返回空。
  */
-function checkLocation(location, paragraphs, imageIds) {
+function checkLocation(location, paragraphs, imageIds, normalizedParagraphs = null) {
   if (imageIds.has(location.target)) {
     if (location.image_part) return '';
     location.image_part = 'content';
@@ -212,11 +212,19 @@ function checkLocation(location, paragraphs, imageIds) {
   const paragraph = paragraphs.get(location.target);
   if (paragraph === undefined) return `${location.target} 不是标书正文里的段落或图片编号`;
   const wanted = normalizeForMatch(location.text);
-  const own = normalizeForMatch(paragraph);
+  const own = (normalizedParagraphs?.get(location.target)) ?? normalizeForMatch(paragraph);
   if (!wanted) return `在 ${location.target} 没有摘录标书原文`;
   if (wanted.length < 2 && wanted !== own) return `在 ${location.target} 的摘录太短，至少 2 个字，或整段引用`;
   if (own.includes(wanted)) return '';
-  const elsewhere = [...paragraphs.entries()].filter(([, value]) => normalizeForMatch(value).includes(wanted)).map(([target]) => target);
+  /**
+   * S3-07：摘录在本段核对不上时要在全文找。旧实现每次 location 都把全部段落重新 normalize 一遍，
+   * 大标书 × 多条引用会阻塞主进程。调用方（validateReviewOutput）预先构建一次归一化段落索引传入；
+   * 单独调用本函数（旧签名）时退回逐条归一化，行为不变。
+   */
+  const normalizedEntries = normalizedParagraphs
+    ? [...normalizedParagraphs.entries()]
+    : [...paragraphs.entries()].map(([target, value]) => [target, normalizeForMatch(value)]);
+  const elsewhere = normalizedEntries.filter(([, value]) => value.includes(wanted)).map(([target]) => target);
   if (elsewhere.length === 1) {
     location.target = elsewhere[0];
     return '';
@@ -259,6 +267,9 @@ function validateReviewOutput(content, context) {
   const groupIds = new Set(groups.map((group) => group.id));
   const paragraphs = context.paragraphs || new Map();
   const imageIds = context.imageIds || new Set();
+  // S3-07：段落归一化只做一次，供所有 location 复用（避免逐条引用对全部段落线性重扫+反复 normalize）。
+  const normalizedParagraphs = new Map();
+  for (const [target, value] of paragraphs.entries()) normalizedParagraphs.set(target, normalizeForMatch(value));
   const referenceText = normalizeForMatch(context.referenceText || '');
   const referenceLabel = context.hasTender ? '招标文件' : '格式预设的条款依据';
   const verifyBasis = (basis) => !referenceText || verifyEvidence(basis, referenceText);
@@ -279,7 +290,7 @@ function validateReviewOutput(content, context) {
       issues.push(quality(`问题 ${item.id} 的 basis 在${referenceLabel}中找不到，请逐字摘录原文：${item.basis.slice(0, 40)}`));
     }
     for (const location of item.locations) {
-      const problem = checkLocation(location, paragraphs, imageIds);
+      const problem = checkLocation(location, paragraphs, imageIds, normalizedParagraphs);
       if (!problem) continue;
       if (!problem.startsWith('图片位置')) location.unverified = true;
       issues.push(quality(`问题 ${item.id}：${problem}`));

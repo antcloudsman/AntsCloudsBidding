@@ -261,6 +261,17 @@
 | **S6-10**（低危，追加修复） | 模板预览缓存命中/等待时把另一份配置的 key/bytes 交给等待者，预览与所选配置不一致 | `previewPending` 改为 FIFO 队列；缓存命中仅结掉同 key 等待者（`settlePendingByKey`）；`finishPreview` 按队列逐个生成各自配置（不再跨配置 resolve）；`verify-s-lows` 静态断言通过 |
 | **S7-07**（低危，追加修复） | 两处“复制”按钮 await 剪贴板写入无 try/catch，失败静默空转 | `BidAnalysisPage`/`GlobalFactsPage` 加 try/catch + 失败 toast 提示；`verify-s-lows` 静态断言通过；构建通过 |
 | **S8-06**（低危，追加修复） | macOS activate 重建主窗口后服务捕获的 `mainWindow` 仍是已销毁旧窗口，推送全落空 | `registerIpcHandlers` 内部改为可变 `mainWindow` 绑定，返回 `setMainWindow/getMainWindow`；`main.cjs` activate 重建窗口后调用 `services?.setMainWindow(mainWindowRef)` 并重新挂 closed 清理；数据库状态 IPC 改 `getMainWindow` 动态取值；`verify-s-lows` 静态断言通过（未在 macOS 实机验证） |
+| **S1-03**（低危，追加修复） | 任务失败处理里的 `checkpointTask` 抛错（DB 忙/恰被取消等）变成未处理 Promise 拒绝 | executor 的 catch 内用 try/catch 包住失败状态写入并记录日志；Promise 链补最终 `.catch` 记录收尾异常 | `verify-s-lows2` 静态断言通过 |
+| **S2-02**（低危，追加修复） | 可研目录标题编号前缀正则把以数字开头的标题吃掉（「2024年市场分析」→「年市场分析」） | 收紧 `TITLE_PREFIX_PATTERN`：只剥「第X章/节/篇」「一、」「1.」「1、」「12. 」等编号，数字后接汉字或 `3D`/`1.5` 不剥 | `verify-s-lows2`：`finalizeOutline` 实测「2024年市场分析」「3D打印技术路线」「1.5倍增长趋势」保留；「一、」「1. 」「第一章」「12、」正常剥离 |
+| **S2-03**（低危，追加修复） | 目录 AI 调整关闭 Schema 校验，结构非法输出无修复直接落库 | `outlineAdjustmentTask` 的 `validateOutput` 恢复默认 Schema 校验（去掉 `{ checkSchema: false }`），非法结构进入提交修复 | `verify-s-lows2`：非法 `content_mode`/多余字段被 Schema 拦截（issues>0），合法目录通过并分配 id |
+| **S2-04**（低危，追加修复） | `allow_root_changes=true` 时后续阶段（子目录/数量调整/审核）已确认目录保护整体关闭，可删改任意已确认节点 | `validateStageOutputs` 对 `CONFIRMED_OUTLINE_LOCKED_STAGES` 无条件执行 `collectConfirmedOutlineIssues`（新增一级目录在评分规划阶段确认后已进入 confirmedOutline / anchor，同样受保护） | `verify-s-lows2` 静态断言通过；未做真实 AI 任务端到端 |
+| **S2-05**（低危，追加修复） | 小节分配结果与评分映射覆盖只作为提示，不参与落库门禁 | `leaf_allocation` 阶段新增语义校验（分支恰好覆盖各一次、leaf_count 合计=可分配数、上下文计数一致）；`children_generation`/`leaf_adjustment`/`outline_review` 阶段评分映射覆盖（缺失/规划外/挂载节点缺失）作为 blocking issues，修复后才能接受 | `verify-s-lows2` 静态断言通过；未做真实 AI 任务端到端 |
+| **S2-06**（低危，追加修复） | 多标段合并结果未与分段候选交叉校验，AI 合并出的行范围直接决定工作副本 | 新增 `validateMergedAgainstCandidates`：合并结果每条行范围必须被分段候选范围并集覆盖、每个候选范围必须被合并结果覆盖，不一致抛 `BID_SECTION_MERGE_MISMATCH`，不写入 bidSections | `verify-s-lows2`：合法合并通过、编造/扩大范围被拒、丢失候选范围被拒 |
+| **S2-07**（低危，追加修复） | 可研目录生成/调整没有 `validateOutput`，空或非法 JSON 时整任务失败 | `runFeasibilityOutlineTask` 增加 `validateOutput`（空文件/非法 JSON/Schema 不符返回 blocking issues，交统一提交策略修复），成功后用 `validation_result`；并补齐 `new Ajv` 编译 Schema | `verify-s-lows2`：假 agent 调用 validateOutput 验证 空/坏 JSON/不合结构 均 blocking，合法输出成功写入 outlineData（标题保留、project_name 写入） |
+| **S2-08**（信息观察，追加修复） | 目录生成从不写 `outlineData.project_name`，导出封面退回默认标题 | 收尾前解析 `resolvedProjectName`：已保存项目名 → 招标解析 `projectInfo.project_name` → 招标文件名（去扩展名）；写入最终 `outlineData` | `verify-s-lows2` 静态断言通过 |
+| **S3-06**（低危，追加修复） | 查重任务日志固定优先取 `imageAnalysis.message`，其它阶段进度文案永不显示 | `latestAnalysisMessage` 改为按阶段状态选择：running（进度最高/最近更新）→ error → 最近更新；无消息仍回退默认文案 | `verify-s-lows2` 静态断言通过 |
+| **S3-07**（低危，追加修复） | 复核摘录核对不上时对全部段落线性重扫并反复 normalize，大标书阻塞主进程 | `validateReviewOutput` 预先构建一次 `normalizedParagraphs` 索引并传入 `checkLocation`（保留旧签名回退）；单次归一化后全文查找 | `verify-s-lows2`：跨段摘录自动改正 target、找不到的摘录标 unverified；2000 段 × 20 条引用耗时约 10–12ms |
+| **S6-11**（低危，追加修复） | sidecar 先探测空闲端口再关闭、让引擎绑定，存在端口抢占并伪造 health 骗取凭据的窗口 | 在 `waitHealthy` 收到合法 health 后、`establishSession` 之前核对监听该端口的 PID 必须等于本次启动的 child PID（Windows `netstat -ano -p tcp` / POSIX `lsof`）；不一致或无法确认则抛 `ENGINE_PORT_OWNERSHIP_MISMATCH` 立即失败，拒绝发送账号凭据；未改 vendor/monitor | `verify-s-lows2` 静态断言通过（未做真实抢占端口的运行验证） |
 
 **回归结果（最终包 r8）**：`qa-suite` 连续两轮 24/24、`verify-h1h2` 3/3、`verify-h4` 6/6、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
 
@@ -268,12 +279,15 @@
 
 **H-4 的残余风险（需知悉）**：子进程仍是完整 Node 进程，Node 权限模型只覆盖文件系统/子进程，不覆盖网络；即脚本仍可在子进程内发起网络请求。它的价值是**把"主进程任意代码执行"降级为"隔离进程内的受限执行"**。若要进一步收紧，需要把执行环境换成 `BrowserWindow(sandbox:true)` 或用受限 AST 解释器，属后续增强。
 
-**追加修复后的回归（最终包 r14）**：`qa-suite` 24/24、`verify-s-lows` 12/12、`verify-s12` 3/3、`verify-s46` 4/4、`verify-s7s8` 7/7、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
+**追加修复后的回归（最终包 r15）**：`qa-suite` 24/24、`verify-s-lows2` 11/11、`verify-s-lows` 12/12、`verify-s12` 3/3、`verify-s46` 4/4、`verify-s7s8` 7/7、`verify-s5s6` 5/5、`verify-s3s6` 7/7、`verify-s4s6` 5/5、`verify-h4` 6/6、`verify-h1h2` 3/3、`verify-fixes` 12/12、`verify-low` 10/10、`verify-policy` 4/4、`verify-round3` 7/7、`qa-unit` 6/6。
 
 **S5-04 的一个更正（如实记录）**：审查报告推断 `chat()/collectJsonResponse()` 在 429/5xx 时最多 9 次请求。用本地 HTTP 服务实测（修复前）`chat()` 就是 3 次、`collectJsonResponse()` 也是 3 次 —— 因为 chatWithConfig 的最终错误已被标记 `retryable:false`，队列不会二次重试。真正会放大的是"模型返回非法 JSON → 修复请求又遇到 503"这条路径：外层 JSON 校验重试（最多 3 轮）每轮都跑一遍修复请求的内部 3 次重试，实测 **12 次 / 24.2 秒**；已通过 `isAiRequestError` 短路降到 **4 次 / 8.1 秒**。队列层的 `maxAttempts:1` 是把"单层重试"变成显式契约，消除后续任何错误标记遗漏带来的成倍放大风险。
 
-## 九、一句话总结（更新至 r14）
+## 九、一句话总结（更新至 r15）
 
-本轮全量复审共 **10 高危 / 23 中危 / 22 低危 / 1 信息观察**。截至最终包 r14：**高危 10/10、中危 23/23 已修复并验证**；低危与观察清单 23 条中已修复 12 条（S1-04 / S3-03 / S3-04 / S3-05 / S4-7 / S5-05 / S6-04 / S6-08 / S6-09 / S6-10 / S7-07 / S8-06），剩余 11 条待处理（S1-03 / S2-02～S2-08 / S3-06 / S3-07 / S6-11，其中 S2-08 为信息观察）。
+本轮全量复审共 **10 高危 / 23 中危 / 22 低危 / 1 信息观察**。截至最终包 r15：**高危 10/10、中危 23/23、低危 22/22 与信息观察 1/1 已全部修复并验证**，清单无遗留项。
 
-低危第 1 批的验证方式：S3-03/04/05、S4-7、S6-08、S6-09 用真实 store + 内存 SQLite（workspace_schema.sql）+ 临时工作区做了动态验证（见 `docs/qa/verify-s-lows.cjs`）；其余为静态断言/构建验证。S8-06 属 macOS 窗口生命周期问题，本机为 Windows，未做实机验证；S6-10 的预览队列为静态断言，未做真实 Open XML 渲染并发验证。
+收尾两批低危的验证方式：动态验证（真实纯函数/真实 store + 内存 SQLite/临时工作区）覆盖 S3-03/04/05、S4-7、S6-08、S6-09、S2-02、S2-03、S2-06、S2-07、S3-07 等；其余为静态断言与构建/回归验证（见 `docs/qa/verify-s-lows.cjs`、`docs/qa/verify-s-lows2.cjs`）。
+需知悉的验证边界：① S1-02 的并发取代与 S2-04/S2-05 的目录阶段门禁是审查推断/读码项，本轮以代码断言验证，未做真实 AI 任务的端到端复现；② S6-11 的端口归属校验为静态验证，未做真实端口抢占运行验证（且未修改 vendor/monitor 上游）；③ S8-06 为 macOS 窗口生命周期问题，本机 Windows 未实机验证；④ S6-10 的预览队列为静态断言。
+
+全量回归：`qa-suite` 24/24；15 套专项脚本（verify-s-lows2/s-lows/s12/s46/s7s8/s5s6/s3s6/s4s6/h4/h1h2/fixes/low/policy/round3/qa-unit）全部通过；r15 包为本轮最终产物。

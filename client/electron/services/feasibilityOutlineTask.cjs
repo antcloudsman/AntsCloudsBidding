@@ -1,11 +1,16 @@
 const { FEASIBILITY_OUTLINE_AGENT_TASK_KEY } = require('./feasibilityOutlineAgentConfig.cjs');
+const Ajv = require('ajv');
 const {
   buildOutlineTemplateMarkdown,
   formatProjectInfo,
 } = require('./feasibilityReportPrompts.cjs');
 
 const OUTLINE_OUTPUT_FILE = 'outline.json';
-const TITLE_PREFIX_PATTERN = /^第?[一二三四五六七八九十百零〇\d.、\s]+[章节篇]?\s*/;
+/**
+ * S2-02：只剥真正的编号前缀（「第一章」「一、」「1.」「1、」「12. 」），不能把以数字开头的标题吃掉：
+ * 例如「2024年市场分析」「3D打印技术」必须原样保留（旧写法会把 2024 / 3 当编号删掉）。
+ */
+const TITLE_PREFIX_PATTERN = /^(?:第[一二三四五六七八九十百零〇\d]+(?:[.．]\d+)*[章节篇]|[一二三四五六七八九十百零〇]+[、.．]|\d{1,3}(?:[、．]|\.(?!\d)|\s))\s*/;
 
 function createOutlineNodeSchema(level) {
   const properties = {
@@ -44,6 +49,9 @@ const OUTLINE_JSON_SCHEMA = {
     },
   },
 };
+
+const feasibilityOutlineAjv = new Ajv({ allErrors: true });
+const validateFeasibilityOutlineSchema = feasibilityOutlineAjv.compile(OUTLINE_JSON_SCHEMA);
 
 function formatProgressTitle(value) {
   const title = String(value || '').replace(/\s+/g, ' ').trim();
@@ -302,11 +310,43 @@ async function runFeasibilityOutlineTask({
       [OUTLINE_OUTPUT_FILE]: OUTLINE_JSON_SCHEMA,
     },
     max_retries: 0,
+    /**
+     * S2-07：之前没有 validateOutput——模型写出空文件/非法 JSON/不合结构时，runTask 成功后
+     * 在 readJson 处直接抛错、整任务失败，也不会给 Agent 提交修复的机会。
+     * 这里把格式与结构问题作为阻塞问题返回，由统一提交策略发回修复；通过后直接用校验后的值。
+     */
+    validateOutput(candidate) {
+      const text = String(candidate?.output_content || '').trim();
+      if (!text) {
+        return { value: null, issues: [{ severity: 'blocking', file: OUTLINE_OUTPUT_FILE, message: `${OUTLINE_OUTPUT_FILE} 未写入或内容为空，请写入完整的 JSON` }] };
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (error) {
+        return { value: null, issues: [{ severity: 'blocking', file: OUTLINE_OUTPUT_FILE, message: `${OUTLINE_OUTPUT_FILE} 不是合法 JSON：${error.message}` }] };
+      }
+      if (!validateFeasibilityOutlineSchema(parsed)) {
+        return {
+          value: null,
+          issues: validateFeasibilityOutlineSchema.errors.map((item) => ({
+            severity: 'blocking',
+            file: OUTLINE_OUTPUT_FILE,
+            path: item.instancePath || '/',
+            message: `${OUTLINE_OUTPUT_FILE} 不符合结构要求：${item.instancePath || '/'} ${item.message}`,
+          })),
+        };
+      }
+      return { value: parsed, issues: [] };
+    },
     onActivity: publishAgentActivity,
     onCheckpoint: syncAgentCheckpoint,
   });
 
-  const outline = finalizeOutline(readJson(agentResult.output_content, OUTLINE_OUTPUT_FILE), allowedKnowledgeIds);
+  const parsedOutline = agentResult.validation_result && typeof agentResult.validation_result === 'object'
+    ? agentResult.validation_result
+    : readJson(agentResult.output_content, OUTLINE_OUTPUT_FILE);
+  const outline = finalizeOutline(parsedOutline, allowedKnowledgeIds);
   publish(`已生成 ${outline.length} 个一级目录。`, 95);
   checkpointTask({ status: 'success', progress: 100, logs: [...logs, '报告目录生成完成。'] }, {
     outlineData: {
