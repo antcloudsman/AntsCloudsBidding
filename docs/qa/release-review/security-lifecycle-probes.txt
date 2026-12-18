@@ -1,0 +1,60 @@
+Release review security / lifecycle probes — 2026-12-18 — commit 11bc0e0 / package r15
+
+All probes were executed against the packaged app (win-unpacked, CDP port 20170) unless noted.
+No probe printed or stored any API-key value.
+
+[renderer isolation] window.yibiao is exposed; window.require/process/module are undefined
+{"typeofRequire":"undefined","typeofProcess":"undefined","typeofModule":"undefined","yibiao":"object","yibiaoClient":"object"}
+bridge keys: 55 namespaces/functions; version getter -> "0.1.0"; platform -> "win32"
+
+[CSP] document.querySelector('meta[http-equiv="Content-Security-Policy"]') -> null
+index.html/dist/index.html contain no CSP meta; no onHeadersReceived CSP injection found in source.
+
+[asset protocol traversal attempts via renderer fetch()]
+yibiao-asset://generated-images/../user_config.json => {"error":"Failed to fetch"}
+yibiao-asset://generated-images/../../user_config.json => {"error":"Failed to fetch"}
+yibiao-asset://credential-library/..%2f..%2fuser_config.json => {"error":"Failed to fetch"}
+yibiao-asset://notice-cache/../../user_config.json => {"error":"Failed to fetch"}
+(Observation: fetch failed without a response; cannot distinguish Chromium file:// origin restriction from handler rejection. Code path main.cjs:274-278 additionally rejects resolved paths outside the base directory.)
+
+[openExternal IPC]
+file:///C:/Windows/System32/calc.exe -> {"success":false,"message":"不支持的外部链接"}
+javascript:alert(1) -> {"success":false,"message":"不支持的外部链接"}
+
+[export:open-file IPC]
+C:\Windows\System32\calc.exe -> {"ok":false,"err":"Error invoking remote method 'export:open-file': Error: 出于安全考虑，不允许打开该类型的文件：.exe"}
+C:\no-such-dir\x.docx -> {"ok":false,"err":"Error invoking remote method 'export:open-file': Error: 要打开的文件不存在或无法访问"}
+
+[window.open from renderer]
+window.open('file:///C:/Windows/win.ini') -> {"opened":false}; pages before/after = 1/1
+
+[config exposure] window.yibiao.config.load() returns plaintext API key to renderer
+{"apiKeyLen":35,"startsWithSk":true,"plain":true,"imageKeyLen":0,"profileCount":6,"profilesWithKey":2}
+On-disk %APPDATA%/蚁创云智慧标书系统/user_config.json contains the same plaintext api_key (length 35, sk- prefix). Value not recorded.
+
+[subscriptions / database]
+subscriptions list -> n=0
+database status -> {"phase":"ready","ready":true,"message":"本地数据库已就绪","targetVersion":47}
+
+[lifecycle]
+- second instance launch: exited within 8s, exitCode=0; first instance stays alive (single-instance lock works).
+- graceful main-window close: main process exited within 0.2s; remaining processes = 0; SQLite WAL checkpointed (only yibiao.sqlite remains).
+- relaunch: CDP page target ready after ~2.2s; DOMContentLoaded 1261ms / load 1267ms (renderer performance entries); 4 processes, total WorkingSet ~543MB, main ~234MB.
+- state after restart: projects=18, qa=0, bound=true, workspace slot proj-ebed8dd1... (消防维保真实废标检查), unread/subscriptions 0.
+
+[database integrity on copied yibiao.sqlite + wal/shm]
+integrity_check -> [{"integrity_check":"ok"}]; foreign_key_check violations -> 0; user_version -> 47; tables -> 74; bid_project rows -> 18.
+workspace stray temp files (*.tmp / *.tmp-* / __content_word_* / *.corrupt-*): none.
+
+[stderr scan of packaged app run]
+54 lines, 0 matches for Unhandled|Uncaught|FATAL|TypeError|ReferenceError|RangeError|SyntaxError|EADDR|EPERM|EBUSY.
+All logged "Error occurred in handler" entries were expected negative-path tests: bidproject:record-export, bidproject:transition, export:open-file (our probes), bidproject:assert-workspace, inbox:discard.
+No renderer console exceptions captured (Runtime.exceptionThrown empty).
+
+[installer]
+Get-AuthenticodeSignature client/release/AntsClouds-0.1.0-win-x64.exe -> NotSigned
+Get-AuthenticodeSignature client/release/win-unpacked/蚁创云智慧标书系统.exe -> NotSigned
+latest.yml sha512 matches installer: true (SHA-512 base64 computed over 249,507,879-byte exe equals latest.yml value)
+build-attestation.json in resources/app.asar: {"buildId":"development-build","gitCommitSha":"","builtAt":"","keyId":"development-build-key","signature":""}
+packaged asar entries: 31,769; includes electron/services/pi/piParallelSearchTools.test.cjs (test file in production package).
+

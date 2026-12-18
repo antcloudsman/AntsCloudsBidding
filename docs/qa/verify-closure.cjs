@@ -124,7 +124,9 @@ check('M-8', '中', '敏感字段加密 + 失败关闭策略', () => {
   includes(svc, 'SENSITIVE_STORAGE_UNAVAILABLE', 'fail-closed 错误码');
   includes(svc, 'encryptExistingRows', '存量迁移');
   const page = read('src/features/credential-library/pages/CredentialLibraryPage.tsx');
-  includes(page, 'credential-encryption-warning', 'UI 警告');
+  // 2026-12-18 复审：类名已从 credential-encryption-warning 更名为 credential-encryption-bar + is-warning（文案在 bar 内）
+  includes(page, 'credential-encryption-bar', 'UI 警告条');
+  includes(page, 'is-warning', 'UI 警告样式');
   return { columns: 3, failClosed: true, migration: true, uiWarning: true };
 });
 
@@ -222,3 +224,4 @@ const fail = results.filter((r) => r.status === 'FAIL').length;
 console.log(`SUMMARY total=${results.length} pass=${pass} fail=${fail}`);
 fs.writeFileSync('E:/Project/_stage/review-closure.json', JSON.stringify({ at: new Date().toISOString(), total: results.length, pass, fail, results }, null, 2));
 process.exit(fail > 0 ? 2 : 0);
+

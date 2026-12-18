@@ -1,0 +1,15 @@
+commit: 11bc0e062ea78365007976f75e20efe318e0afe8
+branch: main
+reviewDate: 2026-12-18 (Asia/Shanghai)
+package: antsclouds-bidding 0.1.0
+electron: 41.10.2
+node: v24.13.0  npm: 11.6.2
+platform: win32 x64 (Windows, Electron packaging target win x64)
+artifacts:
+  - client/release/win-unpacked (r15 build, built 2026-12-17 23:54 +08:00)
+  - client/release/AntsClouds-0.1.0-win-x64.exe (249,507,879 bytes)
+    SHA-256: 5E1D2290673E2859845453A53FEECE0F0EDDBABF5FA53C94D483DD2795B2CFCC
+    latest.yml sha512 matches installer: true
+  - authenticode: NotSigned (installer and win-unpacked main exe)
+  - build-attestation.json: development-build placeholder (signature empty)
+build: npm run build exit 0 in 37.5s (tsc --noEmit + vite build)

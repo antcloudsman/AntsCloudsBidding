@@ -1,0 +1,33 @@
+Release review runtime probes — 2026-12-18 — commit 11bc0e0 / package r15 (0.1.0 win-x64)
+
+[1] S5-03 render security (docs/qa/runtime-s5s6/render-security-main.cjs, Electron 41.10.2 + source service)
+PASS HTML-normal {"bytes":26963,"size":{"width":2480,"height":2480}}
+PASS HTML-injection-blocked {"bgNormal":[255,255,255,255],"bgInjected":[255,255,255,255],"sameBackground":true}
+PASS SVG-nonce-shell {"bytes":23601,"centerPixelBGRA":[216,78,29,255]}
+PASS SVG-injection-blocked {"cornerPixelBGRA":[255,255,255,255]}
+PASS ExactHTML-ok {"bytes":340,"centerPixelBGRA":[0,170,0,255]}
+SUMMARY total=5 pass=5 fail=0
+
+[2] S5-02 cancel + 503 (docs/qa/runtime-s5s6/ai-cancel-main.cjs; local HTTP server, no network/model)
+{"scenario":"cancel-default","settleMsSinceStart":317,"abortAtMs":307,"hits":1,"error":"AI 请求已取消","name":"AbortError"}
+{"scenario":"json-503","hits":3,"elapsedMs":8051,"error":"service unavailable","retryableFlag":false}
+
+[3] S5-04 JSON repair amplification (docs/qa/runtime-s5s6/ai-json-repair-main.cjs)
+{"scenario":"json-repair-503","hits":4,"elapsedMs":8121,"error":"模型返回的 JSON 数据格式无效：service unavailable","retryableFlag":false}
+
+[4] S6-06 export remote image bounds (docs/qa/runtime-s5s6/export-image-main.cjs)
+HUGE {"ok":true,"elapsedMs":420,"warnings":["图片无法导出：图，远程图片过大（超过 20MB），已跳过"],"bufferBytes":10777}
+GOOD {"ok":true,"elapsedMs":38,"warnings":[],"bufferBytes":11421}
+SLOW {"ok":true,"elapsedMs":15032,"warnings":["图片无法导出：图，The operation was aborted due to timeout"],"bufferBytes":10758}
+
+[5] S6-07 large-file head-only sniff (docs/qa/runtime-s5s6/s607-large-head-main.cjs)
+{"format":"pdf","elapsedMs":2,"rssDeltaMB":0,"heapUsedDeltaMB":0,"heapTotalDeltaMB":0}
+
+[6] S8-03 login origin guard (docs/qa/runtime-s7s8/login-origin-probe.mjs, CDP against packaged app)
+PASS S8-03 跨源登录地址被拒绝 {"message":"登录窗口只能打开与项目公告链接同源的地址"}
+PASS S8-03 非 http(s) 被拒绝 {"success":false,"closed":false,"message":"登录窗口只能打开与项目公告链接同源的地址"}
+cleanup {"removed":true,"title":"QA-登录窗口-..."}
+
+[7] verify-h4-asar.cjs (packaged app.asar isoScriptRunner)
+runtime dir: D:\Temp\yibiao-iso-runner-v1
+ASAR_OK length= 399 hasCallout= true

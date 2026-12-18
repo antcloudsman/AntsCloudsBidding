@@ -1,0 +1,82 @@
+{
+  "reviewDate": "2026-12-18",
+  "commit": "11bc0e0",
+  "package": "r15 / 0.1.0 / win-x64",
+  "build": { "command": "npm run build", "exitCode": 0, "elapsedSeconds": 37.5 },
+  "qaSuiteE2E": { "script": "docs/qa/qa-suite.mjs", "protocol": "CDP against packaged win-unpacked", "total": 24, "pass": 24, "fail": 0 },
+  "specializedSuites": [
+    { "script": "verify-s-lows2.cjs", "total": 11, "pass": 11, "fail": 0 },
+    { "script": "verify-s-lows.cjs", "total": 12, "pass": 12, "fail": 0 },
+    { "script": "verify-s12.cjs", "total": 3, "pass": 3, "fail": 0 },
+    { "script": "verify-s46.cjs", "total": 4, "pass": 4, "fail": 0 },
+    { "script": "verify-s7s8.cjs", "total": 7, "pass": 7, "fail": 0 },
+    { "script": "verify-s5s6.cjs", "total": 5, "pass": 5, "fail": 0 },
+    { "script": "verify-s3s6.cjs", "total": 7, "pass": 7, "fail": 0 },
+    { "script": "verify-s4s6.cjs", "total": 5, "pass": 5, "fail": 0 },
+    { "script": "verify-h4.cjs", "total": 6, "pass": 6, "fail": 0 },
+    { "script": "verify-h1h2.cjs", "total": 3, "pass": 3, "fail": 0 },
+    { "script": "verify-fixes.cjs", "total": 12, "pass": 12, "fail": 0 },
+    { "script": "verify-low.cjs", "total": 10, "pass": 10, "fail": 0 },
+    { "script": "verify-policy.cjs", "total": 4, "pass": 4, "fail": 0 },
+    { "script": "verify-round3.cjs", "total": 7, "pass": 7, "fail": 0 },
+    { "script": "qa-unit.cjs", "total": 6, "pass": 6, "fail": 0 }
+  ],
+  "closure": {
+    "script": "docs/qa/verify-closure.cjs",
+    "firstRun": { "total": 24, "pass": 23, "fail": 1, "failed": "M-8 stale assertion expected old class credential-encryption-warning; current UI uses credential-encryption-bar + is-warning" },
+    "afterTestFix": { "total": 24, "pass": 24, "fail": 0 }
+  },
+  "asarH4": { "script": "docs/qa/verify-h4-asar.cjs", "result": "ASAR_OK", "length": 399, "hasCallout": true },
+  "runtimeProbes": {
+    "renderSecurity": { "total": 5, "pass": 5 },
+    "aiCancel": { "abortAtMs": 307, "settleMsSinceStart": 317, "hits": 1, "error": "AI 请求已取消", "name": "AbortError" },
+    "ai503": { "hits": 3, "elapsedMs": 8051, "retryableFlag": false },
+    "aiJsonRepair503": { "hits": 4, "elapsedMs": 8121 },
+    "exportRemoteImage": {
+      "huge20MBStream": { "elapsedMs": 420, "warning": "远程图片过大（超过 20MB），已跳过" },
+      "goodPng": { "elapsedMs": 38, "warnings": 0 },
+      "slowServer": { "elapsedMs": 15032, "warning": "The operation was aborted due to timeout" }
+    },
+    "s607LargeHead": { "fileMB": 200, "format": "pdf", "elapsedMs": 2, "rssDeltaMB": 0, "heapUsedDeltaMB": 0 },
+    "loginOrigin": { "crossOriginRejected": true, "nonHttpRejected": true }
+  },
+  "lifecycle": {
+    "singleInstance": { "secondInstanceExited": true, "exitCode": 0 },
+    "gracefulClose": { "mainWindowCloseExited": true, "exitWithinSeconds": 0.2, "remainingProcesses": 0, "walAfterClose": "checkpointed (yibiao.sqlite-wal/-shm removed)" },
+    "relaunch": { "cdpPageReadySeconds": 2.2, "domContentLoadedMs": 1261, "loadEventMs": 1267, "processes": 4, "totalWorkingSetMB": 543, "mainWorkingSetMB": 234.2 },
+    "persistenceAfterRestart": { "projects": 18, "qaProjects": 0, "workspaceBound": true, "boundProjectRestored": true, "subscriptions": 0 }
+  },
+  "database": {
+    "path": "%APPDATA%/蚁创云智慧标书系统/workspace/yibiao.sqlite (copied with -wal/-shm for read-only check)",
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "user_version": 47,
+    "tables": 74,
+    "projects": 18,
+    "strayTempFilesInWorkspace": 0
+  },
+  "securityProbes": {
+    "rendererIsolation": { "typeofRequire": "undefined", "typeofProcess": "undefined", "typeofModule": "undefined", "bridgeExposed": true },
+    "cspMetaPresent": false,
+    "assetProtocolTraversalFetchFromRenderer": "Failed to fetch (file:// origin fetch blocked; code path also rejects resolved path outside root)",
+    "openExternalFileUrl": { "success": false, "message": "不支持的外部链接" },
+    "openExternalJavascriptUrl": { "success": false, "message": "不支持的外部链接" },
+    "exportOpenFileExe": { "ok": false, "error": "出于安全考虑，不允许打开该类型的文件：.exe" },
+    "exportOpenFileMissingDocx": { "ok": false, "error": "要打开的文件不存在或无法访问" },
+    "windowOpenFileUrl": { "opened": false, "pagesBefore": 1, "pagesAfter": 1 },
+    "configApiKeyExposure": { "apiKeyLength": 35, "startsWithSk": true, "plaintextOnDisk": true, "profilesWithNonEmptyKey": 2, "note": "密钥值未写入报告/证据文件" }
+  },
+  "packagedTools": {
+    "verifyAgentTools": "pass",
+    "verifyPackagedAgentTools": "pass",
+    "extraResourcesPresent": ["monitor/engine/engine.exe", "agent-tools/win32-x64", "openxml-tools/win32-x64", "diagnosis-source"]
+  },
+  "npmAudit": {
+    "command": "npm audit --omit=dev --json --registry=https://registry.npmjs.org",
+    "note": "registry mirror npmmirror returned 404 for advisories API; official registry succeeded",
+    "prodDependencies": 653,
+    "advisoryCounts": { "critical": 2, "high": 19, "moderate": 14, "low": 1, "total": 36 },
+    "exploitTested": false,
+    "detailFile": "npm-audit-prod-summary.json"
+  }
+}
