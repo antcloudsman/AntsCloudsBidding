@@ -291,3 +291,8 @@
 需知悉的验证边界：① S1-02 的并发取代与 S2-04/S2-05 的目录阶段门禁是审查推断/读码项，本轮以代码断言验证，未做真实 AI 任务的端到端复现；② S6-11 的端口归属校验为静态验证，未做真实端口抢占运行验证（且未修改 vendor/monitor 上游）；③ S8-06 为 macOS 窗口生命周期问题，本机 Windows 未实机验证；④ S6-10 的预览队列为静态断言。
 
 全量回归：`qa-suite` 24/24；15 套专项脚本（verify-s-lows2/s-lows/s12/s46/s7s8/s5s6/s3s6/s4s6/h4/h1h2/fixes/low/policy/round3/qa-unit）全部通过；r15 包为本轮最终产物。
+
+---
+
+> **后续（2026-12-18 上线前联合复审）**：本清单 56 项已全部闭环（erify-closure.cjs 24/24，修正 1 条过期测试断言后）。联合复审新增发现 6 项（F-01~F-06：API Key 明文落盘且渲染层可读、生产依赖 npm audit 告警、未签名/构建证明占位、手动更新包仅校验大小、无 CSP + sandbox:false、asar 含测试文件），不属本清单范围，详见 [docs/RELEASE-READINESS-REVIEW-2026-12-18.md](RELEASE-READINESS-REVIEW-2026-12-18.md)。
+
