@@ -33,18 +33,19 @@
 ```powershell
 cd docs/marketing
 node build-brochure.mjs
-# 用 Electron 的 printToPDF 输出 PDF（约 20–40 秒）
-$electron = "E:\Project\AntsCloudsBidding\client\node_modules\electron\dist\electron.exe"
-Start-Process -FilePath $electron -ArgumentList "docs\marketing\render-pdf.cjs" -WorkingDirectory "E:\Project\AntsCloudsBidding"
+# 用 printToPDF 输出 PDF（约 20–40 秒）
+$renderer = "E:\Project\AntsCloudsBidding\client\node_modules\electron\dist\electron.exe"
+Start-Process -FilePath $renderer -ArgumentList "docs\marketing\render-pdf.cjs" -WorkingDirectory "E:\Project\AntsCloudsBidding"
 ```
 
-- `build-brochure.mjs`：读取本目录 `logo.png`、`repo-qr.png`、`screenshots/*.png` 并内嵌为 base64，生成 `brochure.html`（约 22 MB，已在 .gitignore 中忽略）。
-- `render-pdf.cjs`：Electron 无界面窗口 `printToPDF`（A4、preferCSSPageSize、打印背景），同时生成 `layout-report.json`（逐页溢出检测；当前 18 页全部 0 溢出）。
+- `build-brochure.mjs`：读取本目录 `logo.png`、`screenshots/*.png` 并内嵌为 base64，生成 `brochure.html`（约 22 MB，已在 .gitignore 中忽略）。
+- `render-pdf.cjs`：无界面窗口 `printToPDF`（A4、preferCSSPageSize、打印背景），同时生成 `layout-report.json`（逐页溢出检测；当前 18 页全部 0 溢出）。
 - 生成物需校对后再对外发布（文案与数据以当前版本为准）。
 
 ## 品牌与合规
 
-- 产品名：蚁创云智慧标书系统（AntsClouds Bidding System）· v0.1.0 · GNU AGPL-3.0
-- 仓库：<https://github.com/antcloudsman/AntsCloudsBidding>
+- 产品名：蚁创云智慧标书系统（AntsClouds Bidding System）· v0.1.0 · 候选发布版
+- 发布与获取：请通过官方发布渠道或联系产品发布方。
 - 宣传内容不得使用“保中标 / 100% 通过”等承诺；AI 生成内容与检查结果须由人工复核。
 - 本目录 PDF 与文案仅供产品介绍与推广使用，不构成中标承诺、收益保证或法律意见。
+- 对外口径：只呈现产品自身能力、品牌与合规声明。

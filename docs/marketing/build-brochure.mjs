@@ -1,4 +1,4 @@
-// 生成产品介绍与推广文案 HTML（供 Electron printToPDF 输出 PDF）。
+// 生成产品介绍与推广文案 HTML（供 printToPDF 输出 PDF）。
 // 运行：node docs/marketing/build-brochure.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..');
 const M = (name) => `data:image/png;base64,${fs.readFileSync(path.join(__dirname, name)).toString('base64')}`;
 const LOGO = M('logo.png');
-const QR = M('repo-qr.png');
 const SHOT = {
   monitor: M('screenshots/01-bid-monitor.png'),
   plan: M('screenshots/02-technical-plan.png'),
@@ -172,11 +171,11 @@ ul.tight li { margin-bottom: .7mm; font-size: 8.9pt; }
 .back-logo img { width: 11.5mm; height: 11.5mm; object-fit: contain; }
 .back h1 { font-size: 27pt; line-height: 1.35; font-weight: 800; margin: 0 0 4mm; }
 .back .bl { font-size: 11pt; line-height: 1.9; color: #d7e6fb; margin-bottom: 8mm; }
-.back .qr-card { display: flex; align-items: center; gap: 5mm; background: rgba(255,255,255,.07); border: .25mm solid rgba(255,255,255,.18); border-radius: 3mm; padding: 4mm 5mm; margin-bottom: 7mm; }
-.back .qr-box { width: 27mm; height: 27mm; background: #fff; border-radius: 2mm; padding: 1.6mm; }
-.back .qr-box img { width: 100%; height: 100%; display: block; }
-.back .qr-text .t { font-size: 10pt; font-weight: 700; margin-bottom: 1.2mm; }
-.back .qr-text .s { font-size: 8.2pt; color: #b9d0f2; line-height: 1.7; word-break: break-all; }
+.back .info-card { display: flex; align-items: center; gap: 5mm; background: rgba(255,255,255,.07); border: .25mm solid rgba(255,255,255,.18); border-radius: 3mm; padding: 4mm 5mm; margin-bottom: 7mm; }
+.back .info-badge { width: 27mm; height: 27mm; background: #fff; border-radius: 2mm; padding: 1.6mm; }
+.back .info-badge img { width: 100%; height: 100%; display: block; }
+.back .info-text .t { font-size: 10pt; font-weight: 700; margin-bottom: 1.2mm; }
+.back .info-text .s { font-size: 8.2pt; color: #b9d0f2; line-height: 1.7; word-break: break-all; }
 .back .fine { font-size: 7.4pt; line-height: 1.75; color: #9db8de; margin-top: auto; border-top: .25mm solid rgba(255,255,255,.14); padding-top: 3.5mm; }
 .back .pill-row { margin-top: 2mm; }
 .back .tagline-en { font-size: 8pt; letter-spacing: 2.4pt; color: #9fc0ef; margin-bottom: 3mm; }
@@ -205,7 +204,7 @@ pages.push(`<section class="page cover">
     <div class="cov-tag">从「找标」到「交标」，<br><b>一体化 AI 标书工作台</b></div>
     <div class="cov-pills"><span class="cov-pill">商机监测</span><span class="cov-pill">招标解析</span><span class="cov-pill">AI 编标</span><span class="cov-pill">多维查重</span><span class="cov-pill">废标风控</span><span class="cov-pill">一键成稿</span></div>
   </div>
-  <div class="cov-meta">Windows x64 桌面端　·　v0.1.0　·　2026.12　·　开源许可 AGPL-3.0</div>
+  <div class="cov-meta">Windows x64 桌面端　·　v0.1.0　·　2026.12</div>
   <div class="cov-shot-tag">真实界面 · 实拍</div>
   <div class="cov-shot"><img src="${SHOT.monitor}"></div>
 </section>`);
@@ -225,7 +224,7 @@ page(2, 'CONTENTS / 目录与速览', `
         ['06', '技术、安全与隐私', '本地优先的桌面架构', '12'],
         ['07', '产品规格与版本', '系统要求、能力清单与边界', '13'],
         ['08', '推广宣传文案', '标语、简介、长文、短视频与话术', '14'],
-        ['09', '关于与获取', '开源许可、反馈渠道与声明', '18'],
+        ['09', '关于与获取', '获取方式、反馈渠道与声明', '18'],
       ].map(([no, title, desc, pg]) => `<div class="toc-row"><div class="toc-no">${no}</div><div class="toc-main"><div class="toc-title">${title}</div><div class="toc-desc">${desc}</div></div><div class="toc-dots"></div><div class="toc-page">${pg}</div></div>`).join('')}
     </div>
     <div>
@@ -238,10 +237,9 @@ page(2, 'CONTENTS / 目录与速览', `
           <div class="k">产品形态</div><div class="v">桌面客户端 · 单机应用</div>
           <div class="k">运行平台</div><div class="v">Windows x64（v0.1.0）</div>
           <div class="k">版本</div><div class="v">v0.1.0 · 候选发布版</div>
-          <div class="k">开源许可</div><div class="v">GNU AGPL-3.0</div>
           <div class="k">模型方式</div><div class="v">用户自选服务商 / 自带 API Key</div>
-          <div class="k">数据存储</div><div class="v">本机 SQLite + 本地工作区</div>
-          <div class="k">仓库</div><div class="v mono" style="font-weight:500;font-size:7.6pt;">github.com/antcloudsman/<br>AntsCloudsBidding</div>
+          <div class="k">数据存储</div><div class="v">本机数据库 + 本地工作区</div>
+          <div class="k">导出格式</div><div class="v">Word / 双层 PDF / JPG</div>
         </div>
       </div>
       <div class="card ice" style="margin-top:3.4mm;">
@@ -266,7 +264,7 @@ page(3, '01 / PRODUCT OVERVIEW · 产品概览', `
   <p class="lead">蚁创云智慧标书系统（AntsClouds Bidding System）是一款面向投标业务的一体化桌面智能工作台。它把分散在多个网页与工具里的「找标、判标、读标、写标、查标、交标」收进同一条工作流：从海量招标公告中发现商机，到解析招标文件、生成目录与正文，再到查重、废标与暗标检查，最后导出规范 Word 标书——让标书生产从“人找信息、人盯格式”，升级为“系统组织、人做决策”。</p>
   <div class="grid2">
     <div class="card"><h3><span class="num-badge">1</span>全链路闭环</h3><p>商机监测 → 项目全流程 → 招标解析 → 标书编制 → 标书检查 → 一键导出。同一项目主线下完成，不再来回切换工具与手工搬运内容。</p></div>
-    <div class="card"><h3><span class="num-badge">2</span>本地工作台</h3><p>Electron 桌面客户端 + 本地 SQLite/文件工作区。项目绑定、工作区快照、项目档保存与恢复，多项目隔离，数据留在本机。</p></div>
+    <div class="card"><h3><span class="num-badge">2</span>本地工作台</h3><p>桌面客户端 + 本地数据库/文件工作区。项目绑定、工作区快照、项目档保存与恢复，多项目隔离，数据留在本机。</p></div>
     <div class="card"><h3><span class="num-badge">3</span>AI 深度协作</h3><p>目录生成、全局事实、正文编写、商务模版填写、废标/错别字/逻辑检查与复核均可由 AI 协作完成；支持多服务商与自定义 OpenAI 兼容接口。</p></div>
     <div class="card"><h3><span class="num-badge">4</span>交付级管控</h3><p>项目级必查项门禁、高风险问题阻塞、跳过检查留痕、检查结果随招标版本自动失效、导出模板与成稿导出，交付过程有据可查。</p></div>
   </div>
@@ -439,7 +437,7 @@ page(9, '04 / REAL SCREENS · 界面实拍（一）', `
   </div>
   <figure class="shot"><img src="${SHOT.template}"><figcaption><span><b>界面实拍 · 模版设置</b>　左侧模板列表（系统预设 + 我的模板），右侧实时 Word 样张预览；所见即所得</span><span>演示环境</span></figcaption></figure>
   <div class="two-col" style="margin-top:2.8mm;">
-    <div><div class="h2"><span class="bar"></span>Word 批量转换（双层 PDF、图片）</div><p class="p" style="font-size:8.8pt;">把 Word 批量转换为可搜索、可复制的双层 PDF，或按页输出 150 dpi JPG 图片。PDF 在图片下叠加对齐文字层，并按标题生成书签；自动调用本机 Microsoft Word、WPS Office 或 LibreOffice。可选下载 OCR 组件，让文档内图片（证书、扫描件）中的文字也可搜索。</p></div>
+    <div><div class="h2"><span class="bar"></span>Word 批量转换（双层 PDF、图片）</div><p class="p" style="font-size:8.8pt;">把 Word 批量转换为可搜索、可复制的双层 PDF，或按页输出 150 dpi JPG 图片。PDF 在图片下叠加对齐文字层，并按标题生成书签；自动调用本机已安装的办公软件（如 Microsoft Word、WPS Office）。可选下载 OCR 组件，让文档内图片（证书、扫描件）中的文字也可搜索。</p></div>
     <div><figure class="shot"><img src="${SHOT.convert}"><figcaption><span><b>界面实拍 · Word 批量转换</b></span></figcaption></figure></div>
   </div>
 `);
@@ -500,13 +498,13 @@ page(12, '06 / TECH · 技术、安全与隐私', `
   <p class="lead">蚁创云是单机桌面应用：项目数据、招标文件、生成内容与导出产物都保存在你的电脑上。AI 能力通过你自行选择的模型服务获得，软件不内置、不代理、不转售模型额度。</p>
   <div class="grid2">
     <div class="card"><h3><span class="num-badge navy">A</span>桌面架构</h3>
-      <p>Electron 41 桌面壳，React + TypeScript 渲染层；主进程负责业务服务与文件访问，渲染进程通过预加载桥（contextBridge）按白名单调用本地能力；未开启 Node 集成。内置招采监测引擎以本地独立进程运行，工作台与主界面隔离。</p></div>
+      <p>桌面客户端采用进程隔离架构：主进程负责业务服务与文件访问，渲染进程通过预加载桥按白名单调用本地能力，未开启 Node 集成。内置招采监测引擎以本地独立进程运行，工作台与主界面隔离。</p></div>
     <div class="card"><h3><span class="num-badge navy">B</span>本地数据与可靠性</h3>
-      <p>本地 SQLite（WAL、外键约束、忙等待超时）；导入/移除招标文件等破坏性操作采用事务暂存与回滚；工作区快照/槽位保存与恢复；所有用户数据位于用户目录，可自行备份或清除。</p></div>
+      <p>本地嵌入式数据库（WAL 日志、外键约束、忙等待超时）；导入/移除招标文件等破坏性操作采用事务暂存与回滚；工作区快照/槽位保存与恢复；所有用户数据位于用户目录，可自行备份或清除。</p></div>
     <div class="card"><h3><span class="num-badge navy">C</span>文档处理与导出</h3>
-      <p>本地文档解析（docx / doc / wps / pdf / xlsx 等）；.NET 10 Open XML 助手负责 Word 导出与模版样张预览；文档转双层 PDF / 图片支持调用 Word、WPS 或 LibreOffice，可选 OCR 组件。</p></div>
+      <p>本地文档解析（docx / doc / wps / pdf / xlsx 等）；本地 Word 排版导出组件负责 Word 导出与模版样张预览；文档转双层 PDF / 图片支持调用本机办公软件，可选 OCR 组件。</p></div>
     <div class="card"><h3><span class="num-badge navy">D</span>隐私与网络边界</h3>
-      <p>默认不向维护者或第三方服务器上报数据。联网仅发生在：你配置的模型服务（发送任务所需文本/图片与你的 API Key）、公开招投标网站采集、检查 GitHub 更新、你启用的可选服务（如 MinerU 解析、Parallel 搜索等）。</p></div>
+      <p>默认不向维护者或第三方服务器上报数据。联网仅发生在：你配置的模型服务（发送任务所需文本/图片与你的 API Key）、公开招投标网站采集、检查应用更新、你启用的可选第三方服务（如文档解析、联网搜索等）。</p></div>
   </div>
   <div class="grid2" style="margin-top:3.2mm;">
     <div>
@@ -521,10 +519,10 @@ page(12, '06 / TECH · 技术、安全与隐私', `
       <div class="h2"><span class="bar"></span>已停用的历史上报</div>
       <ul class="bullets blue">
         <li>AI 请求统计上报：已置空，不再发送。</li>
-        <li>远端模型信息查询（analytics.agnet.top）：已停用。</li>
-        <li>远端公告 / 广告 / 插件市场：本整合版本已停用对应远端服务。</li>
+        <li>远端模型信息查询：已停用。</li>
+        <li>远端公告 / 广告 / 插件市场：本版本已停用对应远端服务。</li>
       </ul>
-      <p class="small" style="margin-top:1mm;">完整说明见仓库 docs/PRIVACY.md。模型服务商、招标平台等第三方服务的数据处理以其各自隐私政策为准。</p>
+      <p class="small" style="margin-top:1mm;">完整说明见随版本提供的《隐私政策》。模型服务商、招标平台等第三方服务的数据处理以其各自隐私政策为准。</p>
     </div>
   </div>
   <div style="margin-top:3mm;"><div class="h2"><span class="bar"></span>可靠性四件套</div></div>
@@ -534,7 +532,7 @@ page(12, '06 / TECH · 技术、安全与隐私', `
     <div class="card white"><h3 style="font-size:9.5pt;">事务回滚</h3><p>导入/替换失败时保留原件与旧状态，并清理暂存文件。</p></div>
     <div class="card white"><h3 style="font-size:9.5pt;">版本门禁</h3><p>招标文件换版后旧检查结论自动失效，必须按当前版本重新检查。</p></div>
   </div>
-  <div class="note" style="margin-top:3mm;"><b>安全边界：</b>URL 同源与协议白名单（外部链接、登录窗口）· 导出打开文件类型白名单 · 远程图片/附件下载超时与大小上限 · 模型生成 HTML 转图隔离（CSP + 无脚本）· 数据变更事务回滚 · SQLite 完整性约束。</div>
+  <div class="note" style="margin-top:3mm;"><b>安全边界：</b>URL 同源与协议白名单（外部链接、登录窗口）· 导出打开文件类型白名单 · 远程图片/附件下载超时与大小上限 · 模型生成 HTML 转图隔离（CSP + 无脚本）· 数据变更事务回滚 · 本地数据库完整性约束。</div>
 `, 'pg12');
 
 /* ---------- P13 Specs ---------- */
@@ -548,11 +546,11 @@ page(13, '07 / SPECIFICATIONS · 产品规格与版本', `
         <tr><td style="width:34%;color:#7b8ba0;">产品名称</td><td><b>蚁创云智慧标书系统</b>（AntsClouds Bidding System）</td></tr>
         <tr><td style="color:#7b8ba0;">当前版本</td><td>v0.1.0（候选发布版，2026-12）</td></tr>
         <tr><td style="color:#7b8ba0;">运行平台</td><td>Windows x64（win-unpacked 绿色版 / NSIS 安装包）</td></tr>
-        <tr><td style="color:#7b8ba0;">客户端技术栈</td><td>Electron 41 · React · TypeScript · Vite · SQLite</td></tr>
-        <tr><td style="color:#7b8ba0;">内置监测引擎</td><td>BidMonitor-AI 2.3.1（本地独立进程）</td></tr>
-        <tr><td style="color:#7b8ba0;">Word 导出</td><td>Open XML 助手（.NET 10）</td></tr>
-        <tr><td style="color:#7b8ba0;">开源许可</td><td>GNU AGPL-3.0（保留上游 NOTICE 归属声明）</td></tr>
-        <tr><td style="color:#7b8ba0;">项目仓库</td><td class="mono" style="font-size:7.6pt;">github.com/antcloudsman/AntsCloudsBidding</td></tr>
+        <tr><td style="color:#7b8ba0;">安装形态</td><td>Windows 安装包 / 绿色版</td></tr>
+        <tr><td style="color:#7b8ba0;">内置监测引擎</td><td>本地招采监测引擎 2.3.1（独立进程）</td></tr>
+        <tr><td style="color:#7b8ba0;">Word 导出</td><td>本地 Word 排版导出组件（离线生成）</td></tr>
+        <tr><td style="color:#7b8ba0;">导出格式</td><td>Word（.docx）；双层 PDF / JPG（批量转换）</td></tr>
+        <tr><td style="color:#7b8ba0;">界面语言</td><td>简体中文</td></tr>
       </table>
       <div class="h2" style="margin-top:3.6mm;"><span class="bar"></span>功能模块清单</div>
       <div class="pill-row" style="gap:1.4mm;">
@@ -563,12 +561,12 @@ page(13, '07 / SPECIFICATIONS · 产品规格与版本', `
       <div class="h2"><span class="bar"></span>使用前提与说明</div>
       <ul class="bullets">
         <li><b>模型服务：</b>AI 相关能力需配置可用的文本/图像模型服务（例如官方 API、DeepSeek、火山方舟、Google AI Studio、自定义 OpenAI 兼容接口或本地 ComfyUI）；可使用你已有的 API Key。</li>
-        <li><b>办公软件：</b>部分 Word/PDF 转换需要本机安装 Microsoft Word、WPS Office 或 LibreOffice；未安装时对应功能不可用或使用内置可用后端。</li>
+        <li><b>办公软件：</b>部分 Word/PDF 转换需要本机安装 Microsoft Word、WPS Office 等办公软件；未安装时对应功能不可用或使用内置可用后端。</li>
         <li><b>人工把关：</b>AI 生成内容可能存在偏差或遗漏，必须由具备相应能力的人员审核；系统不构成法律意见或评标结论。</li>
         <li><b>网络：</b>招标公告采集与模型调用依赖网络；离线环境下可作为本地文档处理与检查工具使用（模型相关功能不可用）。</li>
       </ul>
-      <div class="callout" style="margin-top:2.4mm;"><b>版本说明：</b>v0.1.0 为候选发布版。Windows 安装包当前未进行商业代码签名（SignPath 申请中），系统可能出现“未知发布者”提示；请从官方仓库 Releases 页面下载并核对文件哈希与来源。</div>
-      <div class="note" style="margin-top:2.6mm;"><b>操作与文档：</b>仓库 docs/ 目录提供 使用说明、隐私政策、测试报告、开发计划等文档；本册内容如与具体版本存在差异，以随版本发布的实际功能与文档为准。</div>
+      <div class="callout" style="margin-top:2.4mm;"><b>版本说明：</b>v0.1.0 为候选发布版。Windows 安装包当前未进行商业代码签名，系统可能出现“未知发布者”提示；请从官方发布渠道下载并核对文件哈希与来源。</div>
+      <div class="note" style="margin-top:2.6mm;"><b>操作与文档：</b>随版本提供使用说明、隐私政策等文档；本册内容如与具体版本存在差异，以随版本发布的实际功能与文档为准。</div>
     </div>
   </div>
   <div style="margin-top:3.4mm;"><div class="h2"><span class="bar"></span>我们坚持的四条红线</div></div>
@@ -625,7 +623,7 @@ page(15, '08 / PROMO COPY · 推广宣传文案（二）', `
       <div class="h2"><span class="bar"></span>销售私信 / 邀约话术</div>
       <div class="card white" style="margin-bottom:2.8mm;padding:3.4mm 3.8mm;"><p style="font-size:9.3pt;line-height:1.8;">你好，我们做了一款一体化的标书 AI 工作台「蚁创云智慧标书系统」。它不只是帮你写正文：从招标公告监测、招标文件解析、AI 目录与正文、商务模版、资信库，到查重、废标项与暗标合规检查，最后可以一键导出 Word。数据保存在本地，模型可以自选（也支持自带 API Key）。<br><br>如果方便的话，我发你一份产品介绍和试用包，你可以拿一份真实招标文件体验下“上传 → 成稿”的流程。</p></div>
       <div class="h2"><span class="bar"></span>邮件 / 公众号推送标题与正文</div>
-      <div class="card white" style="padding:3.4mm 3.8mm;"><p style="font-size:8.9pt;line-height:1.78;"><b style="color:#0b2a63;">标题备选：</b><br>· 把标书制作搬进一个工作台，蚁创云智慧标书系统 v0.1.0 发布<br>· 找标、写标、查标、导标，一个 AI 工作台就够了<br>· 做标书的人，值得一个真正的工作台<br><br><b style="color:#0b2a63;">正文（约 160 字）：</b><br>过去做一份标书，要在公告网站、Word、表格、网盘之间来回切换。蚁创云智慧标书系统把这些收进同一条工作流：内置招投标监测引擎帮你发现商机，本地工作区承接招标解析、目录与正文生成、商务模版与可研编制，标书检查与项目门禁在导出前把关。<br><br>它是本地桌面应用，项目数据留在你的电脑；模型服务由你自行选择。v0.1.0 候选版现已开放体验，欢迎下载试用并反馈。<br><span style="color:#6a7c95;">（下载方式 / 仓库链接 / 联系方式）</span></p></div>
+      <div class="card white" style="padding:3.4mm 3.8mm;"><p style="font-size:8.9pt;line-height:1.78;"><b style="color:#0b2a63;">标题备选：</b><br>· 把标书制作搬进一个工作台，蚁创云智慧标书系统 v0.1.0 发布<br>· 找标、写标、查标、导标，一个 AI 工作台就够了<br>· 做标书的人，值得一个真正的工作台<br><br><b style="color:#0b2a63;">正文（约 160 字）：</b><br>过去做一份标书，要在公告网站、Word、表格、网盘之间来回切换。蚁创云智慧标书系统把这些收进同一条工作流：内置招投标监测引擎帮你发现商机，本地工作区承接招标解析、目录与正文生成、商务模版与可研编制，标书检查与项目门禁在导出前把关。<br><br>它是本地桌面应用，项目数据留在你的电脑；模型服务由你自行选择。v0.1.0 候选版现已开放体验，欢迎下载试用并反馈。<br><span style="color:#6a7c95;">（下载方式 / 官方发布渠道 / 联系方式）</span></p></div>
     </div>
   </div>
   <div style="margin-top:3.2mm;"><div class="h2"><span class="bar"></span>更多渠道 · 一句话文案</div></div>
@@ -682,11 +680,11 @@ page(17, '08 / PROMO COPY · 推广宣传文案（四）', `
   <div class="two-col">
     <div>
       <div class="h2"><span class="bar"></span>海报 / 横幅 / 开屏文案</div>
-      <div class="card white" style="margin-bottom:2.8mm;"><p style="font-size:9pt;"><b style="color:#0b2a63;">主标题：</b>找标有雷达，写标有章法，交标有底气<br><b style="color:#0b2a63;">副标题：</b>蚁创云智慧标书系统｜一体化 AI 标书工作台<br><b style="color:#0b2a63;">卖点角标：</b>商机监测 · 招标解析 · AI 编标 · 四维查重 · 废标风控 · 一键成稿<br><b style="color:#0b2a63;">底部：</b>Windows 桌面端｜v0.1.0｜开源 AGPL-3.0</p></div>
+      <div class="card white" style="margin-bottom:2.8mm;"><p style="font-size:9pt;"><b style="color:#0b2a63;">主标题：</b>找标有雷达，写标有章法，交标有底气<br><b style="color:#0b2a63;">副标题：</b>蚁创云智慧标书系统｜一体化 AI 标书工作台<br><b style="color:#0b2a63;">卖点角标：</b>商机监测 · 招标解析 · AI 编标 · 四维查重 · 废标风控 · 一键成稿<br><b style="color:#0b2a63;">底部：</b>Windows 桌面端｜v0.1.0｜蚁创云智慧标书系统</p></div>
       <div class="card white" style="margin-bottom:2.8mm;"><p style="font-size:9pt;"><b style="color:#0b2a63;">横幅 / 展会背板：</b>从招标文件到成稿标书，一个工作台。<br><b style="color:#0b2a63;">电梯 / 电梯屏：</b>让每一份标书，都有备而来。<br><b style="color:#0b2a63;">公众号头图：</b>找标 · 读标 · 写标 · 查标 · 交标 —— 一个工作台，全部搞定。<br><b style="color:#0b2a63;">开屏 / 启动页：</b>蚁创云智慧标书系统｜你的标书 AI 工作台</p></div>
       <div class="h2"><span class="bar"></span>短文案 / 短信 / 通知栏</div>
       <div class="card ice" style="margin-bottom:2.8mm;"><p style="font-size:8.8pt;">【蚁创云】标书人的一体化 AI 工作台：找标、写标、查标、导标一个软件搞定。本地数据、自选模型。回复“了解”获取产品介绍与体验包。</p></div>
-      <div class="card ice"><p style="font-size:8.8pt;">【蚁创云】上传招标文件，AI 帮你搭目录、写正文、查重复、守门禁。v0.1.0 候选版开放体验中 → github.com/antcloudsman/AntsCloudsBidding</p></div>
+      <div class="card ice"><p style="font-size:8.8pt;">【蚁创云】上传招标文件，AI 帮你搭目录、写正文、查重复、守门禁。v0.1.0 候选版开放体验中，欢迎通过官方发布渠道获取。</p></div>
     </div>
     <div>
       <div class="h2"><span class="bar"></span>销售 / 客服 FAQ 话术</div>
@@ -696,7 +694,7 @@ page(17, '08 / PROMO COPY · 推广宣传文案（四）', `
         <p class="p" style="font-size:8.4pt;margin-bottom:1.8mm;"><b>Q：我的标书数据安全吗？会被上传吗？</b><br>A：项目数据、招标文件与生成内容默认保存在本机。需要 AI 处理时，相应文本/图片会发送给您配置的模型服务商；默认不向维护者或其它第三方上报数据。详细清单见《隐私政策》。</p>
         <p class="p" style="font-size:8.4pt;margin-bottom:1.8mm;"><b>Q：支持哪些文件格式？</b><br>A：招标文件常见支持 .docx / .doc / .wps 等（Word 等由本地解析）；成稿导出 Word；Word 可批量转换为双层 PDF / JPG；可研报告支持导入资料文档。</p>
         <p class="p" style="font-size:8.4pt;margin-bottom:1.8mm;"><b>Q：和普通 AI 写作工具有什么区别？</b><br>A：不只写文字：它覆盖商机、项目、解析、编制、检查、门禁、导出，并把项目档、资信库、知识库、条款库沉淀为可复用资产；重点是“全流程可控的交付”，而非单点生成。</p>
-        <p class="p" style="font-size:8.4pt;margin-bottom:0;"><b>Q：安装时提示“未知发布者”怎么办？</b><br>A：当前 v0.1.0 安装包尚未完成代码签名（SignPath 申请中）。请从官方仓库 Releases 下载，并核对 SHA-256；内测/内部使用请遵循所在组织的安全规定。</p>
+        <p class="p" style="font-size:8.4pt;margin-bottom:0;"><b>Q：安装时提示“未知发布者”怎么办？</b><br>A：当前 v0.1.0 安装包尚未完成代码签名。请从官方发布渠道下载，并核对文件哈希与来源；内测/内部使用请遵循所在组织的安全规定。</p>
       </div>
     </div>
   </div>
@@ -712,12 +710,12 @@ pages.push(`<section class="page back">
     <h1>让每一份标书，<br>都有备而来。</h1>
     <div class="bl">蚁创云智慧标书系统，把找标、读标、写标、查标、交标收进一个本地 AI 工作台。<br>把时间留给策略，把繁琐交给蚂蚁。</div>
     <div class="pill-row"><span class="pill dark">商机监测</span><span class="pill dark">招标解析</span><span class="pill dark">AI 编标</span><span class="pill dark">四维查重</span><span class="pill dark">废标风控</span><span class="pill dark">一键成稿</span></div>
-    <div class="qr-card" style="margin-top:7mm;">
-      <div class="qr-box"><img src="${QR}"></div>
-      <div class="qr-text"><div class="t">获取源码与发布版本</div><div class="s">GitHub　github.com/antcloudsman/AntsCloudsBidding<br>开源许可：GNU AGPL-3.0　·　欢迎 Star、Issue 与贡献<br>使用说明与隐私政策见仓库 docs/ 目录</div></div>
+    <div class="info-card" style="margin-top:7mm;">
+      <div class="info-badge" style="display:flex;align-items:center;justify-content:center;padding:2.4mm;"><img src="${LOGO}" style="object-fit:contain;"></div>
+      <div class="info-text"><div class="t">蚁创云智慧标书系统 · v0.1.0 候选发布版</div><div class="s">Windows x64 桌面端　·　本地数据存储　·　自选模型服务<br>获取安装包、使用说明与版本更新，请联系你的产品发布方或官方发布渠道。<br>使用前请阅读随版本提供的使用说明与隐私政策。</div></div>
     </div>
     <div class="bl" style="font-size:9.2pt;margin-bottom:4mm;">关于蚁创云：我们相信，好的工具不该替人做决定，而应该把人从机械重复中解放出来。<br>蚁创云智慧标书系统 v0.1.0 · Windows x64 · 2026.12</div>
-    <div class="fine">免责声明：本册为产品介绍与推广素材，不构成任何中标承诺、收益保证或法律意见。AI 生成内容及检查结果仅供参考，可能存在错误或遗漏，须由具备相应能力的人员依据招标文件原文复核；最终投标文件及提交行为由使用者自行负责。界面截图来自 v0.1.0 打包版实际运行，其中招标、投标、企业资信等部分数据为虚构演示数据；产品功能与界面以随版本发布的实际版本为准。本项目整合 OpenBidKit / 易标投标工具箱（AGPL-3.0，作者 mark / yibiaoai）与 BidMonitor-AI（MIT）等开源项目，原始归属声明见仓库 NOTICE。© 2026 AntsClouds contributors.</div>
+    <div class="fine">免责声明：本册为产品介绍与推广素材，不构成任何中标承诺、收益保证或法律意见。AI 生成内容及检查结果仅供参考，可能存在错误或遗漏，须由具备相应能力的人员依据招标文件原文复核；最终投标文件及提交行为由使用者自行负责。界面截图来自 v0.1.0 打包版实际运行，其中招标、投标、企业资信等部分数据为虚构演示数据；产品功能与界面以随版本发布的实际版本为准。© 2026 AntsClouds · 蚁创云智慧标书系统。</div>
   </div>
 </section>`);
 
