@@ -1,0 +1,3 @@
+# 构建中间产物（可由 build-brochure.mjs / render-pdf.cjs 重新生成）
+brochure.html
+layout-report.json
