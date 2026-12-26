@@ -8,7 +8,7 @@
 
 完整性校验：每次发布由各构建 job 生成校验和并上传到同一 GitHub Release：
 
-- `SHA256SUMS-windows-x64.txt`：Windows NSIS 安装包（`*.exe`）、MSI、便携 ZIP；
+- `SHA256SUMS-windows-x64.txt`：Windows NSIS 安装包（`*.exe`）、便携 ZIP（MSI 当前暂不发布，因 WiX 1252 无法编码中文产品名）；
 - `SHA256SUMS-macos-x64.txt` / `SHA256SUMS-macos-arm64.txt`：对应架构的 DMG 与 ZIP。
 
 下载后校验：Windows（Git Bash）`sha256sum -c SHA256SUMS-windows-x64.txt`；macOS
@@ -35,11 +35,11 @@ See [docs/BUILD.md](BUILD.md) §7 for the future local signing procedure (`packa
 | --- | --- | --- |
 | Windows NSIS installer (`AntsClouds-*-win-x64.exe`) | Yes (once approved) | GitHub Actions, `sign-windows.yml` |
 | Windows app executable (`蚁创云智慧标书系统.exe`) | Yes (once approved) | GitHub Actions, `sign-windows.yml` |
-| Windows MSI / portable ZIP | Currently unsigned | GitHub Actions, `release.yml` |
+| Windows portable ZIP | Currently unsigned | GitHub Actions, `release.yml` |
 | macOS artifacts (DMG/ZIP, x64 & arm64) | Not signed (signing paused); integrity via `SHA256SUMS-macos-*.txt` | GitHub Actions, `release.yml` |
 | Linux artifacts | Not covered by this policy | — |
 
-Brand note: all Windows installers (NSIS / MSI / ZIP) now use the `client/package.json` brand
+Brand note: all Windows installers (NSIS / ZIP; MSI temporarily not published) now use the `client/package.json` brand
 (`蚁创云智慧标书系统` / publisher `AntsClouds contributors`); the previous MSI-only upstream brand
 override (`OpenBidKit_Yibiao` / `mark`) has been removed from `release.yml` and `sign-windows.yml`.
 

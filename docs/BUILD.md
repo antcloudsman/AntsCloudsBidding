@@ -131,7 +131,7 @@ python packaging/monitor-engine/build.py
 
 ## 7. 代码签名（当前暂缓，unsigned 构建）
 
-**当前策略：签名暂缓。** 发布工作流显式设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`，Windows/macOS 产物均为 **unsigned**；`release.yml` 不再调用 `sign-windows.yml`。每个 Release 由构建 job 生成并上传校验和：`SHA256SUMS-windows-x64.txt`（`*.exe/*.msi/*.zip`）、`SHA256SUMS-macos-x64.txt` 与 `SHA256SUMS-macos-arm64.txt`（各自的 `*.dmg/*.zip`），可用 `sha256sum -c SHA256SUMS-*.txt`（macOS：`shasum -a 256 -c ...`）核对。详见 [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md)。
+**当前策略：签名暂缓。** 发布工作流显式设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`，Windows/macOS 产物均为 **unsigned**；`release.yml` 不再调用 `sign-windows.yml`。每个 Release 由构建 job 生成并上传校验和：`SHA256SUMS-windows-x64.txt`（`*.exe/*.zip`；MSI 因 WiX 1252 无法编码中文产品名暂不发布）、`SHA256SUMS-macos-x64.txt` 与 `SHA256SUMS-macos-arm64.txt`（各自的 `*.dmg/*.zip`），可用 `sha256sum -c SHA256SUMS-*.txt`（macOS：`shasum -a 256 -c ...`）核对。详见 [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md)。
 
 未来启用签名时（用户批准后）：保留的手工入口是 `.github/workflows/sign-windows.yml`（SignPath，见 [SIGNPATH-APPLICATION.md](SIGNPATH-APPLICATION.md)），或取得代码签名证书（OV/EV，私钥在硬件 token 或云 HSM）后手工执行：
 
