@@ -1,9 +1,21 @@
 # BidMonitor-AI 本地容器构建/验证编排
-# 用法（在仓库根目录执行）：
+# 用法（在仓库根目录执行；compose 会自动读取同目录的 docker/.env）：
 #   docker compose -f docker/compose.yaml build deps            # 安装锁定依赖
-#   docker compose -f docker/compose.yaml run --rm test         # 单测 + JS 语法检查
-#   docker compose -f docker/compose.yaml build release         # 字节码编译 + 打包
-#   docker compose -f docker/compose.yaml run --rm artifact     # 导出 dist 到宿主机
+#   docker compose -f docker/compose.yaml --profile verify run --rm test   # 单测 + JS 语法检查
+#   docker compose -f docker/compose.yaml --profile build build release    # 字节码编译 + 打包
+#   docker compose -f docker/compose.yaml --profile build run --rm artifact # 导出 dist（需先 build）
+#   docker compose -f docker/compose.yaml --profile run up -d --build runtime
+#   docker compose -f docker/compose.yaml --profile run-browser up -d --build runtime-browser
+#   docker compose -f docker/compose.yaml --profile maintenance up -d maintenance
+# 注意：runtime 与 runtime-browser 共用同一数据卷并都会启动调度，同一时间只能启动一个。
+#
+# 出口与 Cookie：
+#   - 默认 EGRESS_MODE=direct（可移植；不依赖宿主个人代理）。本机需经宿主 Clash 时，
+#     在 docker/.env（已被 .gitignore 忽略）写：
+#       BIDMONITOR_EGRESS_MODE=proxy
+#       BIDMONITOR_EGRESS_PROXY=http://host.docker.internal:7897
+#     也可用启动时的环境变量覆盖。docker/.env.example 是模板（不含任何口令）。
+#   - 本地 HTTP 调试默认 BIDMONITOR_COOKIE_SECURE=0；公网 HTTPS 反代部署必须改为 1。
 name: bidmonitor-ai-build
 
 services:
@@ -43,7 +55,13 @@ services:
     profiles: ["build"]
 
   # 把 release 镜像里的 dist/ 产物复制到宿主仓库 dist/
+  # 干净环境请先 `docker compose -f docker/compose.yaml --profile build build release artifact`
+  # （或在 run 时加 --build），否则不会自动重新打包。
   artifact:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: release
     image: bidmonitor-ai:release
     profiles: ["build"]
     entrypoint: ["sh", "-c"]
@@ -51,7 +69,7 @@ services:
     volumes:
       - ../dist:/out
 
-  # 运行工作台服务（headless）
+  # 运行工作台服务（headless，无浏览器）
   runtime:
     build:
       context: ..
@@ -59,10 +77,72 @@ services:
       target: runtime
     image: bidmonitor-ai:runtime
     profiles: ["run"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8765:8765"
+    environment:
+      # 本地 compose 暴露明文 HTTP，默认 0 才能在 http://127.0.0.1:8765 登录；
+      # 公网部署（HTTPS 反代）必须设 BIDMONITOR_COOKIE_SECURE=1。
+      BIDMONITOR_COOKIE_SECURE: "${BIDMONITOR_COOKIE_SECURE:-0}"
+      BIDMONITOR_STEALTH: "${BIDMONITOR_STEALTH:-1}"
+      BIDMONITOR_LOG_LEVEL: "${BIDMONITOR_LOG_LEVEL:-info}"
+      # 出口默认 direct（可移植、校验 DNS 并固定公网 IP）。本机走宿主 Clash 时在
+      # docker/.env 或启动环境里覆盖为 proxy + BIDMONITOR_EGRESS_PROXY。
+      BIDMONITOR_EGRESS_MODE: "${BIDMONITOR_EGRESS_MODE:-direct}"
+      BIDMONITOR_EGRESS_PROXY: "${BIDMONITOR_EGRESS_PROXY:-}"
+      # 当前阶段聚焦贵州全域：自动/批量采集只运行已核验的省级主适配器。
+      BIDMONITOR_COLLECT_REGION: "${BIDMONITOR_COLLECT_REGION:-贵州}"
+      BIDMONITOR_REGION_PRIMARY_ONLY: "${BIDMONITOR_REGION_PRIMARY_ONLY:-1}"
+      BIDMONITOR_GUIZHOU_OPS: "${BIDMONITOR_GUIZHOU_OPS:-1}"
+      BIDMONITOR_OPS_ALERT_WEBHOOK: "${BIDMONITOR_OPS_ALERT_WEBHOOK:-}"
+      BIDMONITOR_BACKUP_ROOT: "${BIDMONITOR_BACKUP_ROOT:-}"
     volumes:
       - bidmonitor-runtime:/src/runtime
+
+  # 需要浏览器渲染的栏目使用（额外安装无头 Chromium + 锁定 selenium 依赖）
+  # 与 runtime 二选一启动，禁止同时运行（同卷双调度）。
+  runtime-browser:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime-browser
+    image: bidmonitor-ai:runtime-browser
+    profiles: ["run-browser"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8766:8765"
+    environment:
+      BIDMONITOR_COOKIE_SECURE: "${BIDMONITOR_COOKIE_SECURE:-0}"
+      BIDMONITOR_STEALTH: "${BIDMONITOR_STEALTH:-1}"
+      BIDMONITOR_LOG_LEVEL: "${BIDMONITOR_LOG_LEVEL:-info}"
+      # 同 runtime：默认 direct；本机经宿主 Clash 时由 docker/.env 覆盖为 proxy。
+      BIDMONITOR_EGRESS_MODE: "${BIDMONITOR_EGRESS_MODE:-direct}"
+      BIDMONITOR_EGRESS_PROXY: "${BIDMONITOR_EGRESS_PROXY:-}"
+      BIDMONITOR_COLLECT_REGION: "${BIDMONITOR_COLLECT_REGION:-贵州}"
+      BIDMONITOR_REGION_PRIMARY_ONLY: "${BIDMONITOR_REGION_PRIMARY_ONLY:-1}"
+      BIDMONITOR_GUIZHOU_OPS: "${BIDMONITOR_GUIZHOU_OPS:-1}"
+      BIDMONITOR_OPS_ALERT_WEBHOOK: "${BIDMONITOR_OPS_ALERT_WEBHOOK:-}"
+      BIDMONITOR_BACKUP_ROOT: "${BIDMONITOR_BACKUP_ROOT:-}"
+    volumes:
+      - bidmonitor-runtime:/src/runtime
+
+  # 容器内每日清理采集监控指标/限流事件/已解决告警（保留 30/90 天）
+  # 用法：docker compose -f docker/compose.yaml --profile maintenance up -d --build maintenance
+  # （已声明 build，镜像缺失时会自动构建 runtime）
+  maintenance:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime
+    image: bidmonitor-ai:runtime
+    profiles: ["maintenance"]
+    restart: unless-stopped
+    volumes:
+      - bidmonitor-runtime:/src/runtime
+    entrypoint: ["sh", "-c"]
+    command: ["while true; do python -m apps.workbench.bidmonitor_workbench.manage collection-ops-prune --days 30; sleep 86400; done"]
 
 volumes:
   bidmonitor-runtime:

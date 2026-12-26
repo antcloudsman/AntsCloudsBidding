@@ -36,7 +36,10 @@ class CustomerAccess:
         fd = os.open(self.path, os.O_RDONLY | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         try:
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
+            # POSIX mode bits are the deployment boundary on Linux. Windows does
+            # not enforce chmod bits; its protection comes from the private data
+            # directory's inherited ACLs instead of a misleading S_IMODE check.
+            if not stat.S_ISREG(info.st_mode) or (os.name == 'posix' and stat.S_IMODE(info.st_mode) & 0o077):
                 raise ValueError('请使用仅部署账号可读写的专用授权数据库')
         finally:
             os.close(fd)

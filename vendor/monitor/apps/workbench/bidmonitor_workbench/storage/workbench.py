@@ -5,7 +5,7 @@ import re
 import sqlite3
 import uuid
 from contextlib import contextmanager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
@@ -22,11 +22,27 @@ from ..source_policy import excluded_aggregator_url
 STAGES = ("待评估", "已认领", "已联系", "准备投标", "已投标", "成交", "失标", "放弃")
 EDITABLE_PROJECT_FIELDS = ("title", "source", "region", "notice_type", "published_at", "deadline",
                            "budget", "purchaser", "agency", "project_no", "content", "industry", "category")
+DETAIL_AUTHORITY_FIELDS = frozenset({
+    "title", "published_at", "deadline", "budget", "purchaser", "agency",
+    "project_no", "content", "region", "category",
+})
 
 
 def project_revision(row):
-    values = [row[field] for field in EDITABLE_PROJECT_FIELDS]
-    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
+    # Opaque optimistic-lock token; never a digest of hidden fields that a
+    # locked user could confirm guesses against.
+    return str(row['revision'] if 'revision' in row.keys() else 1)
+
+
+def _manual_fields(row):
+    raw = row['manual_fields'] if 'manual_fields' in row.keys() else '[]'
+    try:
+        values = json.loads(raw or '[]')
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(values, list):
+        return set()
+    return {value for value in values if isinstance(value, str) and value in EDITABLE_PROJECT_FIELDS}
 
 
 def now():
@@ -233,6 +249,7 @@ class WorkbenchStore:
                     deadline TEXT NOT NULL DEFAULT '', budget TEXT NOT NULL DEFAULT '',
                     purchaser TEXT NOT NULL DEFAULT '', agency TEXT NOT NULL DEFAULT '',
                     project_no TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
+                    manual_fields TEXT NOT NULL DEFAULT '[]',
                     attachments TEXT NOT NULL DEFAULT '[]', detail_status TEXT NOT NULL DEFAULT 'pending',
                     detail_error TEXT NOT NULL DEFAULT '', detail_fetched_at TEXT,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -291,11 +308,16 @@ class WorkbenchStore:
                     classify_field = suggest_industry if column == 'industry' else suggest_category
                     for row in db.execute('SELECT id,title FROM projects').fetchall():
                         db.execute(f'UPDATE projects SET {column}=? WHERE id=?', (classify_field(row['title']),row['id']))
+            if 'revision' not in columns:
+                db.execute('ALTER TABLE projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+            if 'manual_fields' not in columns:
+                db.execute("ALTER TABLE projects ADD COLUMN manual_fields TEXT NOT NULL DEFAULT '[]'")
 
-            from .migrations import migrate_search, migrate_fulltext, migrate_source_counts
+            from .migrations import migrate_search, migrate_fulltext, migrate_source_counts, migrate_channels
             migrate_search(db)
             migrate_fulltext(db)
             migrate_source_counts(db)
+            migrate_channels(db)
             _install_title_index(db)
             db.commit()
             install_notice_aliases(db)
@@ -345,10 +367,20 @@ class WorkbenchStore:
                            if k not in ("id", "url", "created_at", "detail_status", "updated_at") and v and v != old[k]}
                 if preserve_source and old['source']:
                     updates.pop('source', None)
+                manual = _manual_fields(old)
+                for field in manual:
+                    updates.pop(field, None)
+                if old['detail_status'] == 'ready':
+                    # A richer fetched detail page is authoritative over later
+                    # list refreshes; list data only fills fields still missing.
+                    for field in DETAIL_AUTHORITY_FIELDS:
+                        if field in updates and old[field]:
+                            updates.pop(field, None)
                 if values["content"]:
                     updates["detail_status"] = "ready"
                 if updates:
                     updates["updated_at"] = now()
+                    updates["revision"] = int(old["revision"] or 0) + 1
                     db.execute("UPDATE projects SET " + ",".join(k + "=?" for k in updates) +
                                " WHERE id=?", (*updates.values(), key))
             else:
@@ -437,11 +469,20 @@ class WorkbenchStore:
                 WHERE ps.project_id=p.id AND ws.search_name=?))''')
             args.extend([source, source])
         if date_from:
-            clauses.append("p.published_at>=?")
-            args.append(date_from)
+            try:
+                lower = (date.fromisoformat(date_from) - timedelta(days=1)).isoformat()
+            except ValueError:
+                raise ValueError("开始日期格式无效") from None
+            clauses.extend(["p.published_at>=?", "publication_day(p.published_at)>=?"])
+            args.extend([lower, date_from])
         if date_to:
-            clauses.append("p.published_at<>'' AND substr(p.published_at,1,10)<=?")
-            args.append(date_to)
+            try:
+                upper = (date.fromisoformat(date_to) + timedelta(days=2)).isoformat()
+            except ValueError:
+                raise ValueError("结束日期格式无效") from None
+            clauses.extend(["p.published_at<>'' AND p.published_at<?",
+                            "publication_day(p.published_at)<>'' AND publication_day(p.published_at)<=?"])
+            args.extend([upper, date_to])
         if (date_from or date_to or recent_days) and not source_access.all_sources:
             clauses.append("(source_allowed(p.id) OR locked_date(p.published_at)<>'')")
         if tracked:
@@ -467,7 +508,7 @@ class WorkbenchStore:
 
         base = " FROM projects p LEFT JOIN leads l ON l.project_id=p.id"
         with self.connection() as db:
-            if recent_days or group_titles:
+            if recent_days or group_titles or date_from or date_to:
                 db.create_function("publication_day", 1, _publication_day, deterministic=True)
             if not source_access.all_sources:
                 db.create_function("source_allowed", 1, source_access.allows, deterministic=True)
@@ -543,6 +584,7 @@ class WorkbenchStore:
             if not row:
                 return None
             result = dict(row)
+            result.pop("manual_fields", None)
             result["edit_revision"] = project_revision(row)
             result.update(availability_fields(result, datetime.now(timezone.utc)))
             result['collected_sources'] = [r[0] for r in db.execute('''
@@ -571,12 +613,17 @@ class WorkbenchStore:
                 db.execute("UPDATE projects SET detail_status=CASE WHEN content<>'' THEN 'ready' ELSE 'error' END,"
                            " detail_error=? WHERE id=?", (error[:500], key))
             else:
+                old = db.execute('SELECT revision, manual_fields FROM projects WHERE id=?', (key,)).fetchone()
+                if old is None:
+                    return
+                manual = _manual_fields(old)
                 data = dict(data or {})
                 data["attachments"] = json.dumps(data.get("attachments", []), ensure_ascii=False)
                 allowed = {"title", "content", "attachments", "published_at", "deadline", "budget", "purchaser",
                            "agency", "project_no", "region", "category"}
-                updates = {k: v for k, v in data.items() if k in allowed and v}
+                updates = {k: v for k, v in data.items() if k in allowed and v and k not in manual}
                 updates.update(detail_status="ready", detail_error="", detail_fetched_at=now(), updated_at=now())
+                updates["revision"] = int(old["revision"] or 0) + 1
                 db.execute("UPDATE projects SET " + ",".join(k + "=?" for k in updates) +
                            " WHERE id=?", (*updates.values(), key))
 
@@ -610,9 +657,13 @@ class WorkbenchStore:
             updates = {field: data[field] for field in EDITABLE_PROJECT_FIELDS
                        if field in data and old[field] != data[field]}
             if updates:
+                manual = _manual_fields(old)
+                manual.update(updates.keys())
                 if "content" in updates:
                     updates["detail_status"] = "ready" if updates["content"] else "pending"
                 updates["updated_at"] = now()
+                updates["revision"] = int(old["revision"] or 0) + 1
+                updates["manual_fields"] = json.dumps(sorted(manual), ensure_ascii=False)
                 db.execute("UPDATE projects SET " + ",".join(k + "=?" for k in updates) + " WHERE id=?",
                            (*updates.values(), key))
         return self.project(key, source_access=source_access)
@@ -689,10 +740,22 @@ class WorkbenchStore:
     def meta(self):
         with self.connection() as db:
             total = db.execute("SELECT count(*) FROM projects WHERE search_visible=1").fetchone()[0]
-            ready = db.execute("SELECT count(*) FROM projects WHERE detail_status='ready'").fetchone()[0]
+            ready = db.execute("SELECT count(*) FROM projects WHERE search_visible=1 AND detail_status='ready'").fetchone()[0]
+            counts = db.execute("""SELECT count(*),
+                coalesce(sum(purchaser<>''),0), coalesce(sum(agency<>''),0),
+                coalesce(sum(project_no<>''),0), coalesce(sum(budget<>''),0),
+                coalesce(sum(deadline<>''),0), coalesce(sum(region<>''),0),
+                coalesce(sum(category<>'待分类'),0)
+                FROM projects WHERE search_visible=1""").fetchone()
+            labels = ('total', 'purchaser', 'agency', 'project_no', 'budget', 'deadline', 'region', 'category')
+            coverage = {}
+            for index, label in enumerate(labels[1:], start=1):
+                count = int(counts[index] or 0)
+                coverage[label] = {'count': count, 'ratio': round(count / counts[0], 4) if counts[0] else 0.0}
             stages = {r[0]: r[1] for r in db.execute("SELECT stage,count(*) FROM leads GROUP BY stage")}
             return {
                 "projects": total, "details_ready": ready, "leads": sum(stages.values()),
+                "field_coverage": coverage,
                 "stages": stages, "due": len(self.leads(due=True)),
                 "members": [r[0] for r in db.execute("SELECT name FROM members ORDER BY id")],
                 "regions": [r[0] for r in db.execute("SELECT DISTINCT region FROM projects WHERE region<>'' ORDER BY region")],

@@ -183,9 +183,27 @@ class AlertService:
                 if create_key:
                     db.execute('INSERT INTO alert_creations VALUES(?,?)', (create_key, contact_id))
             else:
+                previous = json.loads(row['config'])
+                desired = json.loads(config)
+                rules_changed = any(previous.get(key) != desired.get(key)
+                                    for key in ('include_words', 'exclude_words', 'ai_prompt'))
+                old_channels = previous.get('channels') or {}
+                new_channels = desired.get('channels') or {}
+                changed_channels = sorted(key for key in set(old_channels) | set(new_channels)
+                                          if old_channels.get(key) != new_channels.get(key))
+                # Only rule changes rewind the scan cursor. A name-only edit keeps
+                # the cursor (no skipped notices) and all pending deliveries; a
+                # channel change cancels only that channel's pending events.
+                toggled = not enabled or not bool(row['enabled'])
+                cursor = self._tail() if (rules_changed or toggled) else row['cursor']
                 db.execute('UPDATE alert_contacts SET config=?, enabled=?, cursor=?, revision=revision+1 WHERE id=?',
-                           (config, int(enabled), self._tail(), contact_id))
-                _cancel_pending(db, ' AND contact_id=?', (contact_id,))
+                           (config, int(enabled), cursor, contact_id))
+                if not enabled or not bool(row['enabled']) or rules_changed:
+                    _cancel_pending(db, ' AND contact_id=?', (contact_id,))
+                elif changed_channels:
+                    placeholders = ','.join('?' for _ in changed_channels)
+                    _cancel_pending(db, f' AND contact_id=? AND channel IN ({placeholders})',
+                                    (contact_id, *changed_channels))
             saved = _config(db.execute('SELECT * FROM alert_contacts WHERE id=?', (contact_id,)).fetchone())
         self._wake.set()
         return saved

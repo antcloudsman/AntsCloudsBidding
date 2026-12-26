@@ -1,0 +1,99 @@
+name: Monitor Engine Checks
+
+on:
+  push:
+    paths:
+      - 'vendor/monitor/**'
+      - '.github/workflows/monitor-ci.yml'
+  pull_request:
+    paths:
+      - 'vendor/monitor/**'
+      - '.github/workflows/monitor-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
+jobs:
+  monitor-ubuntu:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: vendor/monitor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install --require-hashes -r deploy/test-requirements.lock
+      - name: Validate Docker Compose configuration for every profile
+        run: docker compose -f docker/compose.yaml --env-file docker/.env.example --profile "*" config --quiet
+      - name: Run monitor unit tests
+        run: python -m unittest discover -s tests -q
+      - name: Verify release inventory consistency
+        run: python -m unittest discover -s tests -p "test_release_inventory.py" -q
+      - run: node --check apps/workbench/bidmonitor_workbench/web/assets/app.js
+      - name: Build and verify monitor release archive
+        run: |
+          python scripts/build_release.py --destination dist
+          python - <<'PY'
+          import pathlib, tarfile, tempfile
+          from scripts.build_release import REQUIRED_RUNTIME_FILES
+          from scripts.ops.verify_release import verify
+          archive = next(pathlib.Path('dist').glob('BidMonitor-Enterprise-*.tar.gz'))
+          prefix = archive.name[:-len('.tar.gz')] + '/'
+          with tarfile.open(archive) as package:
+              names = package.getnames()
+              assert all('\\' not in name for name in names)
+              for required in REQUIRED_RUNTIME_FILES:
+                  assert prefix + required in names, required
+              with tempfile.TemporaryDirectory() as folder:
+                  package.extractall(folder, filter='data')
+                  root = next(pathlib.Path(folder).iterdir())
+                  print('Monitor release verified:', verify(root))
+          PY
+
+  monitor-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: vendor/monitor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install --require-hashes -r deploy/test-requirements.lock
+      - name: Run monitor unit tests
+        run: python -m unittest discover -s tests -q
+      - run: node --check apps/workbench/bidmonitor_workbench/web/assets/app.js
+      - name: Build and verify monitor release archive
+        shell: pwsh
+        run: |
+          python scripts/build_release.py --destination dist
+          @'
+          import pathlib, tarfile, tempfile
+          from scripts.build_release import REQUIRED_RUNTIME_FILES
+          from scripts.ops.verify_release import verify
+          archive = next(pathlib.Path('dist').glob('BidMonitor-Enterprise-*.tar.gz'))
+          prefix = archive.name[:-len('.tar.gz')] + '/'
+          with tarfile.open(archive) as package:
+              names = package.getnames()
+              assert all('\\' not in name for name in names)
+              for required in REQUIRED_RUNTIME_FILES:
+                  assert prefix + required in names, required
+              with tempfile.TemporaryDirectory() as folder:
+                  package.extractall(folder, filter='data')
+                  root = next(pathlib.Path(folder).iterdir())
+                  print('Monitor release verified:', verify(root))
+          '@ | python -
