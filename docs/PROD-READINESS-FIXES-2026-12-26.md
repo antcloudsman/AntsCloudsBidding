@@ -15,8 +15,8 @@
 
 2. **签名暂缓 + SHA256SUMS + 品牌统一**
    - `release.yml` 顶层设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`（unsigned build）；移除 sign-windows 调用/镜像 dispatch；release notes 增加 unsigned 说明。
-   - Windows job 生成 `SHA256SUMS-windows-x64.txt`（NSIS exe、MSI、ZIP）；macOS job 生成并上传 `SHA256SUMS-macos-x64.txt` / `SHA256SUMS-macos-arm64.txt`（对应架构 DMG、ZIP）。文件名带平台/架构后缀以避免多个 job 相互覆盖。
-   - 移除 `release.yml` 与 `sign-windows.yml` 中 MSI 的 `OpenBidKit_Yibiao` / `author=mark` / `copyright` 覆盖，MSI 统一使用 `client/package.json` 品牌（蚁创云智慧标书系统 / AntsClouds contributors）。
+   - Windows job 生成 `SHA256SUMS-windows-x64.txt`（NSIS exe、ZIP；因 WiX 1252 无法编码中文产品名，MSI 暂不发布）；macOS job 生成并上传 `SHA256SUMS-macos-x64.txt` / `SHA256SUMS-macos-arm64.txt`（对应架构 DMG、ZIP）。文件名带平台/架构后缀以避免多个 job 相互覆盖。
+   - 移除 `release.yml` 与 `sign-windows.yml` 中 MSI 的 `OpenBidKit_Yibiao` / `author=mark` / `copyright` 覆盖；进一步停止在发布链与签名链构建 MSI（`client/package.json` 的 `msi` 配置保留供未来修复编码后使用），NSIS/ZIP 统一使用 `client/package.json` 品牌（蚁创云智慧标书系统 / AntsClouds contributors）。
    - 更新 `docs/CODE-SIGNING-POLICY.md`、`docs/BUILD.md` §2/§6/§7/§8、README「Code signing policy」：签名暂缓、保留未来 SignPath / `packaging/sign.ps1` 入口、校验和用法。
 
 3. **彻底移除 Gitee/AtomGit 镜像同步**

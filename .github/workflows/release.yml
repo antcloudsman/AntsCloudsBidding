@@ -184,9 +184,6 @@ jobs:
       - name: Build Windows NSIS and ZIP artifacts
         run: npx electron-builder --win nsis zip --publish never -c.npmRebuild=false
 
-      - name: Build Windows MSI artifact
-        run: npx electron-builder --win msi --publish never -c.npmRebuild=false
-
       - name: Verify packaged Agent tools
         run: node scripts/verify-packaged-agent-tools.cjs --platform win32 --arch x64 --release release
 
@@ -194,7 +191,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          assets=(release/*.exe release/*.msi release/*.zip)
+          assets=(release/*.exe release/*.zip)
           if [ ${#assets[@]} -eq 0 ]; then
             echo "No Windows artifacts found for checksums."
             exit 1
@@ -208,7 +205,7 @@ jobs:
           TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
         run: |
           shopt -s nullglob
-          files=(release/*.exe release/*.msi release/*.zip release/*.blockmap release/*.yml SHA256SUMS-windows-x64.txt)
+          files=(release/*.exe release/*.zip release/*.blockmap release/*.yml SHA256SUMS-windows-x64.txt)
           if [ ${#files[@]} -eq 0 ]; then
             echo "No release assets found."
             exit 1

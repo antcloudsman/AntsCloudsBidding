@@ -133,9 +133,6 @@ jobs:
       - name: Build Windows NSIS and ZIP artifacts
         run: npx electron-builder --win nsis zip --publish never -c.npmRebuild=false
 
-      - name: Build Windows MSI artifact
-        run: npx electron-builder --win msi --publish never -c.npmRebuild=false
-
       - name: Verify packaged Agent tools
         run: node scripts/verify-packaged-agent-tools.cjs --platform win32 --arch x64 --release release
 
@@ -211,7 +208,6 @@ jobs:
           path: |
             client/release/AntsClouds-*-win-x64.exe
             client/release/AntsClouds-*-win-x64.zip
-            client/release/AntsClouds-*-win-x64.msi
           if-no-files-found: warn
 
       - name: Publish signed artifacts to GitHub Release
