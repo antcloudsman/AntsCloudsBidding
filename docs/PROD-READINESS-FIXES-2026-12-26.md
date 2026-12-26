@@ -49,3 +49,35 @@
 - **`client/` 未执行 `npm ci` / `npm run build`**：工作区无 `client/node_modules`，收尾时限内未安装；渲染层与 Electron 代码本次未改动。
 - **Release 未实际发布**：未创建 tag、未跑 release workflow、未上传任何 Release 资产或签名请求。
 - P2 可选项未做：停用 analytics 路由/常量清理涉及上游 client 业务源码，按范围未改。
+
+## 发布验证与最终处置（2026-12-26 晚）
+
+### 生产发布 v0.1.0 实际完成
+- GitHub Release：https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.0
+- Release 工作流 run：https://github.com/antcloudsman/AntsCloudsBidding/actions/runs/51929345081（最终 **全部 job success**：Create Release、Build Windows、Build macOS x64、Build macOS arm64、Publish macOS）
+- 已上传资产：
+  - Windows：`AntsClouds-0.1.0-win-x64.exe`（243,942,204 bytes）、`AntsClouds-0.1.0-win-x64.zip`（327,963,531 bytes）、blockmap/latest.yml
+  - macOS x64：`AntsClouds-0.1.0-mac-x64.dmg`（317,715,318 bytes）、zip、blockmap
+  - macOS arm64：`AntsClouds-0.1.0-mac-arm64.dmg`（304,194,163 bytes）、zip、blockmap
+  - 更新清单 `latest.yml` / `latest-mac.yml`、三个 `SHA256SUMS-*.txt`
+- 代码签名：按用户决定**暂缓**；Release notes 明确标注 unsigned，未上传 MSI。
+- Windows 构建首轮失败根因：WiX 1252 无法编码中文产品名（`LGHT0311`）；处置：停止构建/发布 MSI（保留 package.json msi 配置供后续修复编码后启用），NSIS+ZIP 正常产出并通过校验。
+- macOS 首轮失败根因：`client/vendor/agent-tools/darwin-*/bin/{rg,fd,jq}` 在 git 中为 100644，macOS `verify-agent-tools.cjs` 访问可执行位失败；已通过 `git update-index --chmod=+x` 修正为 100755，重跑 Release 后 x64/arm64 均成功。
+- 发布校验和修正：首版生成的 SHA256SUMS 每行带 `release/` 路径前缀，而 Release 资产位于根目录；已修改 `release.yml`（`cd release` 后以裸文件名生成校验和），并重新上传修正后的 `SHA256SUMS-windows-x64.txt`、`SHA256SUMS-macos-x64.txt`、`SHA256SUMS-macos-arm64.txt` 到 v0.1.0。内容示例：
+  - Windows exe `326817b4143136ae437c3033b41e7ee1ebfa8b475e7965609dd22afc707345b2`；zip `07bf871cdfb813b87697d92f414ec7fa661530e250671a66af06049599e3a654`
+  - macOS x64 dmg `ca425ca83ce204fedccbba4496f42122f8a109e35f28624244e9701dd7fa9706`；arm64 dmg `96f167668533a88c5c132f3cf3109fa9c3fe20f527f31e987532c0cb8118c4ed`
+- License build attestation 密钥：原 `YIBIAO_LICENSE_PRIVATE_KEY_JWK` secret 在仓库中不存在，导致官方构建步骤无法通过；已生成 P-256 密钥对，将私有 JWK 以 GitHub Actions Secret `YIBIAO_LICENSE_PRIVATE_KEY_JWK` 保存，更新 tracked 公钥 `client/electron/resources/license-public-key.json`。注意：旧公钥对应私钥未知，若曾有按旧公钥签发的 license 需重新签发；仓库此前无 GitHub Release。
+
+### 修复后回归（本机/远端）
+- 监测引擎嵌入全量：`pytest -q tests`（cwd `vendor/monitor`）→ **574 passed, 2 skipped, 2 warnings, 828 subtests passed**（444.29s）。
+- Client 本机：`npm ci`（978 packages）成功；`npm run build`（tsc + vite）成功，仅有既有 chunk 大小警告。
+- 引擎本机：`prepare-monitor-engine.cjs --platform win32 --arch x64` 成功；PyInstaller 6.22.3 产物 `engine.exe` 12.6MB/目录 82.9MB；`engine.exe serve --port 18799` 健康检查返回 `{"app":"bidmonitor-workbench","version":"2.3.1","ready":true}`。
+- Schema 校验：`node packaging/check-schema-consistency.mjs` → OK runtime schemaVersion=47, sql user_version=47。
+- PR/主干 CI：PR #2（`51921204919` Client & OpenXML + `51921204847` Monitor Engine Checks）全绿并合并（merge `e933572`）；合并后 main `51922276202` Client & OpenXML、`51922276207` Monitor Engine Checks 全绿；license 公钥提交后 `51925315894` Client & OpenXML 全绿。
+
+### 仍未本机实际验证/说明
+- 未在本机实际运行 Windows NSIS 安装包/便携 ZIP 安装与启动（仅由 GitHub Windows runner 构建、校验 Agent tools 与 SHA256SUMS）；macOS DMG/ZIP 未在本机安装启动（由 macOS runner 构建/native-arch 校验）。建议发布后用真实干净 Windows 机器做一次安装、登录、sidecar 健康、项目创建、监测引擎查询/附件/导出 smoke。
+- 代码签名/SignPath 与 OS 公证仍暂缓（按用户决定）；Release 为 unsigned。
+- License attestation 公钥已轮换；旧 license 兼容性需业务确认；`YIBIAO_LICENSE_PRIVATE_KEY_JWK` 仅存 GitHub Secret，本地未保留私有文件。
+- 历史 Git 提交中的旧 `analytics/scripts/exports/client-ids-2026-11-02.txt` 未重写历史（仅当前树删除并 ignore）；如需彻底清除须管理员 `git filter-repo` 后强推并让 forks 重同步。
+- 审计 P2 中可选的非阻断项（webhook outbox、日志异步节流、停用 analytics 路由/常量清理）未在本轮改动。

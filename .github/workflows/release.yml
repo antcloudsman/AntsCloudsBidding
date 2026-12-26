@@ -190,14 +190,15 @@ jobs:
       - name: Generate SHA256SUMS (unsigned artifacts)
         shell: bash
         run: |
+          cd release
           shopt -s nullglob
-          assets=(release/*.exe release/*.zip)
+          assets=(*.exe *.zip)
           if [ ${#assets[@]} -eq 0 ]; then
             echo "No Windows artifacts found for checksums."
             exit 1
           fi
-          sha256sum "${assets[@]}" > SHA256SUMS-windows-x64.txt
-          cat SHA256SUMS-windows-x64.txt
+          sha256sum "${assets[@]}" > ../SHA256SUMS-windows-x64.txt
+          cat ../SHA256SUMS-windows-x64.txt
 
       - name: Upload release assets
         env:
@@ -388,15 +389,16 @@ jobs:
       - name: Generate SHA256SUMS (unsigned artifacts)
         shell: bash
         run: |
+          cd release
           shopt -s nullglob
-          dmgs=(release/*-mac-${{ matrix.arch }}.dmg)
-          zips=(release/*-mac-${{ matrix.arch }}.zip)
+          dmgs=(*-mac-${{ matrix.arch }}.dmg)
+          zips=(*-mac-${{ matrix.arch }}.zip)
           if [ ${#dmgs[@]} -ne 1 ] || [ ${#zips[@]} -ne 1 ]; then
             echo "Expected exactly one macOS ${{ matrix.arch }} DMG and ZIP for checksums."
             exit 1
           fi
-          shasum -a 256 "${dmgs[@]}" "${zips[@]}" > "SHA256SUMS-macos-${{ matrix.arch }}.txt"
-          cat "SHA256SUMS-macos-${{ matrix.arch }}.txt"
+          shasum -a 256 "${dmgs[@]}" "${zips[@]}" > "../SHA256SUMS-macos-${{ matrix.arch }}.txt"
+          cat "../SHA256SUMS-macos-${{ matrix.arch }}.txt"
 
       - name: Upload macOS release assets
         env:
