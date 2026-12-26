@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-ROLES = ('admin', 'member', 'viewer')
+ROLES = ('admin', 'operator', 'member', 'viewer')
 COOKIE = 'bidmonitor_session'
 SESSION_SECONDS = 12 * 3600
 MAX_PENDING_NOTICE_REQUESTS = 32
@@ -117,11 +117,13 @@ class SecurityStore:
                                  (username, encoded, role, int(time.time()))).lastrowid
         except sqlite3.IntegrityError:
             raise ValueError('账号已存在') from None
-        return {'id': key, 'username': username, 'role': role, 'active': True, 'source_access': role == 'admin'}
+        return {'id': key, 'username': username, 'role': role, 'active': True,
+                'source_access': role == 'admin', 'source_config_access': role in ('admin', 'operator')}
 
     def users(self):
         with self.connection() as db:
-            return [dict(row, source_access=row['role'] == 'admin')
+            return [dict(row, source_access=row['role'] == 'admin',
+                         source_config_access=row['role'] in ('admin', 'operator'))
                     for row in db.execute('SELECT id,username,role,active,created_at FROM users ORDER BY id')]
 
     def authenticate(self, username, password, peer):
@@ -149,6 +151,7 @@ class SecurityStore:
                        (token_hash(token), user['id'], csrf, now + SESSION_SECONDS))
         profile = {k: user[k] for k in ('id','username','role')}
         profile['source_access'] = user['role'] == 'admin'
+        profile['source_config_access'] = user['role'] in ('admin', 'operator')
         return {'token': token, 'csrf': csrf, 'user': profile}, None
 
     def session(self, token):
@@ -161,7 +164,9 @@ class SecurityStore:
                               FROM sessions s JOIN users u ON u.id=s.user_id
                               WHERE s.token_hash=? AND s.expires_at>? AND u.active=1''',
                              (token_hash(token), int(time.time()))).fetchone()
-        return dict(row, source_access=row['role'] == 'admin') if row else None
+        return (dict(row, source_access=row['role'] == 'admin',
+                     source_config_access=row['role'] in ('admin', 'operator'))
+                if row else None)
 
     def request_notice_access(self, user_id, project_id, title):
         with self.connection() as db:

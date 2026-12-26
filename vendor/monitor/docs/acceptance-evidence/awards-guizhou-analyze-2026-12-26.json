@@ -1,0 +1,128 @@
+{
+  "notice_count": 4,
+  "entry_count": 7,
+  "entry_with_amount_count": 3,
+  "total_amount_cents": 665680000,
+  "top_suppliers": [
+    {
+      "supplier": "贵州习升厚发科技有限公司",
+      "win_count": 1,
+      "amount_count": 1,
+      "total_amount_cents": 378000000,
+      "max_amount_cents": 378000000,
+      "min_amount_cents": 378000000,
+      "latest": "2025-11-26 16:18",
+      "notice_count": 1,
+      "avg_amount_cents": 378000000
+    },
+    {
+      "supplier": "贵州淼盾消防科技有限公司",
+      "win_count": 1,
+      "amount_count": 1,
+      "total_amount_cents": 168880000,
+      "max_amount_cents": 168880000,
+      "min_amount_cents": 168880000,
+      "latest": "2026-12-07 15:40",
+      "notice_count": 1,
+      "avg_amount_cents": 168880000
+    },
+    {
+      "supplier": "贵州太峰消防技术有限公司",
+      "win_count": 1,
+      "amount_count": 1,
+      "total_amount_cents": 118800000,
+      "max_amount_cents": 118800000,
+      "min_amount_cents": 118800000,
+      "latest": "2025-07-09 16:14",
+      "notice_count": 1,
+      "avg_amount_cents": 118800000
+    },
+    {
+      "supplier": "贵州世纪恒锐消防技术服务有限公司",
+      "win_count": 1,
+      "amount_count": 0,
+      "total_amount_cents": 0,
+      "max_amount_cents": 0,
+      "min_amount_cents": null,
+      "latest": "2024-08-08 15:25",
+      "notice_count": 1,
+      "avg_amount_cents": null
+    },
+    {
+      "supplier": "贵州卓城消防技术服务有限公司",
+      "win_count": 1,
+      "amount_count": 0,
+      "total_amount_cents": 0,
+      "max_amount_cents": 0,
+      "min_amount_cents": null,
+      "latest": "2024-08-08 15:25",
+      "notice_count": 1,
+      "avg_amount_cents": null
+    },
+    {
+      "supplier": "贵州天炜煜系统技术有限公司",
+      "win_count": 1,
+      "amount_count": 0,
+      "total_amount_cents": 0,
+      "max_amount_cents": 0,
+      "min_amount_cents": null,
+      "latest": "2024-08-08 15:25",
+      "notice_count": 1,
+      "avg_amount_cents": null
+    },
+    {
+      "supplier": "贵州泓云智茂消防技术服务有限公司",
+      "win_count": 1,
+      "amount_count": 0,
+      "total_amount_cents": 0,
+      "max_amount_cents": 0,
+      "min_amount_cents": null,
+      "latest": "2024-08-08 15:25",
+      "notice_count": 1,
+      "avg_amount_cents": null
+    }
+  ],
+  "latest_notices": [
+    {
+      "id": "gz-a75b67dfb61e99894c65d833",
+      "title": "铜仁市人民医院消防设施维保及值守项目的中标(成交)结果公告",
+      "published_at": "2026-12-07 15:40",
+      "purchaser": "铜仁市人民医院",
+      "project_code": "GZWH-2026-1915D",
+      "project_name": "铜仁市人民医院消防设施维保及值守项目",
+      "url": "https://zfcg.czt.zj.gov.cn/site/detail?articleId=NGiHhtT%2Fy0dUqggWESZMYw%3D%3D",
+      "notice_kind": "中标(成交)结果公告"
+    },
+    {
+      "id": "gz-d8d3e6c01028ee2c6c816ab6",
+      "title": "遵义市第一人民医院两院区（凤凰、桃溪）消防设施维保、消防值班巡查的中标(成交)结果公告",
+      "published_at": "2025-11-26 16:18",
+      "purchaser": "遵义市第一人民医院",
+      "project_code": "GZJZ-ZY-2025-031",
+      "project_name": "遵义市第一人民医院两院区（凤凰、桃溪）消防设施维保、消防值班巡查",
+      "url": "https://zfcg.czt.zj.gov.cn/site/detail?articleId=c%2Bia5V%2B8u%2FtyY0UbhS5n6w%3D%3D",
+      "notice_kind": "中标(成交)结果公告"
+    },
+    {
+      "id": "gz-250c705f83c076a9b30483e9",
+      "title": "贵州农业职业学院委托第三方消防维保公司对校园消防设施维保服务及消防控制室值班服务 中标(成交)结果公告",
+      "published_at": "2025-07-09 16:14",
+      "purchaser": "贵州农业职业学院",
+      "project_code": "PYZB2025-553",
+      "project_name": "贵州农业职业学院委托第三方消防维保公司对校园消防设施维保服务及消防控制室值班服务",
+      "url": "https://zfcg.czt.zj.gov.cn/site/detail?articleId=M%2FY7E2an1dsp3hIzjrMBvw%3D%3D",
+      "notice_kind": "中标(成交)结果公告"
+    },
+    {
+      "id": "gz-6ff68c3d8ad8cf02afd2031c",
+      "title": "贵州医科大学附属医院消防设施维保项目的中标(成交)结果公告",
+      "published_at": "2024-08-08 15:25",
+      "purchaser": "贵州医科大学附属医院",
+      "project_code": "GZGC-CG-2024093",
+      "project_name": "贵州医科大学附属医院消防设施维保项目",
+      "url": "https://zfcg.czt.zj.gov.cn/site/detail?articleId=j1THUlJo96%2FXG07Jq9IpIg%3D%3D",
+      "notice_kind": "中标(成交)结果公告"
+    }
+  ],
+  "amount_note": "总金额只汇总可归一化为人民币元的总价类条目；费率/下浮率不纳入金额合计。"
+}

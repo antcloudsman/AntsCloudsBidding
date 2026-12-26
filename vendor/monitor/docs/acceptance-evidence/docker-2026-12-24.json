@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-24",
+  "host": "Windows local Docker",
+  "docker_server_version": "29.10.2",
+  "compose_file": "docker/compose.yaml",
+  "images": {
+    "bidmonitor-ai:test": "built from current workspace",
+    "bidmonitor-ai:runtime": "built from current workspace",
+    "bidmonitor-ai:runtime-browser": "built from current workspace"
+  },
+  "checks": [
+    {
+      "name": "docker_test_image_build",
+      "command": "docker compose -f docker/compose.yaml --profile verify build test",
+      "result": "passed",
+      "detail": "image build ran python -m unittest discover -s tests -q: Ran 446 tests, OK (skipped=5); node --check app.js passed"
+    },
+    {
+      "name": "docker_runtime_health",
+      "command": "docker run --rm -d --name bm-runtime-check -p 18769:8765 -e BIDMONITOR_COOKIE_SECURE=0 bidmonitor-ai:runtime && curl /api/health",
+      "result": "passed",
+      "detail": {"http_status": 200, "ready": true, "version": "2.3.1", "app": "bidmonitor-workbench"}
+    },
+    {
+      "name": "docker_runtime_browser_driver",
+      "command": "docker run --rm bidmonitor-ai:runtime-browser python -c \"browser._create_driver(15)\"",
+      "result": "passed",
+      "detail": {"driver_created": true, "browser_version": "156.0.8078.159", "note": "Selenium Manager emitted a network warning while locating chrome-for-testing metadata, but local Chromium/chromedriver started successfully"}
+    },
+    {
+      "name": "docker_runtime_browser_private_target_blocked",
+      "command": "docker run --rm bidmonitor-ai:runtime-browser python -c \"browser.rendered_page('http://127.0.0.1/secret')\"",
+      "result": "passed",
+      "detail": {"error": "ValueError: 不能采集本机或内网地址", "blocked_before_driver": true}
+    },
+    {
+      "name": "docker_runtime_browser_public_render",
+      "command": "docker run --rm --dns 1.1.1.1 --dns 8.8.8.8 bidmonitor-ai:runtime-browser python -c \"browser.rendered_page('https://example.com/')\"",
+      "result": "blocked_by_host_dns",
+      "detail": {"reason": "容器内 DNS 仍返回 198.18.0.0/15（宿主机代理 fake-IP），direct 模式按设计拒绝；需配置 BIDMONITOR_EGRESS_MODE=proxy 与受控代理后复测真实公网渲染"}
+    }
+  ],
+  "not_run": [
+    "docker release build (expected to fail until untracked required runtime modules are added to git index)",
+    "real official-site collection through controlled proxy (requires operator proxy config)"
+  ]
+}

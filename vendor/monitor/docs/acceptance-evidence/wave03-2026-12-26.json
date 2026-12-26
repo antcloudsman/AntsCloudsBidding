@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-26",
+  "scope": "贵州中标历史源接入、Docker Chromium 硬 pin、远端 GitHub 联合 CI",
+  "guizhou_awards": {
+    "root_cause": "bare requests session lacks homepage MM_* cookie and browser Referer/Origin/UA; ZCY API returns 429/NEED_CAPTCHA captcha.ticket.error",
+    "solution": "persistent requests.Session warmed by GET homepage; same cookie session for portal/category POST and portal/detail GET; browser headers; 2s default pacing (env configurable); 402/403/429 and NEED_CAPTCHA reset session + host cooldown + abort round preserving cursor; existing parse_zcy_detail supports Guizhou result table; raw_json minimized",
+    "host_drill": {
+      "source": "guizhou", "keyword": "消防设施维保", "start": "2024-01-01", "end": "2026-12-26",
+      "first_run": {"pages": 1, "listed": 4, "filtered": 0, "saved": 4, "skipped": 0, "entries": 7, "errors": 0, "aborted": false, "rate_limited": false},
+      "second_run": {"pages": 1, "listed": 4, "saved": 0, "skipped": 4, "entries": 0, "errors": 0, "aborted": false},
+      "analyze": {"notice_count": 4, "entry_count": 7, "entry_with_amount_count": 3, "total_amount_cny": "6656800.00",
+        "top_suppliers": [
+          {"supplier": "贵州习升厚发科技有限公司", "total_amount_cny": "3780000.00"},
+          {"supplier": "贵州淼盾消防科技有限公司", "total_amount_cny": "1688800.00"},
+          {"supplier": "贵州太峰消防技术有限公司", "total_amount_cny": "1188000.00"}
+        ]}
+    },
+    "container_drill_with_pinned_image": {"source": "guizhou", "pages": 1, "listed": 4, "saved": 4, "entries": 7, "errors": 0, "aborted": false, "rate_limited": false},
+    "running_volume_seed": {"awards_search_total": 14, "notice_count": 14, "entry_count": 16, "total_amount_cny": "10903725.03", "sources": ["贵州政府采购网", "浙江政府采购网"]},
+    "tests": "tests/test_awards_guizhou.py 4 + existing awards 33 => 37 passed"
+  },
+  "docker_chromium_pin": {
+    "debian_snapshot": "20261226T000000Z",
+    "chromium_version": "156.0.8078.159-1~deb12u1",
+    "chromedriver_version": "156.0.8078.159",
+    "selenium": "4.55.0",
+    "sources": "snapshot.debian.org archive debian/debian-security fixed timestamp",
+    "final_image": "bidmonitor-ai:runtime-browser rebuilt with pin + Guizhou awards; container Chromium/ChromeDriver 156.0.8078.159, selenium 4.55.0; Selenium smoke direct + project browser._create_driver passed (agent)",
+    "tests": "tests/test_chromium_pin.py + test_release_inventory.py + test_workbench_release.py => 22 passed, 163 subtests passed"
+  },
+  "github": {
+    "repository": "https://github.com/antcloudsman/BidMonitor-AI-team",
+    "visibility": "private",
+    "commits": ["a3ba988", "a592961", "2235bb6", "a5036ee"],
+    "runs": [
+      {"id": 51876075098, "status": "failure", "reason": "packaging/BidMonitorDesktop.spec not tracked; Windows cp1252 UnicodeEncodeError"},
+      {"id": 51877618905, "status": "success", "jobs": ["acceptance", "windows-unit"], "fix": "track spec + force UTF-8 env"},
+      {"id": 51886994279, "status": "success", "jobs": ["acceptance", "windows-unit"], "commit": "2235bb6"},
+      {"id": 51888569959, "status": "success", "jobs": ["acceptance", "windows-unit"], "commit": "a5036ee", "url": "https://github.com/antcloudsman/BidMonitor-AI-team/actions/runs/51888569959"}
+    ]
+  },
+  "tests": {
+    "host_full": "571 passed, 1 skipped, 3 warnings, 828 subtests passed in 409.31s (pytest -q tests)",
+    "targeted": "66 passed, 1 warning, 182 subtests passed; awards 37 passed; docker pin/release 22 passed"
+  },
+  "release": {
+    "artifact": "dist/BidMonitor-Enterprise-2.3.1.tar.gz",
+    "size_bytes": 1004162,
+    "sha256": "66218074d663fab6bb4701f957da7b926b6f9ba7ab0aeca4df05e24e3f6778ed",
+    "verify_release": "发布校验通过：2.3.1"
+  },
+  "service": {"url": "http://127.0.0.1:8766", "container": "bidmonitor-ai-build-runtime-browser-1", "health": "ready=true version=2.3.1"},
+  "evidence_files": [
+    "docs/acceptance-evidence/awards-guizhou-drill-2026-12-26.json",
+    "docs/acceptance-evidence/awards-guizhou-analyze-2026-12-26.json",
+    "docs/WAVE03-APT-PIN-2026-12-26.md",
+    "docs/WAVE03-2026-12-26.md"
+  ],
+  "remaining": [
+    "base python/node image tags not digest-pinned",
+    "GitHub CI validates compose config but does not build runtime-browser; apt snapshot reachability in CI not tested",
+    "only amd64 Chromium validated",
+    "Guizhou award contract category ZcyAnnouncement6 mapped but not extensively parsed; results validated",
+    "local untracked work/ and deliverables/ unchanged; work/tender-fire password file not deleted"
+  ]
+}

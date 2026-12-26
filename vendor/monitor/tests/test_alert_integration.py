@@ -25,11 +25,12 @@ from apps.workbench.bidmonitor_workbench.storage.workbench import WorkbenchStore
 
 class AlertIntegrationTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.store = WorkbenchStore(self.root / 'bids.db')
-        self.accounts = SecurityStore(self.root / 'security.db')
+        self.data = self.root / 'data'
+        self.store = WorkbenchStore(self.data / 'bids.db')
+        self.accounts = SecurityStore(self.data / 'security.db')
 
     def test_admin_can_preview_and_manage_contacts_on_a_read_only_library(self):
         password = 'integration-test-password'
@@ -156,18 +157,23 @@ class AlertIntegrationTests(unittest.TestCase):
         class Configured:
             def ready(self, channel):
                 return True
-        service = AlertService(self.store, self.root/'alerts.db', Configured())
+        service = AlertService(self.store, self.data/'alerts.db', Configured())
         service.save_contact(None, {'name':'值班', 'include_words':['电气'], 'channels':{'email':'alert@example.org'},
                                     'enabled':True})
-        files = {name:self.root/name for name in ('bids.db','security.db','alerts.db')}
+        files = {name:self.data/name for name in ('bids.db','security.db','alerts.db')}
         snap = backup(self.root/'backups', files)
         manifest = verify_snapshot(snap)
+        self.assertEqual(manifest['format'], 3)
         self.assertEqual(manifest['files']['alerts.db']['counts']['alert_contacts'], 1)
         self.assertTrue(recent_backup(snap.parent, snap.stat().st_mtime + 1))
         dest = restore(snap, self.root/'restored') / 'data'
         restored = AlertService(WorkbenchStore(dest/'bids.db', read_only=True), dest/'alerts.db', Configured())
         self.assertFalse(restored.list_contacts()[0]['enabled'])
         self.assertTrue(service.list_contacts()[0]['enabled'])
+        audits = [event for event in SecurityStore(dest/'security.db').audit_events(10)
+                  if event['action'] == 'restore']
+        self.assertEqual(len(audits), 1)
+        self.assertIn(snap.name, audits[0]['target'])
 
     def test_ai_evidence_uses_eligible_sources_and_respects_host_cooldown(self):
         source = '样例采购平台'

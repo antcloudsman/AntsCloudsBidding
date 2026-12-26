@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import re
+from contextlib import closing
 import sqlite3
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -60,13 +61,13 @@ def initial_health(row):
 
 def import_snapshot(census_path, target, apply=False):
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ');imported_at=datetime.now(timezone.utc).isoformat(timespec='seconds')
-    with sqlite3.connect(f'file:{census_path}?mode=ro',uri=True) as research:
+    with closing(sqlite3.connect(f'file:{census_path}?mode=ro',uri=True)) as research:
         research.row_factory=sqlite3.Row;research.execute('BEGIN')
         rows=[dict(r) for r in research.execute('SELECT * FROM candidates ORDER BY identity')]
         proofs=defaultdict(list)
         for e in research.execute('SELECT identity,evidence_url FROM evidence ORDER BY observed_at,evidence_url'):
             if e['evidence_url'] not in proofs[e['identity']]:proofs[e['identity']].append(e['evidence_url'])
-    with sqlite3.connect(f'file:{target}?mode=ro',uri=True) as db:
+    with closing(sqlite3.connect(f'file:{target}?mode=ro',uri=True)) as db:
         current=definitions(db)
         saved_blocks=db.execute("SELECT value FROM workbench_settings WHERE key='source_host_blocks'").fetchone()
         host_blocks=json.loads(saved_blocks[0]) if saved_blocks else {}
@@ -106,10 +107,11 @@ def import_snapshot(census_path, target, apply=False):
                 source_snapshot_sha256=hashlib.sha256('\n'.join(r['identity'] for r in rows).encode()).hexdigest())
     if not apply:return report
     backup=ROOT/'runtime/source-census/backups'/f'workbench-before-census-import-{stamp}.sqlite3';backup.parent.mkdir(parents=True,exist_ok=True)
-    with sqlite3.connect(target) as live,sqlite3.connect(backup) as saved:live.backup(saved)
+    with closing(sqlite3.connect(target)) as live, closing(sqlite3.connect(backup)) as saved:
+        live.backup(saved)
     # Definitions and initial health publish in one transaction. Keep every historical
     # definition so existing projects, adapters and source IDs continue to resolve.
-    with sqlite3.connect(target,timeout=30) as db:
+    with closing(sqlite3.connect(target,timeout=30)) as db, db:
         db.execute('BEGIN IMMEDIATE')
         db.execute('INSERT INTO workbench_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('custom_sources',json.dumps(list(current.values()),ensure_ascii=False)))
         db.executemany('INSERT INTO workbench_sources(id,search_name,enabled,status,message) VALUES (?,?,?,?,?)',health)

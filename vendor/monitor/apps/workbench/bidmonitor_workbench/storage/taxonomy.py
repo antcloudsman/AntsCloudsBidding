@@ -9,12 +9,32 @@ INDUSTRIES = ("建筑市政", "交通运输", "医疗卫生", "教育科研", "�
               "农林牧渔", "机械制造", "文体旅游", "金融保险", "公共安全", "行政办公", "商业服务", "待分类")
 
 
+_AWARD = r'(?:中标|成交|定标)'
+# A result word must be a notice phrase ("中标结果/成交公告/采购结果公告"), not
+# any title that merely mentions a previous winner ("原中标人违约重新招标").
+_AWARD_RESULT = (r'(?:中标候选|成交候选)'
+                 r'|' + _AWARD + r'(?:\s*[、和及/]\s*' + _AWARD + r')?\s*'
+                 r'(?:[（(][^）)\n]{0,12}[）)])?\s*(?:结果|公告|公示|通知书)'
+                 r'|(?:采购|招标|评标|比选|谈判|磋商|询价|竞价)结果(?:公告|公示)?'
+                 r'|结果(?:公告|公示)')
+_ACCEPTANCE = r'(?:履约验收|验收(?:公告|结果|报告|公示|情况|意见)|验收\s*(?:[（(][^）)\n]{0,12}[）)])?\s*$)'
+_CONTRACT = r'(?:合同公告|合同公示|合同签订)'
+# One shared phrase set keeps classification and search exclusion in sync.
+RESULT_NOTICE_PATTERN = re.compile('|'.join((_AWARD_RESULT, _ACCEPTANCE, _CONTRACT, '交易证明书')))
+
+
 def classify_notice(title):
+    title = title or ''
     for pattern, kind in (
         ("开标记录|开标情况", "开标记录"),
         ("废标|流标|终止|取消采购", "废标终止"), ("变更|更正|澄清|延期", "变更公告"),
-        ("合同公告|合同公示|合同签订", "合同公告"), ("履约验收|验收公告|验收结果", "验收公告"),
-        ("中标候选|成交候选", "中标候选"), ("中标|成交|结果公示", "中标结果"),
+        (_CONTRACT, "合同公告"), (_ACCEPTANCE, "验收公告"),
+        ("交易证明书", "中标结果"),
+        ("中标候选|成交候选", "中标候选"),
+        (r'(?:' + _AWARD + r'(?:\s*[、和及/]\s*' + _AWARD + r')?\s*'
+         r'(?:[（(][^）)\n]{0,12}[）)])?\s*(?:结果|公告|公示|通知书)'
+         r'|(?:采购|招标|评标|比选|谈判|磋商|询价|竞价)结果(?:公告|公示)?'
+         r'|结果(?:公告|公示))', "中标结果"),
         ("采购意向|采购预告", "采购意向"), ("招标计划|采购计划", "招标计划"),
         ("采购需求|需求公示", "采购需求"), ("资格预审|资格预审查", "资格预审"),
         ("磋商", "竞争性磋商"), ("谈判", "竞争性谈判"), ("单一来源", "单一来源"),
@@ -62,5 +82,4 @@ DISCOVERY_TYPES = tuple(kind for kind in NOTICE_TYPES if kind not in RESULT_TYPE
 
 def is_result_notice(title, notice_type=''):
     """Exclude award/result notices even when a correction has another type."""
-    return notice_type in RESULT_TYPES or bool(re.search(
-        r'中标|成交|定标|结果公告|结果公示|采购结果|招标结果|合同公告|合同公示|合同签订|履约验收|验收公告|验收结果', title or ''))
+    return notice_type in RESULT_TYPES or bool(RESULT_NOTICE_PATTERN.search(title or ''))

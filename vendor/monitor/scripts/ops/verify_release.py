@@ -1,4 +1,10 @@
-"""Check the complete file inventory and hashes of an unpacked release."""
+"""Check the complete file inventory and hashes of an unpacked release.
+
+Manifest keys are always POSIX paths (``/`` separators), independent of the
+platform that built the archive. A manifest that contains backslashes, or any
+path that is not already in canonical POSIX form, is rejected on every
+platform so a Windows-built manifest cannot slip through Linux verification.
+"""
 import argparse
 import hashlib
 import json
@@ -25,8 +31,11 @@ def verified_manifest(root):
         raise ValueError('发布清单缺少文件')
     expected_dirs = {Path('.')}
     for name, digest in files.items():
+        if not isinstance(name, str) or '\\' in name:
+            raise ValueError('发布清单包含不允许的路径')
         relative = Path(name)
-        if (relative.is_absolute() or not relative.parts or relative.as_posix() != name
+        if (relative.is_absolute() or relative.anchor or re.match(r'^[A-Za-z]:', name)
+                or not relative.parts or relative.as_posix() != name
                 or '..' in relative.parts or relative.suffix in ('.db', '.log', '.env')
                 or 'runtime' in relative.parts or name == MANIFEST):
             raise ValueError('发布清单包含不允许的路径')

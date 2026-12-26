@@ -1,0 +1,107 @@
+{
+  "source": "guizhou",
+  "keyword": "消防设施维保",
+  "pages": 1,
+  "listed": 4,
+  "saved": 4,
+  "skipped": 0,
+  "filtered": 0,
+  "no_award_data": 0,
+  "entries": 7,
+  "errors": [],
+  "notices": [
+    {
+      "id": "gz-a75b67dfb61e99894c65d833",
+      "title": "铜仁市人民医院消防设施维保及值守项目的中标(成交)结果公告",
+      "published_at": "2026-12-07 15:40",
+      "suppliers": [
+        "贵州淼盾消防科技有限公司"
+      ],
+      "amounts": [
+        "总价形式报价:1688800.00(元)"
+      ]
+    },
+    {
+      "id": "gz-d8d3e6c01028ee2c6c816ab6",
+      "title": "遵义市第一人民医院两院区（凤凰、桃溪）消防设施维保、消防值班巡查的中标(成交)结果公告",
+      "published_at": "2025-11-26 16:18",
+      "suppliers": [
+        "贵州习升厚发科技有限公司"
+      ],
+      "amounts": [
+        "总价形式报价:3780000.00(元)"
+      ]
+    },
+    {
+      "id": "gz-250c705f83c076a9b30483e9",
+      "title": "贵州农业职业学院委托第三方消防维保公司对校园消防设施维保服务及消防控制室值班服务 中标(成交)结果公告",
+      "published_at": "2025-07-09 16:14",
+      "suppliers": [
+        "贵州太峰消防技术有限公司"
+      ],
+      "amounts": [
+        "投标报价: 1188000.00元"
+      ]
+    },
+    {
+      "id": "gz-6ff68c3d8ad8cf02afd2031c",
+      "title": "贵州医科大学附属医院消防设施维保项目的中标(成交)结果公告",
+      "published_at": "2024-08-08 15:25",
+      "suppliers": [
+        "贵州世纪恒锐消防技术服务有限公司",
+        "贵州卓城消防技术服务有限公司",
+        "贵州天炜煜系统技术有限公司",
+        "贵州泓云智茂消防技术服务有限公司"
+      ],
+      "amounts": [
+        "品目1：第一片区消防维保:352849.20(元)",
+        "品目2：第二片区消防维保:293789.40(元)",
+        "品目3：第三片区消防维保:295319.85(元)",
+        "品目4：消防室值守:1690560.00(元)"
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "articleId": "j1THUlJo96/XG07Jq9IpIg==",
+      "notice_id": "gz-6ff68c3d8ad8cf02afd2031c",
+      "supplier": "贵州世纪恒锐消防技术服务有限公司",
+      "code": "amount_unit_missing"
+    },
+    {
+      "articleId": "j1THUlJo96/XG07Jq9IpIg==",
+      "notice_id": "gz-6ff68c3d8ad8cf02afd2031c",
+      "supplier": "贵州卓城消防技术服务有限公司",
+      "code": "amount_unit_missing"
+    },
+    {
+      "articleId": "j1THUlJo96/XG07Jq9IpIg==",
+      "notice_id": "gz-6ff68c3d8ad8cf02afd2031c",
+      "supplier": "贵州天炜煜系统技术有限公司",
+      "code": "amount_unit_missing"
+    },
+    {
+      "articleId": "j1THUlJo96/XG07Jq9IpIg==",
+      "notice_id": "gz-6ff68c3d8ad8cf02afd2031c",
+      "supplier": "贵州泓云智茂消防技术服务有限公司",
+      "code": "amount_unit_missing"
+    }
+  ],
+  "aborted": false,
+  "rate_limited": false,
+  "abort_reason": "",
+  "cooldown_until": "",
+  "retry_after": 0,
+  "http_status": null,
+  "resumed": false,
+  "cursors": {
+    "result": {
+      "window_start": "2024-01-01",
+      "window_end": "2026-12-26",
+      "next_page": 1,
+      "exhausted": true,
+      "watermark": "2026-12-26",
+      "cooldown_until": null
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-25",
+  "scope": "复审 Wave 0 + Wave 1 整改、测试与验证",
+  "implementation": {
+    "backend": [
+      "manual ops run retry_at NULL 500 fixed",
+      "old /api/schedule mapped to Profile when active (managed_by=profile)",
+      "strict auto allows Profile primary sources; tick errors recorded",
+      "single-due source uses Profile pages",
+      "verified channel 60m schedule no longer overrides Profile 10/15m",
+      "partial failures produce source_failing alerts instead of clearing them",
+      "primary-source cooldown keep-enabled independent of region env",
+      "read-only get_profile no DB insert",
+      "backup env configured missing component fail-closed",
+      "backup health scan moved out of write transaction and cached (default 300s)",
+      "v3 restore stages components before publish and rolls back on failure",
+      "alert contact name-only edit preserves pending/cursor",
+      "manual bulk respects non-429 retry_at cooldown"
+    ],
+    "awards": [
+      "万元/亿元 header units converted correctly; no-unit amounts unknown+warning",
+      "winning amount columns preferred over bid quotation columns",
+      "total price not double-counted with breakdown; rate/% mixed amounts non-summable",
+      "contract/both category supported; 中标（成交）公告 bracket variants recognized",
+      "persistent incremental cursor in award_collect_state",
+      "429/403 Retry-After cooldown aborts round and preserves cursor"
+    ],
+    "collector": [
+      "Guizhou trade collector skips bad rows with warnings; >50% bad rows rejects page",
+      "valid URL allows extra query; duplicate page/date window/empty page failures retained"
+    ],
+    "frontend": [
+      "ops times rendered as Asia/Shanghai (8h bug fixed)",
+      "audit button wired to /api/admin/audit?limit=100",
+      "old auto-update form disabled/explained when Profile managed",
+      "awards invalid date/request error clears stale stats/ranking/count/pagination",
+      "ops polling/action race and double-POST guarded",
+      "collection-ops route guard for non admin/operator",
+      "member form hidden; operator source actions rendered by can_manage",
+      "live role/source access changes refresh UI; refreshMeta preserves configs",
+      "collection status scope prefix preserved on poll",
+      "awards safeURL whitelist + focus/contrast polish"
+    ],
+    "docker_release": [
+      ".dockerignore excludes work/deliverables/.git/research/runtime/*.pw/*.db-wal/shm/env",
+      "release required inventory includes awards.py/collection_ops.py/egress.py/awards.js/collection-ops.js/browser lock",
+      "compose extra_hosts host.docker.internal:host-gateway; default egress direct, local docker/.env overrides proxy; cookie secure local default 0; extra_hosts; maintenance/artifact build targets",
+      "runtime-browser uses hashed deploy/browser-requirements.lock, pip check, selenium 4.55.0 assertion"
+    ]
+  },
+  "tests": {
+    "targeted_pytest": "91 passed, 1 warning, 160 subtests passed in 27.22s",
+    "full_pytest": "517 passed, 1 skipped, 1 warning, 736 subtests passed in 370.27s",
+    "compile_js": "compileall + node --check all passed",
+    "release_build": {
+      "command": "python scripts/build_release.py --destination work/release-wave01",
+      "artifact": "work/release-wave01/BidMonitor-Enterprise-2.3.1.tar.gz",
+      "size_bytes": 955875,
+      "sha256": "ba48c7c862d68fd50948943714883f60c5b1886bd41b6b8b1e8682a334904394",
+      "verify_release": "发布校验通过：2.3.1",
+      "dist_replaced": true
+    }
+  },
+  "docker": {
+    "images_rebuilt": ["bidmonitor-ai:runtime", "bidmonitor-ai:runtime-browser"],
+    "runtime_browser_build_note": "deb.debian.org direct fetch failed in BuildKit; build succeeded via host Clash proxy build args --add-host=host.docker.internal:host-gateway --build-arg HTTP_PROXY/HTTPS_PROXY=http://host.docker.internal:7897",
+    "sensitive_path_check": {
+      "runtime": "BAD_COUNT 0; new modules present",
+      "runtime-browser": "BAD_COUNT 0; new modules present"
+    },
+    "running_container": "bidmonitor-ai-build-runtime-browser-1 recreated with new image, port 8766->8765, health ready=true"
+  },
+  "live_browser_check": {
+    "url": "http://127.0.0.1:8766",
+    "login": "admin",
+    "js_errors": [],
+    "ops_panel": "调度线程运行中；Profile guizhou/贵州 激活；告警 1 条（direct-gov-52 限流 warning，真实 429 冷却中）；时间显示为北京时间 2026-12-25 15:43:18；来源行 direct-trade-52 success 37次/24h 100% 新增4718；direct-gov-52 blocked 冷却中",
+    "settings": "旧自动更新表单显示接管说明并禁用；最近操作按钮加载审计表正常（登录/接口请求等）",
+    "awards": "日期非法时统计/排行/计数/公告清空，错误提示“开始日期不能晚于结束日期”",
+    "screenshots": [
+      "docs/acceptance-evidence/wave01-ops-2026-12-25.png",
+      "docs/acceptance-evidence/wave01-settings-2026-12-25.png",
+      "docs/acceptance-evidence/wave01-awards-2026-12-25.png"
+    ]
+  },
+  "remaining": [
+    "apt chromium/chromium-driver not hard-pinned (Debian rolling); record only",
+    "docker test/release images not rebuilt in this run; host full pytest + release package verified",
+    "P2 items not in Wave0/1 scope remain (e.g. budget/backup alerts already implemented earlier; awards access/raw PII, proxy SSRF residual, alert contact/other P2)"
+  ]
+}

@@ -99,8 +99,22 @@ python -m apps.workbench.bidmonitor_workbench.customer_receipts \
 
 公网部署时设置 `BIDMONITOR_PUBLIC_ORIGIN` 为客户 HTTPS 源地址。按路径提供预览时使用 `BIDMONITOR_CUSTOMER_PREFIX=/notices`。付费客户环境应仅向客户开放预览服务，团队后台供运营人员通过私有入口使用。
 
-## 采集中断后的恢复
+## 从桌面版迁移
 
+桌面版 1.7.6 已停止抓取，采集统一由本工作台负责。桌面版仍可启动查看历史数据与导出来源配置，但「开始监控 / 立即检索」会提示迁移、不再访问网站。
+
+在采集服务器上导入旧配置（读取桌面的 `user_config.json`，自动尝试 `original_desktop/`、`runtime/desktop/` 或 `BIDMONITOR_DESKTOP_HOME`）：
+
+```sh
+python -m apps.workbench.bidmonitor_workbench.manage import-desktop --dry-run
+python -m apps.workbench.bidmonitor_workbench.manage import-desktop --database /var/lib/bidmonitor/data/bids.db
+```
+
+导入结果是**停用状态的草稿来源**，不会立即参与采集。请在工作台「数据与成员 → 来源模板与栏目规则」为每个来源添加栏目，试采读到带发布日期的公告后发布；未发布的栏目只用于试采。批量导入仍按原规则去重，重复地址会跳过。
+
+如需一次性对照旧采集结果，可临时设置 `BIDMONITOR_DESKTOP_COLLECT=1` 启动桌面版抓取；该开关仅用于验证，后续版本将移除。
+
+## 采集中断后的恢复
 已提交的公告、线索和跟进记录保存在实例数据目录的 `data/bids.db`。进程异常退出或电脑关机后，使用原来的数据目录启动即可读取这些记录。启用连续采集时，后台服务会自动接着处理未完成的来源，电脑关机期间暂停。
 
 从 2.1.3 开始，自动采集每轮的待处理来源和完成状态也保存在业务库里。处理到一半的来源会重试。提供分页或日期游标的来源可以使用上一次已保存的位置，其他来源可能重读部分页面。相同公告按原始链接去重。旧版升级时只能利用留在磁盘上的进度证据，状态不确定的来源会重新检查。

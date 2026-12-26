@@ -15,6 +15,26 @@ const workbenchAlerts = (() => {
   let refreshSeq = 0;
   let previewSeq = 0;
 
+  // Idempotency key only (never a security token): prefer randomUUID, then getRandomValues v4, then timestamp fallback.
+  function createKeyValue() {
+    try {
+      if (typeof crypto !== 'undefined' && crypto) {
+        if (typeof crypto.randomUUID === 'function') {
+          try { return crypto.randomUUID(); } catch { /* fall through */ }
+        }
+        if (typeof crypto.getRandomValues === 'function') {
+          const bytes = new Uint8Array(16);
+          crypto.getRandomValues(bytes);
+          bytes[6] = (bytes[6] & 0x0f) | 0x40;
+          bytes[8] = (bytes[8] & 0x3f) | 0x80;
+          const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+          return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+        }
+      }
+    } catch { /* use timestamp fallback */ }
+    return 'key-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  }
+
   function parseWords(field) {
     const existing = editing?.[field.name] || [];
     if (field.value === existing.join('\n')) return existing;
@@ -104,28 +124,32 @@ const workbenchAlerts = (() => {
 
   function open(contact = null) {
     if (saving || !config || currentAccount?.role !== 'admin') return;
-    previewSeq++;
-    form.reset();
-    for (const name of ['include_words', 'exclude_words']) form.elements[name].setCustomValidity('');
-    editing = contact;
-    createKey = contact ? null : crypto.randomUUID();
-    if (contact) {
-      form.elements.name.value = contact.name;
-      form.elements.enabled.checked = contact.enabled;
-      form.elements.include_words.value = contact.include_words.join('\n');
-      form.elements.exclude_words.value = contact.exclude_words.join('\n');
-      form.elements.ai_prompt.value = contact.ai_prompt;
-      for (const key of Object.keys(channels)) form.elements[key].value = contact.channels[key] || '';
+    try {
+      previewSeq++;
+      form.reset();
+      for (const name of ['include_words', 'exclude_words']) form.elements[name].setCustomValidity('');
+      editing = contact;
+      createKey = contact ? null : createKeyValue();
+      if (contact) {
+        form.elements.name.value = contact.name;
+        form.elements.enabled.checked = contact.enabled;
+        form.elements.include_words.value = contact.include_words.join('\n');
+        form.elements.exclude_words.value = contact.exclude_words.join('\n');
+        form.elements.ai_prompt.value = contact.ai_prompt;
+        for (const key of Object.keys(channels)) form.elements[key].value = contact.channels[key] || '';
+      }
+      element('alertDialogTitle').textContent = contact ? '编辑预警联系人' : '添加预警联系人';
+      element('alertDelete').hidden = !contact;
+      element('alertActivationHint').textContent = config.outbound_enabled
+        ? '启用或修改后，按新配置筛选此后入库的公告。停用或修改时，已开始处理的通知仍可能送达。'
+        : '服务器外发已关闭，目前可将联系人保存为停用状态。';
+      element('alertPreviewResults').replaceChildren();
+      showFormError();
+      dialog.showModal();
+      form.elements.name.focus();
+    } catch (error) {
+      toast('无法打开联系人表单：' + (error && error.message ? error.message : '未知错误') + '。请刷新后重试。', true);
     }
-    element('alertDialogTitle').textContent = contact ? '编辑预警联系人' : '添加预警联系人';
-    element('alertDelete').hidden = !contact;
-    element('alertActivationHint').textContent = config.outbound_enabled
-      ? '启用或修改后，按新配置筛选此后入库的公告。停用或修改时，已开始处理的通知仍可能送达。'
-      : '服务器外发已关闭，目前可将联系人保存为停用状态。';
-    element('alertPreviewResults').replaceChildren();
-    showFormError();
-    dialog.showModal();
-    form.elements.name.focus();
   }
 
   async function preview() {

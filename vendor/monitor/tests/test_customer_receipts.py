@@ -1,3 +1,4 @@
+import os
 import secrets
 import sqlite3
 import subprocess
@@ -5,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -38,7 +40,8 @@ class CustomerReceiptTests(unittest.TestCase):
         self.assertFalse(self.access.authorized(self.bob, 'notice1'))
         self.assertFalse(self.access.authorized(self.alice, 'notice2'))
         self.assertNotIn(self.alice.encode(), self.path.read_bytes())
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        if os.name == 'posix':
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
     def test_pending_limit_and_unconfirmed_or_missing_requests(self):
         orders = [self.access.request(self.alice, f'p{i}') for i in range(32)]
@@ -62,11 +65,11 @@ class CustomerReceiptTests(unittest.TestCase):
         self.assertTrue(self.access.authorized(self.bob, 'n2'))
         foreign = self.path.with_name('business.db')
         foreign.touch(mode=0o600)
-        with sqlite3.connect(foreign) as db:
+        with closing(sqlite3.connect(foreign)) as db, db:
             db.execute('CREATE TABLE projects(id)')
         with self.assertRaises(ValueError):
             CustomerAccess(foreign)
-        with sqlite3.connect(foreign) as db:
+        with closing(sqlite3.connect(foreign)) as db:
             self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(), [('projects',)])
 
     def test_global_creation_cap_allows_existing_requests_and_expires(self):

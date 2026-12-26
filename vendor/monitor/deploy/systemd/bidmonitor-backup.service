@@ -10,6 +10,17 @@ Group=bidmonitor
 WorkingDirectory=/opt/bidmonitor/current
 EnvironmentFile=/etc/bidmonitor/workbench.env
 ExecStart=/opt/bidmonitor/current/.venv/bin/python -m apps.workbench.bidmonitor_workbench.manage backup --destination /var/backups/bidmonitor --retention 7
+# Optional format-v3 components are read from the paths below (set them in
+# /etc/bidmonitor/workbench.env if they differ):
+#   BIDMONITOR_PRIORITY_DB=/var/lib/bidmonitor-priority/pilot.db     (+ pilot.db.pages sidecar)
+#   BIDMONITOR_CUSTOMER_ACCESS_DB=/var/lib/bidmonitor-customer/access.db
+# The attachments tree defaults to /var/lib/bidmonitor/attachments.
+# The target environment must grant the bidmonitor service user read access to
+# these files/directories (and traversal on their parent paths).  ReadOnlyPaths
+# below makes the read-only intent explicit; the leading '-' keeps systemd from
+# failing when an optional component directory is not deployed.  Update both
+# the env file and this unit when component locations change, then re-run a
+# backup/verify drill on the target host (systemd itself was not testable here).
 UMask=0077
 Nice=15
 IOSchedulingClass=idle
@@ -18,3 +29,4 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/backups/bidmonitor /var/lib/bidmonitor/data
+ReadOnlyPaths=-/var/lib/bidmonitor-priority -/var/lib/bidmonitor-customer -/var/lib/bidmonitor/attachments

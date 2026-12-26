@@ -1,7 +1,6 @@
 """Compare independent official list entries against a read-only workbench snapshot."""
 import argparse
 import csv
-import hashlib
 import json
 import os
 import re
@@ -19,6 +18,8 @@ from bs4 import BeautifulSoup
 
 from .collectors.listing_cache import read_official_sample, read_snapshot
 from .storage.availability import CHINA_TIME
+from .storage.notice_aliases import existing_project_id, url_keys
+from .storage.taxonomy import classify_notice, is_result_notice
 
 
 EXACT = '已收录原文'
@@ -26,7 +27,6 @@ REVIEW = '同标题同日待核实'
 MISSING = '未查到原文'
 EXCLUDED = '结果类不计入'
 HEADERS = ('栏目', '官网列表', '官网日期', '官网标题', '官网原文', '对照结果')
-RESULT = re.compile(r'中标(?:结果|候选人|公示|公告)|成交(?:结果|候选人|公示|公告)|采购结果公告|评标结果公示')
 
 
 def list_entries(html, final, channel):
@@ -67,12 +67,25 @@ def list_entries(html, final, channel):
 
 def compare(db, entry):
     _, _, day, title, url = entry
-    if RESULT.search(title):
+    if is_result_notice(title, classify_notice(title)):
         return EXCLUDED
-    rest = url.split('://', 1)[1]
-    ids = tuple(hashlib.sha256((scheme + rest).encode()).hexdigest() for scheme in ('http://', 'https://'))
-    if db.execute('SELECT 1 FROM projects WHERE id IN (?,?) AND search_visible=1', ids).fetchone():
-        return EXACT
+    original = url if urlsplit(url).fragment.startswith(('/', '!/')) else urldefrag(url)[0]
+    candidates = [original]
+    if original.startswith(('http://', 'https://')):
+        rest = original.split('://', 1)[1]
+        candidates += ['http://' + rest, 'https://' + rest]
+    for candidate in dict.fromkeys(candidates):
+        raw, stable = url_keys(candidate)
+        try:
+            project_id = existing_project_id(db, raw, stable)
+        except sqlite3.OperationalError:
+            # Older read-only snapshots may not have the alias table yet.
+            row = db.execute('SELECT id FROM projects WHERE id IN (?,?) ORDER BY rowid LIMIT 1',
+                             (raw, stable)).fetchone()
+            project_id = row[0] if row else None
+        if project_id and db.execute('SELECT 1 FROM projects WHERE id=? AND search_visible=1',
+                                     (project_id,)).fetchone():
+            return EXACT
     if day and db.execute('SELECT 1 FROM projects WHERE search_visible=1 AND title=? AND substr(published_at,1,10)=? LIMIT 1',
                           (title, day)).fetchone():
         return REVIEW

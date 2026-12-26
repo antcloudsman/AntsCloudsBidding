@@ -138,7 +138,9 @@ def collect_window(source, stop, pages, read, allow_empty=False):
                 if bounds and any(not bounds['start'] <= r['published_at'][:10] <= bounds['end'] for r in items):
                     raise FeedUnavailable('省站未按日期筛选，保留补采进度', 'needs_adapter')
                 signature = '|'.join(r['url'] for r in items)
-                if number > 1 and signature and signature == (bounds.get('signature') if bounds else previous):
+                if number > 1 and signature and (
+                        signature == previous
+                        or signature == (bounds.get('signature') if bounds else None)):
                     raise FeedUnavailable('省站重复返回同一页，保留进度', 'needs_adapter')
                 rows.update({r['url']: r for r in items})
                 checked += 1

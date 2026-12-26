@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-24",
+  "feature": "贵州专用定时增量采集与限流告警面板（首版实现）",
+  "environment": "Docker bidmonitor-ai:runtime + host Clash Verge proxy (host.docker.internal:7897)",
+  "env": {
+    "BIDMONITOR_WORKBENCH_HOME": "/data",
+    "BIDMONITOR_COOKIE_SECURE": "0",
+    "BIDMONITOR_EGRESS_MODE": "proxy",
+    "BIDMONITOR_EGRESS_PROXY": "http://host.docker.internal:7897",
+    "BIDMONITOR_COLLECT_REGION": "贵州",
+    "BIDMONITOR_REGION_PRIMARY_ONLY": "1",
+    "BIDMONITOR_GUIZHOU_OPS": "1"
+  },
+  "profile": {
+    "direct-trade-52": {"interval_minutes": 10, "pages": 3, "max_rpm": 12, "cooldown_minutes": 60},
+    "direct-gov-52": {"interval_minutes": 15, "pages": 2, "max_rpm": 8, "cooldown_minutes": 60}
+  },
+  "auto_collection_result": {
+    "trigger": "scheduler thread started the Guizhou profile automatically (no manual collect call)",
+    "sources": 2, "completed": 2, "failed": 0, "new_projects": 591,
+    "direct_trade_52": {"status": "success", "enabled": true, "runs_24h": 1, "success_rate_24h": 1.0,
+                         "new_24h": 336, "avg_duration_ms_24h": 77366, "rate_limited_24h": 0},
+    "direct_gov_52": {"status": "success", "enabled": true, "runs_24h": 1, "success_rate_24h": 1.0,
+                       "new_24h": 255, "avg_duration_ms_24h": 120057, "rate_limited_24h": 0},
+    "alerts_open": 0, "runs_api_count": 2
+  },
+  "panel_browser_check": {
+    "url": "http://127.0.0.1:18771/#collection-ops",
+    "stats": ["调度线程 运行中", "贵州自动采集 已启用", "活跃告警 0", "当前轮次 空闲"],
+    "source_rows": 2, "alerts_text": "当前没有未解决的采集告警。", "runs_rows": 2, "js_errors": [],
+    "screenshot": "docs/acceptance-evidence/guizhou-ops-panel-2026-12-24.png"
+  },
+  "tests": {
+    "pytest": "456 passed, 1 skipped, 580 subtests passed",
+    "new_tests": "tests/test_collection_ops.py 9 passed (including budget/backup alerts, prune and local HTTP webhook delivery)",
+    "cli_report": "manage collection-ops-report --database work/guizhou-ops-drill/data/bids.db -> profile=guizhou, sources=2, alerts=0, direct-trade-52 run=1 new=336, direct-gov-52 run=1 new=255"
+  },
+  "notes": [
+    "Profile scheduler active => existing global auto-update tick is bypassed; only Guizhou profile entry runs automatic collection.",
+    "API permissions verified: admin read/write, operator read-only, member/viewer 403.",
+    "Optional webhook BIDMONITOR_OPS_ALERT_WEBHOOK not configured in this drill; alert state-machine unit tested.",
+    "Real drill run had no 429; 429 path/fixtures covered by unit tests."
+  ]
+}

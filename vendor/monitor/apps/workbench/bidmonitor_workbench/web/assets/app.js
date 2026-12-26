@@ -7,6 +7,8 @@ const prettyTime = value => value ? new Date(value).toLocaleString('zh-CN', {hou
 const state = {meta:null, page:'search', offset:0, total:0, project:null, tab:'article', searchSeq:0, detailSeq:0, leadSeq:0, running:false};
 const selectedNoticeTypes = new Set();
 let toastTimer, currentAccount=null, csrfToken='', catalogueLoadedAt=0, sourceDetailsLoading=false;
+let opsProfileActive = null, opsProfileProbedAt = 0, opsProfileProbePending = false;
+let identityCheckAt = 0, identitySyncing = false;
 const sourceDetails=new Map();
 function hasSourceAccess() {
   return currentAccount?.role === 'admin' || currentAccount?.source_access === true;
@@ -23,16 +25,34 @@ function sourceLink(url, text) {
   const href = safeURL(url);
   return href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text || url)}</a>` : '暂无原文链接';
 }
+function clearDialogStatus(dialog) {
+  if (!dialog) return;
+  for (const node of $$('.dialog-status', dialog)) { node.hidden = true; node.textContent = ''; node.classList.remove('error'); }
+}
 function toast(message, error = false) {
   const el = $('#toast'); el.textContent = message; el.classList.toggle('error', error); el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, error ? 8000 : 4000);
+  const status = document.querySelector('dialog[open] .dialog-status');
+  if (status) { status.textContent = message; status.classList.toggle('error', error); status.hidden = false; }
+}
+window.workbenchCurrentRole = () => currentAccount?.role || '';
+async function fetchWithTimeout(url, options = {}, timeout = 30000) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  if (controller) timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    return await fetch(url, {...options, ...(controller ? {signal: controller.signal} : {})});
+  } catch (error) {
+    if (error && error.name === 'AbortError') throw new Error('请求超时，请稍后重试');
+    throw error;
+  } finally { clearTimeout(timer); }
 }
 async function api(path, method = 'GET', body) {
   let response;
   const timeout = method === 'POST' && path === '/api/admin/alerts/review' ? 110000 : 30000;
   for (let attempt = 0; ; attempt++) {
     try {
-      response = await fetch(path, {method, signal:AbortSignal.timeout(timeout), headers:{...(body === undefined ? {} : {'Content-Type':'application/json'}), ...(method !== 'GET' ? {'X-CSRF-Token':csrfToken} : {})}, body:body === undefined ? undefined : JSON.stringify(body)});
+      response = await fetchWithTimeout(path, {method, headers:{...(body === undefined ? {} : {'Content-Type':'application/json'}), ...(method !== 'GET' ? {'X-CSRF-Token':csrfToken} : {})}, body:body === undefined ? undefined : JSON.stringify(body)}, timeout);
       break;
     } catch (error) {
       if (method !== 'GET' || attempt >= 1) throw new Error('连接暂时中断，请稍后重试');
@@ -45,7 +65,10 @@ async function api(path, method = 'GET', body) {
     const message = Array.isArray(data.detail) ? data.detail.map(e => `${e.loc.at(-1)}：${e.msg}`).join('；') : data.detail;
     const error = new Error(message || `请求失败（${response.status}），请检查服务后重试`); error.status = response.status; throw error;
   }
-  if (method !== 'GET' && path.startsWith('/api/sources') && response.ok) { catalogueLoadedAt=0; sourceDetails.clear(); await loadCatalogue(true); }
+  if (method !== 'GET' && path.startsWith('/api/sources') && response.ok) {
+    catalogueLoadedAt=0; sourceDetails.clear();
+    try { await loadCatalogue(true); } catch { toast('已保存，但来源列表刷新失败，请重试刷新'); }
+  }
   return data;
 }
 async function busy(button, action) {
@@ -174,12 +197,16 @@ async function refreshMeta() {
   if (meta.source_access_revision !== undefined) currentAccount.source_access_revision = meta.source_access_revision;
   const drafts = grantsChanged ? followDrafts() : null;
   const accessChanged = updateAccess(meta.source_access);
+  // Keep the already-loaded source catalogue for admins/source managers while access is
+  // unchanged; losing source access clears it, regaining access forces a fresh load.
+  if (accessChanged && hasSourceAccess()) catalogueLoadedAt = 0;
   document.body.dataset.libraryReadOnly = String(!!meta.library_read_only);
   syncServiceUptime(meta.library_read_only ? null : uptime_seconds);
   meta.source_configs = hasSourceAccess() ? state.meta?.source_configs || [] : [];
   lastMetaRefresh = Date.now();
   const unchanged = JSON.stringify(meta) === JSON.stringify(state.meta);
   state.meta = meta; state.running = meta.collection.running;
+  probeOpsProfile();
   if (unchanged && !accessChanged && !grantsChanged) return meta;
   $('#navProjects').textContent = meta.projects; $('#navLeads').textContent = meta.leads;
   const stats = [ ['全库已收录公告', meta.projects, '仅展示招采信息，排除中标成交公告', '▤'], ['当前来源行业', $('#industry').value || $('#sourceSector').value || '全部行业', '网站范围随行业同步收紧', '≡'], ['团队跟进中', meta.leads - ['成交','失标','放弃'].reduce((n,s) => n + (meta.stages[s] || 0),0), '从发现到投标统一管理', '↗'], ['到期未完成', meta.due, '已到下次跟进时间的线索', '◷'] ];
@@ -197,7 +224,7 @@ async function refreshMeta() {
   selectOptions($('#newNoticeType'), meta.notice_types, null, $('#newNoticeType').value || '招标公告');
   $('#memberList').innerHTML = meta.members.length ? meta.members.map(m => `<span class="member-pill">${esc(m)}</span>`).join('') : '<span class="muted">尚无团队成员。</span>';
   $('#timezoneInfo').textContent = `本机时区：${meta.timezone}。下次跟进时间按本机时间判断，不会自动发送通知。`;
-  $('#collectionStatus').textContent = (meta.collection.scope_label && !meta.collection.message.includes('范围：') ? '范围：'+meta.collection.scope_label+'；' : '') + meta.collection.message;
+  $('#collectionStatus').textContent = formatCollectionStatus(meta.collection);
   for (const id of ['collectButton','settingsCollect']) { const el = $('#' + id); el.disabled = meta.collection.running; el.textContent = meta.collection.running ? '正在采集…' : id === 'collectButton' ? '↻ 采集最新公告' : '开始采集'; }
   $('#stopCollect').disabled = !meta.collection.running;
   if (hasSourceAccess()) $('#runList').innerHTML = meta.runs.length ? meta.runs.map(r => `<div class="run-row">${tag({success:'采集完成',error:'采集失败',stopped:'已停止',empty:'窗口内无公告',partial:'部分失败',needs_adapter:'待适配',blocked:'访问受限',interrupted:'上次中断'}[r.status] || r.status, r.status === 'success' ? 'green' : 'orange')}<div>${esc(r.source)}<small>${esc(r.message)}</small></div><span class="muted">${esc(prettyTime(r.created_at))}</span></div>`).join('') : '<div class="notice">暂无采集记录。</div>';
@@ -213,6 +240,9 @@ async function refreshMeta() {
     $('#leadRows').replaceChildren();
     workbenchPersonal.clearResults();
     await route();
+    if (accessChanged && hasSourceAccess()) {
+      try { await loadCatalogue(true); if (state.page === 'settings') renderSources(); } catch { /* 下一轮轮询重试 */ }
+    }
     if ($('#projectDialog').open && $('#projectForm').dataset.editing) clearProjectEdit();
     if (drafts && drafts.project === state.project?.id) {
       drafts.fields.forEach(([id, name, value]) => { const field = document.getElementById(id)?.elements.namedItem(name); if (field) field.value = value; });
@@ -368,30 +398,50 @@ async function route() {
   if ($('#detailDialog').open) $('#detailDialog').close();
   const showAlerts = (hash === 'alerts' || hash === 'settings/alerts') && currentAccount?.role === 'admin';
   const previousPage = state.page;
-  const valid = ['search','leads','settings'].includes(hash) || workbenchPersonal.isPersonalPage(hash);
-  state.page = showAlerts ? 'settings' : valid ? hash : 'search';
+  const valid = ['search','awards','collection-ops','leads','settings'].includes(hash) || workbenchPersonal.isPersonalPage(hash);
+  const opsAllowed = ['admin','operator'].includes(currentAccount?.role);
+  const awardsDenied = hash === 'awards' && !opsAllowed;
+  const opsDenied = hash === 'collection-ops' && !opsAllowed;
+  state.page = showAlerts ? 'settings' : (awardsDenied || opsDenied) ? 'search' : valid ? hash : 'search';
+  if (awardsDenied) {
+    // 中标分析仅 admin/operator 可读：其他角色直达时回落标讯搜索并提示（后端接口同样会 403）。
+    if (location.hash === '#awards') history.replaceState(null, '', '#search');
+    toast('当前账号无权访问「中标分析」，已返回标讯搜索', true);
+  }
+  if (opsDenied) {
+    // 非管理员/运营直达采集监控：回落到标讯搜索并提示（后端接口同样会 403）。
+    if (location.hash === '#collection-ops') history.replaceState(null, '', '#search');
+    toast('当前账号无权访问「贵州采集监控」，已返回标讯搜索', true);
+  }
   const section = workbenchPersonal.isPersonalPage(state.page) ? 'personal' : state.page;
   $$('.page').forEach(el => el.classList.toggle('active', el.id === 'page-'+section));
   $$('[data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === state.page));
-  $('#breadcrumb').textContent = {search:'标讯搜索',subscriptions:'我的订阅',favorites:'我的收藏',leads:'线索跟进',settings:'数据与成员'}[state.page];
+  $('#breadcrumb').textContent = {search:'标讯搜索',awards:'中标分析','collection-ops':'贵州采集监控',subscriptions:'我的订阅',favorites:'我的收藏',leads:'线索跟进',settings:'数据与成员'}[state.page];
   if (workbenchPersonal.isPersonalPage(state.page)) await workbenchPersonal.loadPage({reloadList:true, reset:previousPage !== state.page});
   if (state.page === 'search') await search();
   if (state.page === 'leads') await loadLeads();
+  if (state.page === 'awards' && typeof window.loadAwardsPage === 'function') await window.loadAwardsPage();
+  if (state.page === 'collection-ops' && typeof window.loadCollectionOpsPage === 'function') await window.loadCollectionOpsPage();
   if (state.page === 'settings' && state.meta) {
     if (showAlerts) $('#alertsPanel').scrollIntoView({block:'start'});
-    await Promise.all([
-      workbenchAlerts.refresh(),
-      loadAccounts(),
-      loadRequests(),
-      loadCatalogue(true).then(() => { if (state.page === 'settings') renderSources(); })
-        .catch(error => { $('#sourceList').textContent = error.message; })
-    ]);
+    const settingsError = $('#settingsError');
+    if (settingsError) { settingsError.hidden = true; settingsError.textContent = ''; }
+    const tasks = [
+      ['智能预警', () => workbenchAlerts.refresh()],
+      ['账号与健康信息', () => loadAccounts()],
+      ['公告解锁申请', () => loadRequests()],
+      ['来源目录', () => loadCatalogue(true).then(() => { if (state.page === 'settings') renderSources(); })],
+      ['来源模板与栏目', () => openChannelPanel()]
+    ];
+    const results = await Promise.allSettled(tasks.map(([, run]) => run()));
+    const failures = results.map((result, index) => result.status === 'rejected' ? `${tasks[index][0]}读取失败：${result.reason?.message || '请稍后重试'}` : '').filter(Boolean);
+    if (failures.length && settingsError) { settingsError.textContent = failures.join('；'); settingsError.hidden = false; }
   }
 }
 function navigateProject(key, tab = 'article') { state.tab = tab; if (location.hash === '#project/'+key) openProject(key); else location.hash = 'project/'+key; }
 async function openProject(key) {
   const sequence = ++state.detailSeq;
-  const dialog = $('#detailDialog'); if (!dialog.open) dialog.showModal();
+  const dialog = $('#detailDialog'); if (!dialog.open) { clearDialogStatus(dialog); dialog.showModal(); }
   $('#detailBody').innerHTML = '<div class="loading">正在打开项目…</div>';
   try { const p = await api('/api/projects/'+encodeURIComponent(key)); if (sequence !== state.detailSeq) return; state.project = p; renderDetail(); dialog.scrollTop = 0; }
   catch (error) { if (sequence === state.detailSeq) $('#detailBody').innerHTML = `<div class="error-box">${esc(error.message)}</div>`; }
@@ -406,23 +456,79 @@ function noticeArticle(project) {
   const facts = fields.map(([label, value]) =>
     `<div class="info-item"><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
   const text = project.content?.trim();
+  const attachments = sourceLocked(project) ? '' : '<div id="detailAttachments" class="attachment-block"></div>';
   return `${facts ? `<dl class="info-grid notice-facts">${facts}</dl>` : ''}
-    <h3>公告正文</h3>${text ? `<p class="article-content">${esc(text)}</p>` : sourceLocked(project) ? '<p class="muted">解锁后可查看完整标题及原文链接。</p>' : '<p class="muted">暂未收录正文。</p>'}`;
+    <h3>公告正文</h3>${text ? `<p class="article-content">${esc(text)}</p>` : sourceLocked(project) ? '<p class="muted">解锁后可查看完整标题及原文链接。</p>' : '<p class="muted">暂未收录正文，可点击上方「抓取正文与附件」。</p>'}${attachments}`;
+}
+async function loadProjectAttachments(key) {
+  const box = $('#detailAttachments');
+  if (!box) return;
+  try {
+    const data = await api('/api/projects/' + encodeURIComponent(key) + '/attachments');
+    if (state.project?.id !== key || !$('#detailAttachments')) return;
+    if (!data.items.length) { box.innerHTML = '<h3>公告附件</h3><p class="muted">暂无附件。</p>'; return; }
+    const labels = {done: '可下载', pending: '排队下载中', failed: '下载失败', skipped: '已跳过'};
+    box.innerHTML = '<h3>公告附件</h3><ul class="attachment-list">' + data.items.map(item => {
+      const name = esc(item.name || '公告附件');
+      const size = item.size ? ` · ${(item.size / 1024).toFixed(0)} KB` : '';
+      const status = labels[item.status] || item.status;
+      return item.status === 'done'
+        ? `<li><a href="/api/attachments/${esc(item.id)}/download">${name}</a><small>${esc(status)}${size}</small></li>`
+        : `<li><span>${name}</span><small>${esc(status)}${item.error ? ' · ' + esc(item.error) : ''}</small></li>`;
+    }).join('') + '</ul>';
+  } catch (error) {
+    box.innerHTML = `<p class="muted">附件列表暂不可用：${esc(error.message)}</p>`;
+  }
 }
 
 function renderDetail() {
   const p = state.project, lead = p.lead, locked = sourceLocked(p);
   const url = locked ? '' : safeURL(p.url);
   const ownerOptions = [''].concat(state.meta?.members || []).map(m => `<option value="${esc(m)}" ${lead?.owner === m ? 'selected' : ''}>${esc(m || '待分配')}</option>`).join('');
-  $('#detailBody').innerHTML = `<div class="detail-head"><div class="card-top">${typeTag(p.notice_type)}${lead ? tag(lead.stage,'green') : tag('尚未加入线索池')}</div><h2>${esc(p.title)}</h2><div class="project-meta">${locked ? '' : `<span>来源 <b>${esc(p.source || '待补全')}</b></span>`}<span>发布 <b>${esc(p.published_at || '日期待补全')}</b></span></div><div class="detail-actions">${locked ? unlockButton(p) : url ? `<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">查看原始公告 ↗</a>` : ''}${lead ? '<button class="button primary" data-tab="follow">进入线索跟进 →</button>' : `<button class="button primary" data-convert="${esc(p.id)}">＋ 加入线索池</button>`}</div></div><div class="detail-tabs"><button data-tab="article" class="${state.tab === 'article' ? 'active' : ''}">公告信息</button><button data-tab="follow" class="${state.tab === 'follow' ? 'active' : ''}">线索跟进${lead ? ' · '+p.notes.filter(n => n.kind === 'note').length : ''}</button></div><section id="detail-article" class="detail-section ${state.tab === 'article' ? 'active' : ''}">${noticeArticle(p)}</section><section id="detail-follow" class="detail-section ${state.tab === 'follow' ? 'active' : ''}">${lead ? `<form id="leadForm"><div class="form-grid"><label>负责人<select name="owner">${ownerOptions}</select></label><label>跟进阶段<select name="stage">${state.meta.stage_options.map(s => `<option ${s === lead.stage ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label><label>优先级<select name="priority">${['普通','重要','紧急'].map(s => `<option ${s === lead.priority ? 'selected' : ''}>${s}</option>`).join('')}</select></label><label>下次跟进（本机时间）<input name="next_followup" type="datetime-local" value="${esc(lead.next_followup)}"></label><label>业务联系人<input name="contact_name" maxlength="100" value="${esc(lead.contact_name)}" placeholder="例如：采购项目负责人"></label><label>联系方式<input name="contact_info" maxlength="300" value="${esc(lead.contact_info)}" placeholder="电话、邮箱或其他联系方式"></label></div><div class="form-footer"><span class="muted">负责人可在“数据与成员”中添加。</span><button type="submit" class="button primary">保存跟进信息</button></div></form><div class="notes"><h3>跟进记录</h3><form class="note-form" id="noteForm"><textarea name="body" required maxlength="10000" placeholder="记录沟通结果、客户需求，以及下一步计划…" aria-label="跟进记录内容"></textarea><button class="button" type="submit">＋ 添加记录</button></form><div class="timeline">${p.notes.map(n => `<div class="timeline-item ${n.kind === 'system' ? 'system' : ''}"><small>${esc(prettyTime(n.created_at))} · ${n.kind === 'system' ? '状态记录' : '沟通记录'}</small><p>${esc(n.body)}</p></div>`).join('')}</div></div>` : (state.meta?.library_read_only || currentAccount.role === 'viewer') ? '<p class="muted">本条公告尚无跟进记录。</p>' : empty('将项目加入线索池，开始跟进', '分配负责人、安排下次跟进，并记录每次沟通。', `<button class="button primary" data-convert="${esc(p.id)}">＋ 加入线索池</button>`)}</section>`;
+  $('#detailBody').innerHTML = `<div class="detail-head"><div class="card-top">${typeTag(p.notice_type)}${lead ? tag(lead.stage,'green') : tag('尚未加入线索池')}</div><h2 id="detailTitle" tabindex="-1">${esc(p.title)}</h2><div class="project-meta">${locked ? '' : `<span>来源 <b>${esc(p.source || '待补全')}</b></span>`}<span>发布 <b>${esc(p.published_at || '日期待补全')}</b></span></div><div class="detail-actions">${locked ? unlockButton(p) : url ? `<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">查看原始公告 ↗</a>` : ''}${lead ? '<button class="button primary" data-tab="follow">进入线索跟进 →</button>' : `<button class="button primary" data-convert="${esc(p.id)}">＋ 加入线索池</button>`}</div></div><div class="detail-tabs" role="tablist" aria-label="项目详情页签"><button type="button" role="tab" id="detailTabArticle" aria-controls="detail-article" aria-selected="${state.tab === 'article'}" tabindex="${state.tab === 'article' ? '0' : '-1'}" data-tab="article" class="${state.tab === 'article' ? 'active' : ''}">公告信息</button><button type="button" role="tab" id="detailTabFollow" aria-controls="detail-follow" aria-selected="${state.tab === 'follow'}" tabindex="${state.tab === 'follow' ? '0' : '-1'}" data-tab="follow" class="${state.tab === 'follow' ? 'active' : ''}">线索跟进${lead ? ' · '+p.notes.filter(n => n.kind === 'note').length : ''}</button></div><section id="detail-article" role="tabpanel" aria-labelledby="detailTabArticle" tabindex="0" class="detail-section ${state.tab === 'article' ? 'active' : ''}" ${state.tab === 'article' ? '' : 'hidden'}>${noticeArticle(p)}</section><section id="detail-follow" role="tabpanel" aria-labelledby="detailTabFollow" tabindex="0" class="detail-section ${state.tab === 'follow' ? 'active' : ''}" ${state.tab === 'follow' ? '' : 'hidden'}>${lead ? `<form id="leadForm"><div class="form-grid"><label>负责人<select name="owner">${ownerOptions}</select></label><label>跟进阶段<select name="stage">${state.meta.stage_options.map(s => `<option ${s === lead.stage ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label><label>优先级<select name="priority">${['普通','重要','紧急'].map(s => `<option ${s === lead.priority ? 'selected' : ''}>${s}</option>`).join('')}</select></label><label>下次跟进（本机时间）<input name="next_followup" type="datetime-local" value="${esc(lead.next_followup)}"></label><label>业务联系人<input name="contact_name" maxlength="100" value="${esc(lead.contact_name)}" placeholder="例如：采购项目负责人"></label><label>联系方式<input name="contact_info" maxlength="300" value="${esc(lead.contact_info)}" placeholder="电话、邮箱或其他联系方式"></label></div><div class="form-footer"><span class="muted">负责人可在“数据与成员”中添加。</span><button type="submit" class="button primary">保存跟进信息</button></div></form><div class="notes"><h3>跟进记录</h3><form class="note-form" id="noteForm"><textarea name="body" required maxlength="10000" placeholder="记录沟通结果、客户需求，以及下一步计划…" aria-label="跟进记录内容"></textarea><button class="button" type="submit">＋ 添加记录</button></form><div class="timeline">${p.notes.map(n => `<div class="timeline-item ${n.kind === 'system' ? 'system' : ''}"><small>${esc(prettyTime(n.created_at))} · ${n.kind === 'system' ? '状态记录' : '沟通记录'}</small><p>${esc(n.body)}</p></div>`).join('')}</div></div>` : (state.meta?.library_read_only || currentAccount.role === 'viewer') ? '<p class="muted">本条公告尚无跟进记录。</p>' : empty('将项目加入线索池，开始跟进', '分配负责人、安排下次跟进，并记录每次沟通。', `<button class="button primary" data-convert="${esc(p.id)}">＋ 加入线索池</button>`)}</section>`;
   applyPermissions();
   if (!locked && p.collected_sources?.length > 1) $('.detail-head').insertAdjacentHTML('beforeend', `<p class="muted">收录频道：${p.collected_sources.map(esc).join(' · ')}（相同原文已合并）</p>`);
   $('.detail-actions').insertAdjacentHTML('beforeend', workbenchPersonal.favoriteButton(p.id));
   workbenchPersonal.loadFavoriteStatus($('#detailBody'));
   $('.detail-actions').insertAdjacentHTML('beforeend', '<button id="editProject" class="button library-write-only">补充 / 编辑信息</button>');
+  if (!locked) {
+    if (p.detail_status !== 'ready') {
+      $('.detail-actions').insertAdjacentHTML('beforeend',
+        `<button class="button" data-detail-fetch="${esc(p.id)}">抓取正文与附件</button>`);
+    }
+    loadProjectAttachments(p.id);
+  }
   applyPermissions();
 }
-function chooseTab(tab) { state.tab = tab; $$('.detail-tabs button').forEach(b => b.classList.toggle('active',b.dataset.tab === tab)); $$('.detail-section').forEach(s => s.classList.toggle('active',s.id === 'detail-'+tab)); }
+function chooseTab(tab) {
+  state.tab = tab;
+  $$('.detail-tabs [role="tab"]').forEach(b => {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+    b.tabIndex = active ? 0 : -1;
+  });
+  $$('.detail-section').forEach(s => {
+    const active = s.id === 'detail-' + tab;
+    s.classList.toggle('active', active);
+    s.hidden = !active;
+  });
+}
+$('#detailBody').addEventListener('keydown', event => {
+  const tab = event.target.closest('.detail-tabs [role="tab"]');
+  if (!tab) return;
+  const tabs = $$('.detail-tabs [role="tab"]');
+  const index = tabs.indexOf(tab);
+  let next = -1;
+  if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+  else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  event.preventDefault();
+  tabs[next].focus();
+  chooseTab(tabs[next].dataset.tab);
+});
 async function refreshLists() { await refreshMeta(); if (state.page === 'leads') await loadLeads(); else if (state.page === 'search') await search(); }
 async function convert(key, button) {
   await busy(button, async () => {
@@ -449,6 +555,12 @@ document.addEventListener('click', event => {
     return;
   }
   if (button.dataset.open) navigateProject(button.dataset.open);
+  if (button.dataset.detailFetch) {
+    busy(button, async () => {
+      const result = await api('/api/projects/' + encodeURIComponent(button.dataset.detailFetch) + '/detail', 'POST', {});
+      toast(result.message || '已加入正文抓取队列');
+    });
+  }
   if (button.dataset.follow) navigateProject(button.dataset.follow,'follow');
   if (button.dataset.convert) convert(button.dataset.convert, button);
   if (button.dataset.tab) chooseTab(button.dataset.tab);
@@ -471,7 +583,8 @@ document.addEventListener('click', event => {
     }
     form.dataset.originalValues = JSON.stringify(Object.fromEntries(new FormData(form)));
     form.dataset.revision = p.edit_revision;
-    $('.dialog-heading h2').textContent = '补充 / 编辑项目信息';
+    $('#projectDialogTitle').textContent = '补充 / 编辑项目信息';
+    clearDialogStatus($('#projectDialog'));
     $('#projectDialog').showModal();
   }
 
@@ -485,7 +598,10 @@ document.addEventListener('submit', event => {
     }
     busy($('button[type=submit]',form), async () => {
       const updated = await api('/api/leads/'+p.lead.id,'PATCH',values);
-      if (state.project?.id === p.id) { state.project = updated; renderDetail(); }
+      if (state.project?.id === p.id) {
+        state.project = updated; renderDetail();
+        const title = $('#detailTitle'); if (title) title.focus({preventScroll:true});
+      }
       await refreshLists(); toast('跟进信息已保存');
     });
   }
@@ -522,7 +638,60 @@ $('#recentDays').addEventListener('change', () => {
 $('#resetSearch').addEventListener('click', () => { $('#searchForm').reset(); $('#customDates').hidden = true; $('#sourceSector').value = ''; updateSourceOptions(); renderSources(); selectedNoticeTypes.clear(); renderNoticeTypes(state.meta?.notice_types || []); $('#noticeType').open = false; state.offset = 0; search(); });
 $('#prevPage').addEventListener('click', () => { state.offset = Math.max(0, state.offset - searchPageSize); search(new URLSearchParams(appliedSearchParams)); });
 $('#nextPage').addEventListener('click', () => { state.offset += searchPageSize; search(new URLSearchParams(appliedSearchParams)); });
-$('#exportButton').addEventListener('click', () => { if (state.total > 10000) toast('当前最多导出前 10000 条，请缩小筛选范围'); location.href = '/api/export?'+searchParams(false); });
+function setExportStatus(message, error = false) {
+  const box = $('#exportStatus'); if (!box) return;
+  box.hidden = !message; box.textContent = message || '';
+  box.classList.toggle('error', !!error);
+  box.classList.toggle('info', !!message && !error);
+}
+function exportDateError() {
+  if ($('#recentDays').value !== 'custom') return '';
+  const from = $('#dateFrom').value, to = $('#dateTo').value;
+  if (!from || !to) return '请先完整填写自定义日期的起始和截止日期';
+  if (from > to) return '开始日期不能晚于结束日期';
+  return '';
+}
+async function exportProjects() {
+  setExportStatus('');
+  const dateError = exportDateError();
+  if (dateError) { setExportStatus(dateError, true); toast(dateError, true); return; }
+  if (state.total > 10000 && !window.confirm('当前结果超过 10000 条，导出仅包含前 10000 条。是否继续导出？')) return;
+  let response;
+  try {
+    response = await fetch('/api/export?' + searchParams(false), {credentials:'same-origin', headers:{'Accept':'text/csv'}});
+  } catch (error) {
+    const message = '导出失败：连接暂时中断，请稍后重试';
+    setExportStatus(message, true); toast(message, true); return;
+  }
+  if (response.status === 401) { location.replace('/login' + location.hash); return; }
+  if (!response.ok) {
+    let message = `导出失败（${response.status}），请稍后重试`;
+    try {
+      const data = await response.clone().json();
+      if (data?.detail) message = '导出失败：' + (Array.isArray(data.detail) ? data.detail.map(e => `${(e.loc || []).slice(-1)[0] ?? ''}：${e.msg || ''}`).join('；') : data.detail);
+    } catch { /* non-JSON error body */ }
+    setExportStatus(message, true); toast(message, true); return;
+  }
+  const truncated = response.headers.get('X-Export-Truncated') === 'true';
+  if (truncated && state.total <= 10000 && !window.confirm('导出内容可能因条数上限被截断，是否继续下载当前结果？')) {
+    setExportStatus('导出已取消：结果可能被截断。', true); return;
+  }
+  try {
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url; link.download = 'bidmonitor-projects.csv'; link.hidden = true;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const limited = truncated || state.total > 10000;
+    const note = limited ? '导出已开始：结果超过或接近 10000 条上限，最多包含前 10000 条，内容可能被截断。' : '导出已开始。';
+    setExportStatus(note, false); toast(note);
+  } catch (error) {
+    const message = '导出失败：无法生成下载文件，请稍后重试';
+    setExportStatus(message, true); toast(message, true);
+  }
+}
+$('#exportButton').addEventListener('click', event => busy(event.currentTarget, exportProjects));
 $('#collectButton').addEventListener('click', e => startCollection(e.currentTarget));
 $('#settingsCollect').addEventListener('click', e => startCollection(e.currentTarget));
 $('#stopCollect').addEventListener('click', e => busy(e.currentTarget, async () => { const data = await api('/api/collect/stop','POST'); toast(data.message); }));
@@ -539,7 +708,8 @@ function clearProjectEdit() {
 }
 $('#addProjectButton').addEventListener('click', () => {
   clearProjectEdit();
-  $('.dialog-heading h2').textContent = '录入项目';
+  $('#projectDialogTitle').textContent = '录入项目';
+  clearDialogStatus($('#projectDialog'));
   $('#projectDialog').showModal();
 });
 $('#closeProject').addEventListener('click', () => $('#projectDialog').close());
@@ -568,9 +738,10 @@ function closeDetail() { state.detailSeq++; if ($('#detailDialog').open) $('#det
 $('#closeDetail').addEventListener('click',closeDetail);
 $('#detailDialog').addEventListener('cancel', e => { e.preventDefault(); closeDetail(); });
 $('#copyProjectLink').addEventListener('click', e => busy(e.currentTarget,async () => { await navigator.clipboard.writeText(location.href); toast('工作台链接已复制'); }));
-window.addEventListener('hashchange',route);
+window.addEventListener('hashchange', () => { route().catch(error => toast(error?.message || '页面加载失败，请刷新重试', true)); });
 async function poll() {
   try {
+    await syncIdentity();
     const wasRunning = state.running;
     if (!state.meta || Date.now() - lastMetaRefresh > 60000) {
       await refreshMeta();
@@ -584,7 +755,7 @@ async function poll() {
       syncServiceUptime(state.meta.library_read_only ? null : uptime_seconds);
       Object.assign(state.meta, status);
       state.running = status.collection.running;
-      $('#collectionStatus').textContent = status.collection.message;
+      $('#collectionStatus').textContent = formatCollectionStatus(status.collection);
       for (const id of ['collectButton','settingsCollect']) $('#'+id).disabled = state.running;
       $('#collectButton').textContent = state.running ? '正在采集…' : '↻ 采集最新公告';
       $('#stopCollect').disabled = !state.running;
@@ -599,15 +770,51 @@ async function poll() {
   finally { setTimeout(poll,5000); }
 }
 workbenchPersonal.bind();
-async function verifySessionOnReturn() {
-  if (!currentAccount || document.visibilityState !== 'visible') return;
+function formatCollectionStatus(collection) {
+  const message = collection?.message || '';
+  const label = collection?.scope_label;
+  return (label && !message.includes('范围：') ? '范围：' + label + '；' : '') + message;
+}
+// 实时同步 /api/auth/me：角色、source_config_access、source_access 变化时立即更新界面与路由。
+function identityView(account) {
+  return JSON.stringify([account.role, !!account.source_access, !!account.source_config_access, account.source_access_revision]);
+}
+async function syncIdentity(force = false) {
+  if (!currentAccount || identitySyncing) return false;
+  if (!force && Date.now() - identityCheckAt < 10000) return false;
+  identitySyncing = true; identityCheckAt = Date.now();
   try {
     const identity = await api('/api/auth/me');
-    if (identity.user.id !== currentAccount.id || identity.csrf !== csrfToken) {
-      workbenchPersonal.clearResults();
-      location.reload();
+    const next = identity?.user;
+    if (!next) return false;
+    if (next.id !== currentAccount.id || identity.csrf !== csrfToken) { workbenchPersonal.clearResults(); location.reload(); return true; }
+    const before = identityView(currentAccount);
+    if (before === identityView(next)) return false;
+    const previous = JSON.parse(before);
+    currentAccount = {...currentAccount, ...next};
+    document.body.dataset.role = currentAccount.role;
+    const wasAdmin = previous[0] === 'admin', wasConfig = previous[2];
+    applyPermissions();
+    // 角色或来源配置权限变化：重跑当前路由的权限门控，必要时刷新元数据。
+    if (['collection-ops','awards'].includes(state.page) && !['admin','operator'].includes(currentAccount.role)) await route();
+    if (wasAdmin !== (currentAccount.role === 'admin') || (state.page === 'settings' && hasSourceConfig() !== wasConfig)) {
+      if (currentAccount.role === 'admin') await refreshMeta();
+      await route();
     }
-  } catch { /* The normal session and connectivity handling resumes on the next request. */ }
+    if (hasSourceConfig()) {
+      if (!wasConfig) { configPanelLoaded = false; templatesLoadedAt = 0; catalogueLoadedAt = 0; }
+      if (state.meta) { try { await loadCatalogue(true); if (state.page === 'settings') renderSources(); } catch { /* 下一轮重试 */ } }
+      if (!wasConfig && state.page === 'settings') { try { await openChannelPanel(true); } catch { /* 面板会显示自身错误 */ } }
+    } else {
+      configPanelLoaded = false; configSources = [];
+      const box = $('#channelResult'); if (box) { box.replaceChildren(); delete box.dataset.channels; }
+    }
+    return true;
+  } catch { return false; } finally { identitySyncing = false; }
+}
+async function verifySessionOnReturn() {
+  if (!currentAccount || document.visibilityState !== 'visible') return;
+  try { await syncIdentity(true); } catch { /* The normal session and connectivity handling resumes on the next request. */ }
 }
 document.addEventListener('visibilitychange', verifySessionOnReturn);
 window.addEventListener('pageshow', event => { if (event.persisted) verifySessionOnReturn(); });
@@ -618,6 +825,7 @@ window.addEventListener('pageshow', event => { if (event.persisted) verifySessio
     document.body.dataset.role=currentAccount.role;
     applyPermissions();
     if ($('#accountName')) $('#accountName').textContent=currentAccount.username;
+    $$('[data-account-name]').forEach(node => { node.textContent = currentAccount.username || ''; });
     await refreshMeta(); await route();
     if (state.page !== 'settings') loadCatalogue(false).catch(() => {});
   } catch (error) { toast(error.message,true); $('#projectResults').innerHTML = '<div class="error-box">连接失败，请刷新重试。</div>'; }
@@ -626,19 +834,76 @@ window.addEventListener('pageshow', event => { if (event.persisted) verifySessio
 
 let sourceLimit = 50, scheduleDirty = false, scheduleInitialized = false;
 const sourceLabels = {pending:'尚未验证',running:'正在采集',success:'采集成功',partial:'部分失败',empty:'窗口内无公告',blocked:'访问受限',needs_adapter:'待适配',error:'采集失败',stopped:'已停止',interrupted:'上次中断'};
+// 贵州 Profile 是否接管自动采集：优先后端 schedule.managed_by（profile/guizhou_profile）；
+// 若后端尚未返回该字段，则回退读取 GET /api/collection/ops/guizhou 的现有 profile_active。
+function scheduleManagedByProfile() {
+  const owner = state.meta?.schedule?.managed_by;
+  if (owner === 'profile' || owner === 'guizhou_profile') return true;
+  if (owner === undefined || owner === null || owner === '') return opsProfileActive === true;
+  return false;
+}
+async function probeOpsProfile() {
+  if (!currentAccount || currentAccount.role !== 'admin' || state.meta?.library_read_only) return;
+  if (state.meta?.schedule?.managed_by === 'profile' || state.meta?.schedule?.managed_by === 'guizhou_profile') return;
+  if (opsProfileProbePending || (opsProfileProbedAt && Date.now() - opsProfileProbedAt < 30000)) return;
+  opsProfileProbePending = true;
+  try {
+    const overview = await api('/api/collection/ops/guizhou');
+    if (typeof overview?.profile_active === 'boolean') {
+      opsProfileActive = overview.profile_active;
+      if (state.meta) renderSchedule();
+    }
+  } catch { /* 接口暂不可用（旧部署/权限不足）时保持表单可用，不误报已接管 */ }
+  finally { opsProfileProbePending = false; opsProfileProbedAt = Date.now(); }
+}
+window.workbenchSyncOpsProfile = (active) => {
+  opsProfileActive = !!active; opsProfileProbedAt = Date.now();
+  if (state.meta) renderSchedule();
+};
 function renderSchedule() {
   if (state.meta.library_read_only) return;
   const c = state.meta.collection, s = state.meta.schedule;
+  const managed = scheduleManagedByProfile();
+  const isAdmin = currentAccount?.role === 'admin';
+  const note = $('#scheduleManagedNote'), ownerTag = $('#scheduleOwnerTag'), form = $('#scheduleForm');
+  if (note) note.hidden = !managed;
+  if (ownerTag) ownerTag.textContent = managed ? '由贵州采集监控管理' : '本机调度';
+  if (form) form.hidden = managed;
+  for (const id of ['scheduleEnabled','scheduleContinuous','scheduleInterval','schedulePages','scheduleMaxSources','scheduleMaxPages']) {
+    const node = $('#' + id); if (node) node.disabled = !isAdmin || managed;
+  }
+  $$('#scheduleForm button').forEach(node => { node.disabled = !isAdmin || managed; });
   if (!scheduleInitialized || !scheduleDirty) {
     $('#scheduleEnabled').checked = s.enabled;
     $('#scheduleContinuous').checked = !!s.continuous;
     $('#scheduleInterval').value = s.interval_minutes;
     $('#schedulePages').value = s.pages_per_source;
+    if ($('#scheduleMaxSources')) $('#scheduleMaxSources').value = s.max_sources_per_round || 200;
+    if ($('#scheduleMaxPages')) $('#scheduleMaxPages').value = s.max_pages_per_round || 600;
     scheduleInitialized = true;
   }
-  $('#scheduleStatus').textContent = s.enabled && s.continuous ? `连续采集已启用 · ${c.running ? '正在采集，本轮结束立即继续' : '正在等待可采集来源，自动重试'} · 保留来源冷却。服务需保持运行。` : s.enabled ? `自动更新已启用 · 每 ${s.interval_minutes} 分钟 · ${c.running ? '本轮结束后安排下次更新' : '下次：'+prettyTime(s.next_run)}。服务需保持运行。` : '自动更新已暂停，可随时手动采集。';
+  $('#scheduleStatus').textContent = managed
+    ? '自动采集当前由「贵州采集监控」Profile 管理，全局自动更新计划已让位；请到「贵州采集监控」页调整自动采集开关与来源范围。'
+    : s.enabled && s.continuous ? `连续采集已启用 · ${c.running ? '正在采集，本轮结束立即继续' : '正在等待可采集来源，自动重试'} · 保留来源冷却。服务需保持运行。` : s.enabled ? `自动更新已启用 · 每 ${s.interval_minutes} 分钟 · ${c.running ? '本轮结束后安排下次更新' : '下次：'+prettyTime(s.next_run)}。服务需保持运行。` : '自动更新已暂停，可随时手动采集。';
   $('#collectionProgress').max = Math.max(1,c.total); $('#collectionProgress').value = c.completed;
 }
+// wave2-source-schedule-helpers:start
+const GUIZHOU_PRIMARY_SOURCE_IDS = ['direct-trade-52', 'direct-gov-52'];
+function isGuizhouSource(source) {
+  if (!source) return false;
+  if (GUIZHOU_PRIMARY_SOURCE_IDS.includes(String(source.id || ''))) return true;
+  return [source.province, source.name, source.url].some(value => String(value || '').includes('贵州'));
+}
+function isAuxiliaryGuizhouSource(source) {
+  if (!source || !source.enabled || !isGuizhouSource(source)) return false;
+  // 后端 sources 已返回 profile_scheduled 时优先使用；true 表示由贵州 Profile 自动调度。
+  if (typeof source.profile_scheduled === 'boolean') return !source.profile_scheduled;
+  // 兜底：仅已核验省级主适配器（两个主来源 / 无栏目规则的省站直采）纳入自动调度。
+  if (GUIZHOU_PRIMARY_SOURCE_IDS.includes(String(source.id || ''))) return false;
+  if (source.rule_channel) return false;
+  return source.channel !== '省站直采';
+}
+// wave2-source-schedule-helpers:end
 function filteredSources() {
   const query = $('#sourceQuery').value.trim().toLowerCase(), kind = $('#sourceKind').value;
   const province = $('#sourceProvince').value, health = $('#sourceHealth').value;
@@ -672,9 +937,18 @@ function renderSources() {
   $('#provincialCollect').disabled = state.running || !enabled.some(s => s.channel === '省站直采');
   $('#sourceCount').textContent = `匹配 ${rows.length} 个来源 · 显示 ${Math.min(sourceLimit,rows.length)} 个`;
   $('#moreSources').hidden = sourceLimit >= rows.length;
-  $('#sourceList').innerHTML = rows.length ? rows.slice(0,sourceLimit).map(s => ({...s,...(sourceDetails.get(s.id)?.data || {})})).map(s => `<article class="source-row"><div class="source-main"><div class="source-heading"><h3>${esc(s.name)}</h3>${tag(sourceLabels[s.status] || s.status, ['success','empty'].includes(s.status) ? 'green' : problems(s) ? 'orange' : '')}</div><div class="source-meta">${esc(s.province)} · ${esc(s.kind)} · ${esc(s.channel)} · ${esc((s.sectors || []).join(' / '))} · 已收录 ${s.stored_count} 条</div><p>${esc(s.scope)}</p>${s.coverage ? tag(({backfill:'有待续采的历史页',limited:'覆盖有限，请结合原站核对',window:'已检查查询窗口'})[s.coverage] || s.coverage, s.coverage === 'window' ? '' : 'orange') : ''}<div class="source-message">${esc(s.message || '尚未执行采集，不能确认可用')}</div><small>最近尝试：${esc(prettyTime(s.last_attempt))}　最近有数据：${esc(prettyTime(s.last_success))}${s.retry_at ? '　自动重试不早于：'+esc(prettyTime(s.retry_at)) : ''}</small><div class="source-links"><a href="${esc(safeURL(s.url))}" target="_blank" rel="noopener noreferrer">平台原站 ↗</a>${s.evidence_url ? `<a href="${esc(safeURL(s.evidence_url))}" target="_blank" rel="noopener noreferrer">目录依据 ↗</a>` : ''}${s.feed_url ? `<a href="${esc(safeURL(s.feed_url))}" target="_blank" rel="noopener noreferrer">汇聚入口 ↗</a>` : ''}</div></div><div class="source-actions admin-only library-write-only"><button class="button" data-source-toggle="${esc(s.id)}" data-enabled="${s.enabled}">${s.enabled ? '停用来源' : '启用来源'}</button><button class="button" data-source-collect="${esc(s.id)}" ${state.running ? 'disabled' : ''}>单独采集</button></div></article>`).join('') : empty('没有匹配的数据源','调整名称、地区或状态筛选。');
+  $('#sourceList').innerHTML = rows.length ? rows.slice(0,sourceLimit).map(s => { s = {...s, ...(sourceDetails.get(s.id)?.data || {})}; const manageable = canManageSource(s); const auxiliary = isAuxiliaryGuizhouSource(s); return `<article class="source-row" data-source-row="${esc(s.id)}"><div class="source-main"><div class="source-heading"><h3>${esc(s.name)}</h3>${auxiliary ? '<span class="tag orange source-auxiliary">辅助来源（未纳入贵州自动调度）</span>' : ''}${tag(sourceLabels[s.status] || s.status, ['success','empty'].includes(s.status) ? 'green' : problems(s) ? 'orange' : '')}</div><div class="source-meta">${esc(s.province)} · ${esc(s.kind)} · ${esc(s.channel)} · ${esc((s.sectors || []).join(' / '))} · 已收录 ${s.stored_count} 条</div><p>${esc(s.scope)}</p>${auxiliary ? '<p class="source-auxiliary-note">该来源不在贵州自动调度范围内：可手动采集，或经管理员批准后单独启用/调度。</p>' : ''}${s.coverage ? tag(({backfill:'有待续采的历史页',limited:'覆盖有限，请结合原站核对',window:'已检查查询窗口'})[s.coverage] || s.coverage, s.coverage === 'window' ? '' : 'orange') : ''}<div class="source-message">${esc(s.message || '尚未执行采集，不能确认可用')}</div><small>最近尝试：${esc(prettyTime(s.last_attempt))}　最近有数据：${esc(prettyTime(s.last_success))}${s.retry_at ? '　自动重试不早于：'+esc(prettyTime(s.retry_at)) : ''}</small><div class="source-links"><a href="${esc(safeURL(s.url))}" target="_blank" rel="noopener noreferrer">平台原站 ↗</a>${s.evidence_url ? `<a href="${esc(safeURL(s.evidence_url))}" target="_blank" rel="noopener noreferrer">目录依据 ↗</a>` : ''}${s.feed_url ? `<a href="${esc(safeURL(s.feed_url))}" target="_blank" rel="noopener noreferrer">汇聚入口 ↗</a>` : ''}</div></div>${manageable ? `<div class="source-actions library-write-only"><button class="button" data-source-toggle="${esc(s.id)}" data-enabled="${s.enabled}">${s.enabled ? '停用来源' : '启用来源'}</button><button class="button" data-source-collect="${esc(s.id)}" ${state.running ? 'disabled' : ''}>单独采集</button></div>` : ''}</article>`; }).join('') : empty('没有匹配的数据源','调整名称、地区或状态筛选。');
   hydrateSourceDetails(rows.slice(0,sourceLimit));
   applyPermissions();
+  const coverageBox = $('#fieldCoverage');
+  if (coverageBox) {
+    const coverage = state.meta.field_coverage || {};
+    const labels = {purchaser:'采购人', agency:'代理机构', project_no:'项目编号', budget:'预算', deadline:'截止时间', region:'地区', category:'采购类别'};
+    const parts = Object.entries(labels).filter(([key]) => coverage[key]).map(([key, label]) =>
+      `${label} ${Math.round((coverage[key].ratio || 0) * 100)}%（${coverage[key].count || 0}）`);
+    coverageBox.hidden = !parts.length;
+    coverageBox.textContent = parts.length ? `可见公告字段完整率：${parts.join(' · ')}` : '';
+  }
 }
 async function hydrateSourceDetails(rows) {
   if (!hasSourceAccess() || sourceDetailsLoading || state.page!=='settings') return;
@@ -694,13 +968,210 @@ async function hydrateSourceDetails(rows) {
 async function loadCatalogue(full=false) {
   if (!hasSourceAccess() || !state.meta) return;
   if (!full && catalogueLoadedAt && Date.now()-catalogueLoadedAt<60000) return;
-  const data=await api('/api/sources?summary=true');
+  // 管理员用 summary；运营账号取完整行（含 can_manage / origin / owner_user_id），
+  // 才能按 s.can_manage 只对可管理的来源显示操作按钮。
+  const data=await api('/api/sources' + (currentAccount?.role === 'admin' ? '?summary=true' : ''));
   if (!hasSourceAccess()) return;
   state.meta.source_configs=data.items; catalogueLoadedAt=Date.now();
   updateSourceOptions(); applyPermissions();
 }
-function updateAccess(allowed) {
-  if (typeof allowed !== 'boolean' || allowed === hasSourceAccess()) return false;
+function hasSourceConfig() {
+  return currentAccount?.role === 'admin' || currentAccount?.source_config_access === true;
+}
+const channelStatusLabels = {draft:'草稿', probing:'探测中', verified:'已发布', drifting:'需复核', needs_review:'需修复', paused:'已暂停'};
+let templatesLoadedAt = 0, activeChannel = null, configSources = [], channelDirty = false, channelsRequestSeq = 0;
+function channelField(selector) { return ($(selector)?.value || '').trim(); }
+function syncChannelNextField() {
+  const field = $('#channelNextField');
+  if (field) field.hidden = $('#channelMode')?.value !== 'next';
+}
+function channelConfigFromForm() {
+  const interval = Math.min(1440, Math.max(0, Number($('#channelInterval').value) || 0));
+  const mode = $('#channelMode').value;
+  const pagination = {mode, max_pages: Math.min(20, Math.max(1, Number($('#channelPages').value) || 3))};
+  if (mode === 'next') pagination.next = channelField('#channelNext');
+  return {
+    pagination,
+    list: {row: channelField('#channelRow'), link: channelField('#channelLink') || 'a[href]',
+           date: channelField('#channelDate'), detail_pattern: channelField('#channelPattern')},
+    filters: {require_date: $('#channelRequireDate').checked, exclude_results: true},
+    schedule: {interval_minutes: interval},
+    render: $('#channelRender').value,
+  };
+}
+function setChannelStatus(message) {
+  const status = $('#channelStatus');
+  if (status) status.textContent = message || '';
+}
+function setChannelPublishEnabled(enabled) {
+  const button = $('#channelPublish');
+  if (button) button.disabled = !enabled;
+}
+function clearChannelTrial() {
+  const trial = $('#channelTrialResult');
+  if (trial) trial.replaceChildren();
+}
+function resetChannelForm() {
+  for (const id of ['channelLabel', 'channelUrl', 'channelRow', 'channelDate', 'channelPattern']) {
+    const node = $('#' + id); if (node) node.value = '';
+  }
+  const mode = $('#channelMode'); if (mode) mode.value = 'link';
+  const next = $('#channelNext'); if (next) next.value = '';
+  syncChannelNextField();
+  const pages = $('#channelPages'); if (pages) pages.value = '3';
+  const interval = $('#channelInterval'); if (interval) interval.value = '0';
+  const render = $('#channelRender'); if (render) render.value = 'never';
+  const link = $('#channelLink'); if (link) link.value = 'a[href]';
+  const requireDate = $('#channelRequireDate'); if (requireDate) requireDate.checked = true;
+}
+function markChannelDirty() {
+  channelDirty = true;
+  clearChannelTrial();
+  setChannelPublishEnabled(false);
+  setChannelStatus('有未保存修改，请先保存再试采');
+}
+function fillChannelForm(channel) {
+  const config = channel.config || {};
+  $('#channelUrl').value = channel.url || '';
+  $('#channelLabel').value = channel.label || '';
+  $('#channelMode').value = (config.pagination || {}).mode || 'link';
+  $('#channelPages').value = (config.pagination || {}).max_pages || 3;
+  $('#channelNext').value = (config.pagination || {}).next || '';
+  syncChannelNextField();
+  $('#channelInterval').value = (config.schedule || {}).interval_minutes || 0;
+  $('#channelRender').value = ['auto', 'always'].includes(config.render) ? config.render : 'never';
+  $('#channelRow').value = (config.list || {}).row || '';
+  $('#channelLink').value = (config.list || {}).link || 'a[href]';
+  $('#channelDate').value = (config.list || {}).date || '';
+  $('#channelPattern').value = (config.list || {}).detail_pattern || '';
+  $('#channelRequireDate').checked = (config.filters || {}).require_date !== false;
+  channelDirty = false;
+  setChannelPublishEnabled(false);
+}
+function renderChannelResult(report) {
+  const box = $('#channelTrialResult') || $('#channelResult');
+  if (!box) return;
+  if (!report) { box.innerHTML = ''; return; }
+  const rows = (report.sample || []).map(row => `<tr><td>${esc(row.title)}</td><td>${esc(row.published_at || '无日期')}</td><td>${esc(row.notice_type || '')}</td></tr>`).join('');
+  box.innerHTML = `<div class="notice">试采结果：共 ${report.rows} 行，其中 ${report.dated} 行带发布日期（比例 ${Math.round((report.dated_ratio || 0) * 100)}%）。</div>`
+    + (report.warnings && report.warnings.length ? `<p class="error-box" role="alert">${report.warnings.map(w => esc(w)).join('；')}</p>` : '')
+    + (rows ? `<div class="table-wrap"><table><thead><tr><th>标题</th><th>发布日期</th><th>类型</th></tr></thead><tbody>${rows}</tbody></table></div>` : '');
+}
+function renderProbeReport(report) {
+  const box = $('#channelTrialResult') || $('#channelResult');
+  if (!box) return;
+  const sample = (report.sample || []).map(row => `<tr><td>${esc(row.title)}</td><td>${esc(row.published_at || '无日期')}</td></tr>`).join('');
+  const hints = [];
+  if (report.blocked) hints.push('原站返回验证或限流页，暂不可采集');
+  if (report.needs_render) hints.push($('#channelRender').value === 'never'
+    ? '页面像是由脚本渲染的，可把「浏览器渲染」设为「列表为空时渲染」后重新探测'
+    : '已按浏览器渲染模式读取');
+  box.innerHTML = `<div class="notice">探测结果：同站链接 ${report.candidate_rows} 个，可识别公告 ${report.dated_rows} 条${report.rendered ? '（已渲染）' : ''}。${hints.map(esc).join('；')}</div>`
+    + (sample ? `<div class="table-wrap"><table><thead><tr><th>识别到的公告</th><th>发布日期</th></tr></thead><tbody>${sample}</tbody></table></div>` : '');
+}
+async function loadTemplates(force = false) {
+  const box = $('#templateList');
+  if (!box || !hasSourceConfig()) return false;
+  if (!force && templatesLoadedAt && Date.now() - templatesLoadedAt < 60000) return true;
+  try {
+    const data = await api('/api/templates');
+    templatesLoadedAt = Date.now();
+    box.innerHTML = data.items.length
+      ? data.items.map(t => `<div class="template-row"><div><strong>${esc(t.name)}</strong><small>${esc(t.province)} · ${esc(t.kind)} · ${esc((t.hosts || []).join('、'))} · 栏目 ${t.channels.length} 个 · 模板版本 ${esc(t.version)}</small></div><button type="button" class="button" data-template="${esc(t.id)}">复制为来源</button></div>`).join('')
+      : '<div class="notice">没有可用模板。</div>';
+    return true;
+  } catch (error) {
+    box.innerHTML = `<div class="notice">模板读取失败：${esc(error.message)}</div>`;
+    return false;
+  }
+}
+function canManageSource(source) {
+  if (typeof source?.can_manage === 'boolean') return source.can_manage;
+  if (currentAccount?.role === 'admin') return true;
+  if (!hasSourceConfig()) return false;
+  return ['template', 'customer'].includes(source?.origin) && source.owner_user_id === currentAccount?.id;
+}
+async function loadChannels(sourceId) {
+  const seq = ++channelsRequestSeq;
+  activeChannel = null;
+  setChannelPublishEnabled(false);
+  const box = $('#channelResult');
+  if (!box) return null;
+  if (!sourceId) { box.replaceChildren(); delete box.dataset.channels; return null; }
+  if ($('#channelSource').value !== sourceId) return null;
+  box.innerHTML = '<div class="notice">正在读取栏目…</div>';
+  delete box.dataset.channels;
+  try {
+    const data = await api('/api/sources/' + encodeURIComponent(sourceId) + '/channels');
+    if (seq !== channelsRequestSeq || $('#channelSource').value !== sourceId) return null;
+    const healthLine = c => {
+      if (c.status === 'drifting' || c.health_message) return `<small class="source-message">${esc(c.health_message || '规则可能失效，请复核')}</small>`;
+      if (c.health_last_run) return `<small>最近 ${esc(c.health_rows)} 行 · 新增 ${esc(c.health_new)} · ${esc(prettyTime(c.health_last_run))}${c.health_next_run ? ' · 下次不早于 ' + esc(prettyTime(c.health_next_run)) : ''}</small>`;
+      return '<small>尚未采集</small>';
+    };
+    box.innerHTML = data.items.length
+      ? '<h3>该来源的栏目</h3>' + data.items.map(c => `<div class="channel-row">${tag(channelStatusLabels[c.status] || c.status, c.status === 'verified' ? 'green' : 'orange')}<div><strong>${esc(c.label)}</strong><small>${esc(c.url)}</small>${healthLine(c)}</div><span class="channel-actions"><button type="button" class="button" data-channel="${esc(c.id)}">载入规则</button>${c.version > 1 ? `<button type="button" class="button" data-channel-rollback="${esc(c.id)}">回滚 v${c.version - 1}</button>` : ''}</span></div>`).join('')
+      : '<div class="notice">该来源还没有栏目，填好下面的表单后保存。</div>';
+    box.dataset.channels = JSON.stringify(data.items);
+    activeChannel = null;
+    setChannelPublishEnabled(false);
+    return data.items;
+  } catch (error) {
+    if (seq !== channelsRequestSeq || $('#channelSource').value !== sourceId) return null;
+    box.innerHTML = `<div class="notice">栏目读取失败：${esc(error.message)}</div>`;
+    delete box.dataset.channels;
+    return null;
+  }
+}
+async function loadChannelSources(preferredId) {
+  const select = $('#channelSource');
+  if (!select || !hasSourceConfig()) return false;
+  const seq = ++channelsRequestSeq;
+  activeChannel = null;
+  channelDirty = false;
+  clearChannelTrial();
+  setChannelStatus('');
+  setChannelPublishEnabled(false);
+  const box = $('#channelResult');
+  if (box) { box.replaceChildren(); delete box.dataset.channels; }
+  let data;
+  try {
+    data = await api('/api/sources');
+    if (seq !== channelsRequestSeq) return false;
+  } catch (error) {
+    if (seq !== channelsRequestSeq) return false;
+    configSources = [];
+    select.innerHTML = '<option value="">选择来源</option>';
+    if (box) box.innerHTML = `<div class="notice">来源列表读取失败：${esc(error.message)}</div>`;
+    return false;
+  }
+  configSources = Array.isArray(data.items) ? data.items : [];
+  const usable = configSources.filter(canManageSource);
+  select.innerHTML = '<option value="">选择来源</option>'
+    + usable.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  const wanted = preferredId && usable.some(s => s.id === preferredId) ? preferredId : usable.length ? usable[0].id : '';
+  select.value = wanted;
+  resetChannelForm();
+  if (!wanted) {
+    if (box) box.innerHTML = `<div class="notice">${currentAccount?.role === 'admin'
+      ? '没有可管理的来源。可先在上方从模板复制一个来源，或在“扩充来源库”导入。'
+      : '没有可管理的来源。可先在上方从模板复制一个来源，或联系管理员为你的账号分配来源。'}</div>`;
+    return true;
+  }
+  await loadChannels(wanted);
+  return true;
+}
+let configPanelLoaded = false;
+async function openChannelPanel(force = false) {
+  if (!hasSourceConfig() || !$('#channelPanel')) return;
+  if (configPanelLoaded && !force) return;
+  const previous = $('#channelSource')?.value || '';
+  const templatesOk = await loadTemplates(force);
+  const sourcesOk = await loadChannelSources(force && previous ? previous : undefined);
+  configPanelLoaded = !!(templatesOk && sourcesOk);
+}
+
+function updateAccess(allowed) {  if (typeof allowed !== 'boolean' || allowed === hasSourceAccess()) return false;
   currentAccount.source_access = allowed;
   state.searchSeq++;
   state.leadSeq++;
@@ -737,13 +1208,19 @@ function applyPermissions() {
   if (!currentAccount) return;
   const admin=currentAccount.role==='admin';
   document.body.dataset.sourceAccess = hasSourceAccess() ? 'unlocked' : 'locked';
+  document.body.dataset.sourceConfig = hasSourceConfig() ? 'true' : 'false';
   $('#searchSourceHelp').textContent = hasSourceAccess() ? '公告详情以原站信息为准' : '当前显示采购摘要，完整标题与原文按条解锁';
-  for (const id of ['collectButton','settingsCollect','provincialCollect','stopCollect','scheduleEnabled','scheduleContinuous','scheduleInterval','schedulePages']) {
-    const node=$('#'+id); if (node && !admin) node.disabled=true;
+  for (const id of ['collectButton','settingsCollect','provincialCollect','stopCollect','scheduleEnabled','scheduleContinuous','scheduleInterval','schedulePages','scheduleMaxSources','scheduleMaxPages']) {
+    const node=$('#'+id); if (!node) continue;
+    if (id.startsWith('schedule')) node.disabled = !admin || scheduleManagedByProfile(); else if (!admin) node.disabled = true;
   }
-  for (const selector of ['#scheduleForm button','#sourceImportForm button','#memberForm button','[data-source-toggle]','[data-source-collect]']) {
-    $$(selector).forEach(node => { if (!admin) node.disabled=true; });
+  for (const selector of ['#scheduleForm button','#sourceImportForm button','#memberForm button']) {
+    $$(selector).forEach(node => { if (selector === '#scheduleForm button') node.disabled = !admin || scheduleManagedByProfile(); else if (!admin) node.disabled = true; });
   }
+  for (const selector of ['#channelForm button','#channelForm input','#channelForm select','#templateRefresh','[data-template]','[data-channel]']) {
+    $$(selector).forEach(node => { if (!hasSourceConfig()) node.disabled=true; });
+  }
+  $$('[data-source-toggle],[data-source-collect]').forEach(node => { if (!hasSourceConfig()) node.disabled=true; });
   if (currentAccount.role==='viewer' || state.meta?.library_read_only) {
     $$('#leadForm input,#leadForm select,#leadForm button,#noteForm input,#noteForm textarea,#noteForm button').forEach(node => node.disabled=true);
   }
@@ -753,18 +1230,52 @@ async function loadAccounts() {
   const data=await api('/api/admin/users');
   $('#userList').innerHTML = data.items.map(u => {
     const admin = u.role === 'admin';
-    const role = {admin:'管理员', member:'成员', viewer:'只读'}[u.role];
-    const access = admin ? '管理员可查看原文' : '按公告解锁';
+    const role = {admin:'管理员', operator:'来源运营', member:'成员', viewer:'只读'}[u.role];
+    const access = admin ? '管理员可查看原文' : u.role === 'operator' ? '可管理自己的来源，原文按条解锁' : '按公告解锁';
     return `<div class="account-row"><span>${esc(u.username)} · ${esc(role)} · ${u.active?'启用':'停用'}</span>
       <div class="account-controls"><span class="account-access">${access}</span>
       <button class="button" data-user-id="${esc(u.id)}" data-user-role="${esc(u.role)}" data-user-active="${!!u.active}">${u.active?'停用':'启用'}</button></div></div>`;
   }).join('');
   if (state.meta?.library_read_only) return;
-  const health=await api('/api/admin/health');
-  $('#adminHealth').textContent=`磁盘剩余 ${(health.disk_free_bytes/1024**3).toFixed(1)} GB · 运行期间服务错误 ${health.requests.errors} 次 · 连续采集 ${health.schedule.enabled&&health.schedule.continuous?'开启':'未开启'} · 稳定性观察 ${health.observation?.observed_hours||0}/72 小时（${health.observation?.status==='passed'?'通过':health.observation?.status==='attention'?'需处理':health.observation?.status==='pending'?'待开始':'观察中'}）`;
+  try {
+    const health=await api('/api/admin/health');
+    $('#adminHealth').textContent=`磁盘剩余 ${(health.disk_free_bytes/1024**3).toFixed(1)} GB · 运行期间服务错误 ${health.requests.errors} 次 · 连续采集 ${health.schedule.enabled&&health.schedule.continuous?'开启':'未开启'} · 稳定性观察 ${health.observation?.observed_hours||0}/72 小时（${health.observation?.status==='passed'?'通过':health.observation?.status==='attention'?'需处理':health.observation?.status==='pending'?'待开始':'观察中'}）`;
+  } catch (error) {
+    $('#adminHealth').textContent = '健康信息读取失败：' + (error.message || '请稍后重试');
+  }
 }
 $('#userForm').addEventListener('submit',e=>{e.preventDefault();const form=e.currentTarget;busy($('button',form),async()=>{await api('/api/admin/users','POST',Object.fromEntries(new FormData(form)));form.reset();await loadAccounts();toast('账号已创建，请通过可信渠道交付初始密码');});});
 $('#userList').addEventListener('click',e=>{const b=e.target.closest('[data-user-id]');if(b)busy(b,async()=>{await api('/api/admin/users/'+b.dataset.userId,'PATCH',{active:b.dataset.userActive!=='true',role:b.dataset.userRole});await loadAccounts();});});
+const auditActionLabels = {login:'登录', login_failed:'登录失败', logout:'退出登录', password_changed:'修改密码', notice_requested:'提交公告解锁申请', notice_approved:'确认收款并解锁公告', notice_revoked:'收回公告原文权限', permission_denied:'权限不足被拒绝', collection_ops_run:'触发贵州采集', collection_alert_ack:'确认采集告警', collection_alert_resolve:'解决采集告警', collection_cooldown_cleared:'清除来源冷却', collection_profile_updated:'修改贵州 Profile'};
+let auditLoading = false;
+function auditActionLabel(action) {
+  if (auditActionLabels[action]) return auditActionLabels[action];
+  return ['GET','POST','PUT','PATCH','DELETE'].includes(action) ? '接口请求 ' + action : (action || '未知操作');
+}
+async function loadAudit() {
+  const button = $('#auditButton'), box = $('#auditList');
+  if (!box) return;
+  if (currentAccount?.role !== 'admin') { box.replaceChildren(); return; }
+  if (auditLoading) return;
+  auditLoading = true;
+  if (button) { button.disabled = true; button.setAttribute('aria-expanded', 'true'); }
+  box.innerHTML = '<div class="loading" role="status">正在读取最近操作…</div>';
+  try {
+    const data = await api('/api/admin/audit?limit=100');
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (currentAccount?.role !== 'admin') { box.replaceChildren(); return; }
+    box.innerHTML = items.length
+      ? `<div class="table-wrap audit-table"><table class="lead-table"><thead><tr><th>时间（本地）</th><th>账号</th><th>操作</th><th>对象</th><th>状态</th></tr></thead><tbody>${items.map(item => `<tr><td>${esc(item.at ? prettyTime(new Date(Number(item.at) * 1000)) : '—')}</td><td>${esc(item.username || '系统/未知账号')}</td><td>${esc(auditActionLabel(item.action))}<small>${esc(item.action || '')}</small></td><td class="audit-target">${esc(item.target || '—')}</td><td>${esc(item.status ?? '—')}</td></tr>`).join('')}</tbody></table></div><small class="muted">显示最近 ${items.length} 条操作记录（最多 100 条）。</small>`
+      : '<div class="notice">暂无操作记录。</div>';
+  } catch (error) {
+    box.innerHTML = `<div class="error-box" role="alert">最近操作读取失败：${esc(error.message || '请稍后重试')} <button type="button" class="text-button" data-audit-retry>重试</button></div>`;
+  } finally {
+    auditLoading = false;
+    if (button?.isConnected) button.disabled = false;
+  }
+}
+$('#auditButton')?.addEventListener('click', loadAudit);
+$('#auditList')?.addEventListener('click', event => { if (event.target.closest('[data-audit-retry]')) loadAudit(); });
 const requestStates = {pending:'待核款', approved:'已开通', revoked:'已收回'};
 const requestPageSize = 20;
 let requestOffset = 0, requestListSequence = 0;
@@ -887,9 +1398,9 @@ $('#refreshSourceAccess').addEventListener('click', e => busy(e.currentTarget, a
   const project = await checkSourceRequest();
   if (project && !sourceLocked(project)) await refreshMeta();
 }));
-$('#accountButton')?.addEventListener('click',()=>$('#accountDialog').showModal());
+for (const button of $$('#accountButton, [data-account-open]')) button.addEventListener('click',()=>{const dialog=$('#accountDialog'); if (!dialog.open) { clearDialogStatus(dialog); dialog.showModal(); }});
 $('#closeAccount').addEventListener('click',()=>$('#accountDialog').close());
-$('#logoutButton')?.addEventListener('click',e=>busy(e.currentTarget,async()=>{await api('/api/auth/logout','POST',{});location.replace('/login');}));
+for (const button of $$('#logoutButton, [data-logout]')) button.addEventListener('click',e=>busy(e.currentTarget,async()=>{await api('/api/auth/logout','POST',{});location.replace('/login');}));
 $('#passwordForm').addEventListener('submit',e=>{e.preventDefault();const form=e.currentTarget;busy($('button',form),async()=>{await api('/api/auth/password','POST',Object.fromEntries(new FormData(form)));form.reset();location.replace('/login');});});
 for (const id of ['sourceKind','sourceProvince','sourceHealth','sourceChannel']) $('#'+id).addEventListener('change', () => { sourceLimit=50; renderSources(); });
 $('#sourceSector').addEventListener('change', () => { sourceLimit=50; updateSourceOptions(); renderSources(); state.offset=0; search(); });
@@ -897,18 +1408,184 @@ $('#sourceQuery').addEventListener('input', () => { sourceLimit=50; renderSource
 $('#moreSources').addEventListener('click', () => { sourceLimit+=50; renderSources(); });
 $('#scheduleForm').addEventListener('input', () => { scheduleDirty = true; });
 $('#scheduleForm').addEventListener('submit', e => { e.preventDefault(); busy($('button',e.currentTarget), async () => {
-  const body = {enabled:$('#scheduleEnabled').checked,continuous:$('#scheduleContinuous').checked,interval_minutes:Number($('#scheduleInterval').value),pages_per_source:Number($('#schedulePages').value)};
+  if (scheduleManagedByProfile()) throw new Error('自动采集当前由「贵州采集监控」Profile 管理，请到贵州采集监控页调整');
+  const body = {enabled:$('#scheduleEnabled').checked,continuous:$('#scheduleContinuous').checked,interval_minutes:Number($('#scheduleInterval').value),pages_per_source:Number($('#schedulePages').value),
+    max_sources_per_round:Number($('#scheduleMaxSources')?.value)||200,max_pages_per_round:Number($('#scheduleMaxPages')?.value)||600};
   await api('/api/schedule','PUT',body); scheduleDirty=false; await refreshMeta(); toast('自动更新计划已保存，重启后继续生效');
 }); });
 $('#sourceList').addEventListener('click', e => {
   const toggle = e.target.closest('[data-source-toggle]'), collect = e.target.closest('[data-source-collect]');
-  if (toggle) busy(toggle,async () => { await api('/api/sources/'+toggle.dataset.sourceToggle,'PATCH',{enabled:toggle.dataset.enabled !== 'true'}); await refreshMeta(); toast('来源设置已保存'); });
-  if (collect) busy(collect,async () => { await api('/api/sources/'+collect.dataset.sourceCollect+'/collect?'+collectionParams(true),'POST'); await refreshMeta(); toast('已开始单独采集'); });
+  const manageTarget = toggle || collect;
+  if (manageTarget) {
+    const sourceId = toggle ? toggle.dataset.sourceToggle : collect.dataset.sourceCollect;
+    const source = (state.meta?.source_configs || []).find(item => item.id === sourceId);
+    if (!hasSourceConfig() || !source || !canManageSource(source)) { toast('只能管理自己添加的来源', true); return; }
+    if (toggle) busy(toggle,async () => { await api('/api/sources/'+toggle.dataset.sourceToggle,'PATCH',{enabled:toggle.dataset.enabled !== 'true'}); await refreshMeta(); toast('来源设置已保存'); });
+    if (collect) busy(collect,async () => { await api('/api/sources/'+collect.dataset.sourceCollect+'/collect?'+collectionParams(true),'POST'); await refreshMeta(); toast('已开始单独采集'); });
+  }
 });
 $('#provincialCollect').addEventListener('click', async e => {
   const button = e.currentTarget;
   await busy(button, async () => { await api('/api/collect/provincial?'+collectionParams(true),'POST',{source_ids:filteredSources().map(s => s.id)}); await refreshMeta(); toast('已开始省站直采，未完成的补采页会继续推进'); });
   renderSources();
+});
+$('#templateRefresh')?.addEventListener('click', e => busy(e.currentTarget, () => openChannelPanel(true)));
+$('#templateList')?.addEventListener('click', e => {
+  const button = e.target.closest('[data-template]');
+  if (!button) return;
+  busy(button, async () => {
+    const created = await api('/api/templates/' + encodeURIComponent(button.dataset.template) + '/instantiate', 'POST', {});
+    toast(`已从模板创建来源：${created.source.name}，请为它填写栏目并试采`);
+    catalogueLoadedAt = 0;
+    await refreshMeta();
+    await loadChannelSources(created.source.id);
+    if ($('#channelSource').value === created.source.id) {
+      setChannelStatus(`已选中新建来源「${created.source.name}」，请确认栏目规则并试采。`);
+    }
+  });
+});
+$('#sourceForm')?.addEventListener('submit', e => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  busy($('button[type=submit]', form), async () => {
+    const body = {name: channelField('#sourceName'), url: channelField('#sourceUrl'),
+                  province: channelField('#sourceNewProvince') || '全国', kind: $('#sourceNewKind').value};
+    if (!body.name || !body.url) throw new Error('请填写来源名称和网站首页');
+    const created = await api('/api/sources', 'POST', body);
+    $('#sourceFormStatus').textContent = `已创建来源「${created.name}」，请为它添加栏目并试采。`;
+    form.reset();
+    $('#sourceNewProvince').value = '全国';
+    catalogueLoadedAt = 0;
+    await refreshMeta();
+    await loadChannelSources(created.id);
+    if ($('#channelSource').value === created.id) {
+      setChannelStatus(`已选中新建来源「${created.name}」，请填写栏目并保存后试采。`);
+    }
+  });
+});
+$('#channelSource')?.addEventListener('change', e => {
+  const sourceId = e.currentTarget.value;
+  activeChannel = null;
+  channelDirty = false;
+  resetChannelForm();
+  clearChannelTrial();
+  setChannelStatus('');
+  setChannelPublishEnabled(false);
+  const box = $('#channelResult');
+  if (box) { box.replaceChildren(); delete box.dataset.channels; }
+  loadChannels(sourceId);
+});
+for (const type of ['input', 'change']) {
+  $('#channelForm')?.addEventListener(type, event => {
+    if (event.target?.id === 'channelSource') return;
+    if (event.target?.id === 'channelMode') syncChannelNextField();
+    markChannelDirty();
+  });
+}
+$('#channelResult')?.addEventListener('click', e => {
+  const rollback = e.target.closest('[data-channel-rollback]');
+  if (rollback) {
+    busy(rollback, async () => {
+      const restored = await api('/api/channels/' + encodeURIComponent(rollback.dataset.channelRollback) + '/rollback', 'POST', {});
+      await loadChannels(restored.source_id);
+      if ($('#channelSource').value !== restored.source_id) return;
+      activeChannel = restored;
+      channelDirty = false;
+      fillChannelForm(restored);
+      clearChannelTrial();
+      setChannelPublishEnabled(false);
+      setChannelStatus(`已回滚到上一版（v${restored.version}），状态为草稿；请重新试采后再发布。`);
+      toast('已回滚到上一版，需重新试采后发布');
+    });
+    return;
+  }
+  const button = e.target.closest('[data-channel]');
+  if (!button) return;
+  const channels = JSON.parse($('#channelResult').dataset.channels || '[]');
+  const channel = channels.find(item => item.id === button.dataset.channel);
+  if (!channel) return;
+  activeChannel = channel;
+  fillChannelForm(channel);
+  clearChannelTrial();
+  setChannelPublishEnabled(false);
+  setChannelStatus(`已载入「${channel.label}」的规则，修改后保存会回到草稿状态。`);
+});
+$('#channelForm')?.addEventListener('submit', e => {
+  e.preventDefault();
+  busy($('button[type=submit]', e.currentTarget), async () => {
+    const sourceId = $('#channelSource').value;
+    if (!sourceId) throw new Error('请先选择来源');
+    const label = channelField('#channelLabel');
+    if (!label) throw new Error('请填写栏目名称');
+    const config = channelConfigFromForm();
+    let saved;
+    if (activeChannel && activeChannel.source_id === sourceId) {
+      saved = await api('/api/channels/' + encodeURIComponent(activeChannel.id), 'PATCH', {label, config, version: activeChannel.version});
+    } else {
+      const url = channelField('#channelUrl');
+      if (!url) throw new Error('请填写列表页地址');
+      saved = await api('/api/sources/' + encodeURIComponent(sourceId) + '/channels', 'POST', {url, label, config});
+    }
+    if ($('#channelSource').value !== sourceId) return;
+    activeChannel = saved;
+    channelDirty = false;
+    await loadChannels(sourceId);
+    if ($('#channelSource').value !== sourceId) return;
+    activeChannel = saved;
+    channelDirty = false;
+    clearChannelTrial();
+    setChannelPublishEnabled(false);
+    setChannelStatus('栏目已保存为草稿，请先试采确认能读到带日期的公告。');
+    toast('栏目已保存为草稿');
+  });
+});
+$('#channelProbe')?.addEventListener('click', e => busy(e.currentTarget, async () => {
+  const url = channelField('#channelUrl');
+  if (!url) throw new Error('请填写列表页地址');
+  const report = await api('/api/channels/probe', 'POST',
+                            {url, render: $('#channelRender').value !== 'never'});
+  renderProbeReport(report);
+}));
+$('#channelDryRun')?.addEventListener('click', e => {
+  if (channelDirty || !activeChannel) {
+    const message = channelDirty ? '有未保存修改，请先保存再试采' : '请先保存栏目，再试采';
+    setChannelStatus(message);
+    toast(message, true);
+    return;
+  }
+  busy(e.currentTarget, async () => {
+    const sourceId = $('#channelSource').value;
+    if (!activeChannel || activeChannel.source_id !== sourceId) throw new Error('请先保存当前来源的栏目，再试采');
+    const report = await api('/api/channels/' + encodeURIComponent(activeChannel.id) + '/dry-run', 'POST', {});
+    if (channelDirty || $('#channelSource').value !== sourceId) return;
+    renderChannelResult(report);
+    setChannelPublishEnabled(!!report.dated);
+    setChannelStatus(report.dated
+      ? `试采读到 ${report.dated} 条带发布日期的公告，可以发布。`
+      : '试采没有读到带发布日期的公告，请调整选择器后再试。');
+  });
+});
+$('#channelPublish')?.addEventListener('click', e => {
+  if (channelDirty || !activeChannel) {
+    const message = channelDirty ? '有未保存修改，请先保存并试采后再发布' : '请先保存并试采栏目';
+    setChannelStatus(message);
+    toast(message, true);
+    return;
+  }
+  busy(e.currentTarget, async () => {
+    const sourceId = $('#channelSource').value;
+    if (!activeChannel || activeChannel.source_id !== sourceId) throw new Error('请先选择当前来源的栏目');
+    const published = await api('/api/channels/' + encodeURIComponent(activeChannel.id) + '/publish', 'POST', {});
+    setChannelPublishEnabled(false);
+    if ($('#channelSource').value !== sourceId) return;
+    setChannelStatus('栏目已发布，将参与自动采集。');
+    activeChannel = published;
+    channelDirty = false;
+    await loadChannels(published.source_id);
+    if ($('#channelSource').value === published.source_id) { activeChannel = published; channelDirty = false; }
+    await refreshMeta();
+    toast('栏目已发布，将参与自动采集');
+  });
 });
 
 $('#sourceImportForm').addEventListener('submit', event => {

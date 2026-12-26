@@ -11,14 +11,14 @@ import shutil
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, Response, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -27,6 +27,14 @@ from starlette.concurrency import run_in_threadpool
 
 from .storage.workbench import WorkbenchStore, ConflictError, STAGES, NOTICE_TYPES
 from .collectors.detail import fetch_page
+from .collectors.detail_service import DetailService
+from .collectors.probe import dry_run, probe_html
+from .storage import details as store_details
+from .collectors.templates import instantiate as instantiate_template
+from .collectors.templates import templates as source_templates
+from .storage.channels import (
+    channel_history, create_channel, get_channel, list_channels, publish_channel, recent_probe,
+    record_probe, reserve_usage, rollback_channel, update_channel)
 from .collectors.ceec import parse_announcements
 from .collectors.government import SOURCE as GOVERNMENT_SOURCE, parse_announcements as parse_government
 from .storage.taxonomy import INDUSTRIES, CATEGORIES
@@ -43,6 +51,8 @@ from .alerts_providers import AlertProviders
 from .original_url import public_original_host
 from .personal_api import personal_router
 from .version import VERSION
+from .awards import AwardStore
+from . import collection_ops
 from .security import SecurityStore, COOKIE, SESSION_SECONDS, RequestBodyLimitMiddleware, NoticeRequestLimitError
 from .paths import database_path, runtime_home
 
@@ -96,7 +106,7 @@ class ProjectInput(Input):
 
 class ProjectEditInput(ProjectInput):
     title: str | None = Field(default=None, min_length=4, max_length=500)
-    expected_revision: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    expected_revision: str | None = Field(default=None, max_length=64)
 
     @field_validator("title")
     @classmethod
@@ -155,10 +165,70 @@ class ScheduleInput(Input):
     continuous: bool = False
     interval_minutes: int = Field(ge=15, le=1440)
     pages_per_source: int = Field(ge=1, le=20)
+    max_sources_per_round: int | None = Field(default=None, ge=1, le=1000)
+    max_pages_per_round: int | None = Field(default=None, ge=1, le=5000)
 
 
 class SourceInput(Input):
     enabled: bool
+
+
+class ChannelInput(Input):
+    url: str = Field(min_length=8, max_length=2000)
+    label: str = Field(min_length=1, max_length=60)
+    config: dict = Field(default_factory=dict)
+
+    @field_validator('url')
+    @classmethod
+    def public_url(cls, value):
+        parsed = urlsplit(value)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError('请填写公开的 HTTP/HTTPS 栏目地址')
+        return value
+
+
+class ChannelEditInput(Input):
+    label: str | None = Field(default=None, min_length=1, max_length=60)
+    config: dict | None = None
+    version: int | None = Field(default=None, ge=1)
+
+
+class ProbeInput(Input):
+    url: str = Field(min_length=8, max_length=2000)
+    render: bool = False
+
+    @field_validator('url')
+    @classmethod
+    def public_url(cls, value):
+        parsed = urlsplit(value)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError('请填写公开的 HTTP/HTTPS 地址')
+        return value
+
+
+class OpsRunInput(Input):
+    source_ids: list[str] | None = Field(default=None, max_length=50)
+
+
+class OpsProfileInput(Input):
+    enabled: bool | None = None
+    primary_only: bool | None = None
+    sources: dict | None = None
+
+
+class NewSourceInput(Input):
+    name: str = Field(min_length=2, max_length=100)
+    url: str = Field(min_length=8, max_length=2000)
+    province: str = Field(default='全国', max_length=40)
+    kind: str = Field(default='行业平台', max_length=20)
+
+    @field_validator('url')
+    @classmethod
+    def public_url(cls, value):
+        parsed = urlsplit(value)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError('请填写公开的 HTTP/HTTPS 网址')
+        return value
 
 
 class LoginInput(Input):
@@ -177,12 +247,12 @@ class UserCreateInput(Input):
     model_config = ConfigDict(extra='forbid')
     username: str = Field(min_length=2,max_length=60)
     password: str = Field(min_length=12,max_length=256)
-    role: Literal['admin','member','viewer'] = 'member'
+    role: Literal['admin','operator','member','viewer'] = 'member'
 
 
 class UserUpdateInput(Input):
     active: bool
-    role: Literal['admin','member','viewer']
+    role: Literal['admin','operator','member','viewer']
 
 
 class NoticeRequestInput(Input):
@@ -233,11 +303,13 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
                 monitor_stop.wait(30)
         monitor = threading.Thread(target=heartbeat,daemon=True,name='workbench-health')
         monitor.start()
+        detail_service.start()
         try:
             yield
         finally:
             monitor_stop.set()
             monitor.join(timeout=3)
+            detail_service.close()
             collector.close()
 
     @asynccontextmanager
@@ -267,8 +339,16 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
     if owns_collector:
         store.import_legacy()
     app.state.store = store
+    _award_stores = {}
+    def awards_store():
+        if 'store' not in _award_stores:
+            awards_path = os.environ.get('BIDMONITOR_AWARDS_DB') or Path(store.db_path).with_name('awards.db')
+            _award_stores['store'] = AwardStore(Path(awards_path))
+        return _award_stores['store']
     auth = None if security is False else (security or SecurityStore(security_path))
     app.state.security = auth
+    from .collectors import browser
+    browser.set_audit((lambda host, reason: auth.audit(None, 'render', host, 200)) if auth else None)
     alerts = None
     if auth is not None:
         alerts_path = Path(auth.path).with_name('alerts.db')
@@ -295,6 +375,8 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
     else:
         collector = CollectionService(store, runner=lambda source, stop, pages: collect_source(source, stop, pages, html_fetch=fetch_page))
     app.state.collector = collector
+    detail_service = DetailService(store) if owns_collector else None
+    app.state.detail_service = detail_service
 
     @app.middleware("http")
     async def access_control(request: Request, call_next):
@@ -302,15 +384,23 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
         request_id = uuid.uuid4().hex
         path, method = request.url.path, request.method
         personal = path.startswith('/api/personal/')
-        user = auth.session(request.cookies.get(COOKIE)) if auth else {'id':0,'username':'local','role':'admin','source_access':True,'source_access_revision':'0','csrf':''}
+        user = auth.session(request.cookies.get(COOKIE)) if auth else {'id':0,'username':'local','role':'admin','source_access':True,'source_config_access':True,'source_access_revision':'0','csrf':''}
         request.state.user = user
         if auth and (path.startswith('/api/') and path not in ('/api/health','/api/auth/login')):
             if not user:
                 return JSONResponse({'detail':'请先登录'},status_code=401)
-            admin_path = path.startswith('/api/admin/') or (method not in ('GET','HEAD') and path.startswith(('/api/sources','/api/collect','/api/schedule','/api/members')))
+            source_write = method not in ('GET','HEAD','OPTIONS') and path.startswith(
+                ('/api/sources', '/api/channels', '/api/templates'))
+            admin_path = path.startswith('/api/admin/') or (method not in ('GET','HEAD','OPTIONS') and path.startswith(('/api/collect','/api/schedule','/api/members')))
             if admin_path and user['role'] != 'admin':
                 await run_in_threadpool(auth.audit,user['id'],'permission_denied',path,403)
                 return JSONResponse({'detail':'需要管理员权限'},status_code=403)
+            if source_write and not user.get('source_config_access'):
+                await run_in_threadpool(auth.audit,user['id'],'permission_denied',path,403)
+                return JSONResponse({'detail':'需要来源管理权限'},status_code=403)
+            if path == '/api/sources/import' and user['role'] != 'admin':
+                await run_in_threadpool(auth.audit,user['id'],'permission_denied',path,403)
+                return JSONResponse({'detail':'批量导入来源需要管理员权限'},status_code=403)
             if method not in ('GET','HEAD','OPTIONS'):
                 if not personal and path not in ('/api/auth/logout','/api/auth/password','/api/auth/source-requests') and user['role'] == 'viewer':
                     await run_in_threadpool(auth.audit,user['id'],'permission_denied',path,403)
@@ -416,7 +506,7 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
 
     @app.get('/api/auth/me')
     def current_user(request: Request):
-        fields = ('id', 'username', 'role', 'source_access', 'source_access_revision')
+        fields = ('id', 'username', 'role', 'source_access', 'source_config_access', 'source_access_revision')
         return {'user':{k:request.state.user[k] for k in fields},'csrf':request.state.user['csrf'],
                 'personal_enabled': auth is not None}
 
@@ -528,6 +618,20 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
             return FULL_ACCESS
         return SourceAccess(states=auth.notice_access_states(user['id']))
 
+    def source_or_404(key):
+        for item in collector.sources():
+            if item['id'] == key:
+                return item
+        raise HTTPException(404, '来源不存在')
+
+    def require_source_management(request, source):
+        user = request.state.user
+        if user['role'] == 'admin':
+            return
+        if (not user.get('source_config_access') or source.get('origin') not in ('template', 'customer')
+                or source.get('owner_user_id') != user['id']):
+            raise HTTPException(403, '只能管理自己添加的来源')
+
     @app.get("/api/collection/status")
     def collection_status(request: Request):
         access = request.state.user['source_access']
@@ -601,7 +705,7 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
                             through_rowid=group_snapshot if group_titles else None)
 
     @app.get("/api/export")
-    def export(request: Request, q: str = "", region: str = "", notice_type: list[str] | None = Query(None, max_length=100), source: str = "",
+    def export(request: Request, q: str = Query("", max_length=300), region: str = "", notice_type: list[str] | None = Query(None, max_length=100), source: str = "",
                date_from: date | None = None, date_to: date | None = None,
                scope: Literal["all", "title"] = "all", tracked: bool = False, industry: str = "", category: str = "",
                availability: Literal["active", "open", "unknown", "closed", "all"] = "all",
@@ -613,11 +717,12 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
         if source and not access.all_sources:
             raise HTTPException(403, '解锁后可按网站来源筛选')
         sources = query_source_scope(industry, source_sector)
-        rows = store.search(q, region, notice_type, source, str(date_from or ""), str(date_to or ""),
-                            scope, 10000, 0, tracked, industry, category, availability, refine,
-                            source_ids=sources['ids'] if sources is not None else None,
-                            source_names=sources['names'] if sources is not None else (), source_access=access,
-                            exclude=exclude, recent_days=recent_days)["items"]
+        result = store.search(q, region, notice_type, source, str(date_from or ""), str(date_to or ""),
+                              scope, 10000, 0, tracked, industry, category, availability, refine,
+                              source_ids=sources['ids'] if sources is not None else None,
+                              source_names=sources['names'] if sources is not None else (), source_access=access,
+                              exclude=exclude, recent_days=recent_days)
+        rows = result["items"]
         stream = io.StringIO(newline="")
         writer = csv.writer(stream)
         columns = {"title": "标题", "url": "原始URL", "published_at": "公告发布时间"}
@@ -628,7 +733,9 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
             values = [str(row.get(k) or "") for k in columns]
             writer.writerow(["'" + v if v.lstrip().startswith(("=", "+", "-", "@")) else v for v in values])
         return Response("\ufeff" + stream.getvalue(), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": "attachment; filename=bidmonitor-projects.csv"})
+                        headers={"Content-Disposition": "attachment; filename=bidmonitor-projects.csv",
+                                 "X-Export-Count": str(len(rows)),
+                                 "X-Export-Truncated": "true" if result["total"] > len(rows) else "false"})
 
     @app.post("/api/projects", status_code=201)
     def add_project(request: Request, body: ProjectInput):
@@ -648,9 +755,62 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
         return {"project": store.edit_project(key, changes, body.expected_revision, source_access=access), "created": False}
 
     @app.post("/api/projects/{key}/detail")
-    def refresh_detail(request: Request, key: str):
+    def refresh_detail(request: Request, key: str, force: bool = False):
         get_project(request, key)
-        raise HTTPException(410, "工作台仅收录标题、原始链接和发布时间，请打开原始链接查看公告")
+        if not notice_access(request).allows(key):
+            raise HTTPException(403, '解锁后可抓取正文与附件')
+        if detail_service is None:
+            raise HTTPException(503, '当前入口为只读公告库，无法抓取正文')
+        queued = store_details.requeue(store, key, force=force)
+        state = store_details.job_state(store, key) or {}
+        active = state.get('state') in ('pending', 'running')
+        if force and auth is not None:
+            auth.audit(request.state.user['id'], 'detail_refresh_requested', key, 200)
+        if queued or active:
+            message = '已重新加入正文抓取队列' if force else '已加入正文抓取队列'
+        elif state.get('state') == 'done':
+            message = '正文已完成；如需重新抓取请使用强制刷新'
+        else:
+            message = '正文已在队列或已完成'
+        return {'queued': bool(queued or active), 'message': message, 'state': state.get('state', '')}
+
+    @app.get("/api/projects/{key}/attachments")
+    def project_attachments(request: Request, key: str):
+        get_project(request, key)
+        if not notice_access(request).allows(key):
+            raise HTTPException(403, '解锁后可查看附件')
+        items = store_details.list_attachments(store, key)
+        return {'items': [{k: row[k] for k in ('id', 'name', 'url', 'status', 'size', 'content_type', 'error')}
+                          for row in items],
+                'root': '' if not items else store_details.attachments_root(store).name}
+
+    @app.get("/api/attachments/{attachment_id}/download")
+    def download_attachment(request: Request, attachment_id: str):
+        with store.connection() as db:
+            row = db.execute('SELECT * FROM project_attachments WHERE id=?', (attachment_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, '附件不存在')
+        if not notice_access(request).allows(row['project_id']):
+            raise HTTPException(403, '解锁后可下载附件')
+        if row['status'] != 'done':
+            raise HTTPException(409, '附件尚未下载完成')
+        try:
+            attachment_path = store_details.resolve_attachment_path(store, row)
+        except (store_details.AttachmentPathError, FileNotFoundError, OSError):
+            raise HTTPException(409, '附件文件不可用，请重新抓取正文与附件') from None
+        if auth is not None:
+            auth.audit(request.state.user['id'], 'attachment_downloaded', attachment_id, 200)
+        return FileResponse(attachment_path, filename=row['name'] or attachment_path.name,
+                            headers={'X-Content-Type-Options': 'nosniff'})
+
+    @app.post("/api/detail/backfill")
+    def backfill_details(request: Request, days: int = Query(90, ge=1, le=365), limit: int = Query(200, ge=1, le=2000)):
+        if request.state.user['role'] != 'admin':
+            raise HTTPException(403, '需要管理员权限')
+        if detail_service is None:
+            raise HTTPException(503, '当前入口为只读公告库，无法抓取正文')
+        queued = store_details.enqueue_pending(store, limit, days)
+        return {'queued': queued, 'days': days}
 
     @app.post("/api/projects/{key}/lead")
     def convert(request: Request, key: str, body: OwnerInput):
@@ -683,17 +843,29 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
 
     @app.get("/api/sources")
     def sources(request: Request, industry: str = "", sector: str = "", summary: bool = False):
-        if not request.state.user['source_access']:
+        if not request.state.user.get('source_config_access'):
             return {"items": []}
         rows = [s for s in cached('sources',30,collector.sources) if matches_industry(s, industry) and matches_industry(s, sector)]
+        try:
+            profile = collection_ops.get_profile(store)
+            profile_sources = profile.get('sources') or {}
+            profile_on = collection_ops.profile_scheduler_active()
+        except Exception:
+            profile_sources, profile_on = {}, False
+        for row in rows:
+            cfg = profile_sources.get(row.get('id')) or {}
+            scheduled = bool(profile_on and profile.get('enabled', True)
+                             and row.get('id') in profile_sources and cfg.get('enabled', True))
+            row['profile_scheduled'] = scheduled
+            row['auxiliary'] = not scheduled
         if summary:
-            fields = {'id','name','search_name','sectors','province','kind','channel','status','enabled','stored_count','coverage','url'}
+            fields = {'id','name','search_name','sectors','province','kind','channel','status','enabled','stored_count','coverage','url','profile_scheduled','auxiliary'}
             rows = [{k:v for k,v in s.items() if k in fields} for s in rows]
         return {"items": rows}
 
     @app.get('/api/sources/details')
     def source_details(request: Request, ids: list[str] = Query(min_length=1,max_length=100)):
-        if not request.state.user['source_access']:
+        if not request.state.user.get('source_config_access'):
             return {"items": []}
         if any(len(key)>100 for key in ids):
             raise ValueError('来源编号过长')
@@ -701,19 +873,225 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
         return {'items':[s for s in cached('sources',30,collector.sources) if s['id'] in wanted]}
 
     @app.patch("/api/sources/{key}")
-    def configure_source(key: str, body: SourceInput):
+    def configure_source(request: Request, key: str, body: SourceInput):
+        require_source_management(request, source_or_404(key))
         return collector.enable(key, body.enabled)
 
     @app.post("/api/sources/{key}/collect")
-    def collect_one(key: str, industry: str = "", sector: str = ""):
+    def collect_one(request: Request, key: str, industry: str = "", sector: str = ""):
+        require_source_management(request, source_or_404(key))
         return collector.start(key, industry=industry, sector=sector)
+
+    @app.post('/api/sources', status_code=201)
+    def create_source(request: Request, body: NewSourceInput):
+        if not request.state.user.get('source_config_access'):
+            raise HTTPException(403, '需要来源管理权限')
+        from .collectors.registry import normalize_source, source_identity
+        try:
+            source = normalize_source({'name': body.name, 'url': body.url,
+                                       'province': body.province, 'kind': body.kind})
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        known = {source_identity({'url': item.get(field)})
+                 for item in collector.sources() for field in ('url', 'list_url') if item.get(field)}
+        if source_identity({'url': source['url']}) in known:
+            raise HTTPException(409, '该网址已在来源库中，请直接为它添加栏目')
+        source.update(origin='customer', owner_user_id=request.state.user['id'])
+        if not collector.add_sources([source])['added']:
+            raise HTTPException(409, '该网址已在来源库中，请直接为它添加栏目')
+        with store.connection() as db:
+            db.execute('UPDATE workbench_sources SET origin=?, owner_user_id=?, updated_at=? WHERE id=?',
+                       ('customer', request.state.user['id'],
+                        datetime.now(timezone.utc).isoformat(timespec='seconds'), source['id']))
+        collector.attach_channels()
+        return source_or_404(source['id'])
+
+    @app.get('/api/sources/{key}/channels')
+    def channels(request: Request, key: str):
+        if not request.state.user.get('source_config_access'):
+            raise HTTPException(403, '需要来源管理权限')
+        source_or_404(key)
+        return {'items': list_channels(store, key)}
+
+    @app.post('/api/sources/{key}/channels', status_code=201)
+    def add_channel(request: Request, key: str, body: ChannelInput):
+        source = source_or_404(key)
+        require_source_management(request, source)
+        if len(json.dumps(body.config, ensure_ascii=False)) > 20000:
+            raise HTTPException(400, '栏目规则过大')
+        target = (urlsplit(body.url).hostname or '').removeprefix('www.')
+        registered = (urlsplit(source.get('url') or '').hostname or '').removeprefix('www.')
+        if registered and target != registered:
+            raise HTTPException(400, '栏目地址必须与登记来源同一站点')
+        try:
+            return create_channel(store, key, body.url, body.label, body.config,
+                                  user_id=request.state.user['id'])
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    @app.patch('/api/channels/{channel_id}')
+    def edit_channel(request: Request, channel_id: str, body: ChannelEditInput):
+        channel = get_channel(store, channel_id)
+        if not channel:
+            raise HTTPException(404, '栏目不存在')
+        require_source_management(request, source_or_404(channel['source_id']))
+        try:
+            return update_channel(store, channel_id, label=body.label, config=body.config,
+                                  user_id=request.state.user['id'], expected_version=body.version)
+        except ConflictError as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    @app.post('/api/channels/probe')
+    def probe(request: Request, body: ProbeInput):
+        if not request.state.user.get('source_config_access'):
+            raise HTTPException(403, '需要来源管理权限')
+        try:
+            reserve_usage(store, request.state.user['id'], 'probe')
+        except ValueError as error:
+            raise HTTPException(429, str(error)) from None
+        from .collectors.browser import RenderUnavailable, rendered_page
+        try:
+            html, final = (rendered_page(body.url) if body.render else fetch_page(body.url))
+            report = probe_html(html, final)
+        except RenderUnavailable as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        report['rendered'] = bool(body.render)
+        report['probe_id'] = record_probe(store, body.url, report, user_id=request.state.user['id'])
+        return report
+
+    @app.post('/api/channels/{channel_id}/dry-run')
+    def channel_dry_run(request: Request, channel_id: str):
+        channel = get_channel(store, channel_id)
+        if not channel:
+            raise HTTPException(404, '栏目不存在')
+        source = source_or_404(channel['source_id'])
+        require_source_management(request, source)
+        try:
+            reserve_usage(store, request.state.user['id'], 'dry_run')
+        except ValueError as error:
+            raise HTTPException(429, str(error)) from None
+        from .collectors.channels import render_mode
+        from .collectors.browser import RenderUnavailable, rendered_page
+        mode = render_mode(channel)
+        try:
+            if mode in ('auto', 'always'):
+                try:
+                    html, final = rendered_page(channel['url'])
+                except RenderUnavailable as error:
+                    if mode == 'always':
+                        raise HTTPException(409, str(error)) from None
+                    html, final = fetch_page(channel['url'])
+            else:
+                html, final = fetch_page(channel['url'])
+            report = dry_run(html, final, channel, source)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        report['probe_id'] = record_probe(
+            store, channel['url'],
+            dict(report, final_url=final, dated_rows=report['dated'], candidate_rows=report['rows']),
+            channel_id=channel_id, user_id=request.state.user['id'])
+        return report
+
+    @app.post('/api/channels/{channel_id}/publish')
+    def channel_publish(request: Request, channel_id: str):
+        channel = get_channel(store, channel_id)
+        if not channel:
+            raise HTTPException(404, '栏目不存在')
+        require_source_management(request, source_or_404(channel['source_id']))
+        probe_row = recent_probe(store, channel_id)
+        if not probe_row or not probe_row['dated_rows']:
+            raise HTTPException(400, '请先试采，确认能读到带发布日期的公告后再发布')
+        published = publish_channel(store, channel_id, user_id=request.state.user['id'])
+        collector.attach_channels()
+        return published
+
+    @app.get('/api/channels/{channel_id}/history')
+    def channel_versions(request: Request, channel_id: str):
+        channel = get_channel(store, channel_id)
+        if not channel:
+            raise HTTPException(404, '栏目不存在')
+        require_source_management(request, source_or_404(channel['source_id']))
+        return {'current': channel['version'], 'items': channel_history(store, channel_id)}
+
+    @app.post('/api/channels/{channel_id}/rollback')
+    def channel_rollback(request: Request, channel_id: str, version: int | None = None):
+        channel = get_channel(store, channel_id)
+        if not channel:
+            raise HTTPException(404, '栏目不存在')
+        require_source_management(request, source_or_404(channel['source_id']))
+        try:
+            restored = rollback_channel(store, channel_id, version, user_id=request.state.user['id'])
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        collector.attach_channels()
+        return restored
+
+    @app.get('/api/templates')
+    def templates(request: Request):
+        if not request.state.user.get('source_config_access'):
+            raise HTTPException(403, '需要来源管理权限')
+        return {'items': source_templates()}
+
+    @app.post('/api/templates/{template_id}/instantiate', status_code=201)
+    def instantiate(request: Request, template_id: str):
+        if not request.state.user.get('source_config_access'):
+            raise HTTPException(403, '需要来源管理权限')
+        template = next((row for row in source_templates() if row['id'] == template_id), None)
+        if not template:
+            raise HTTPException(404, '模板不存在')
+        from .collectors.registry import normalize_source, source_identity
+        seed = instantiate_template(template)
+        wanted = source_identity({'url': seed['url']})
+        existing = next((item for item in collector.sources()
+                         if any(item.get(field) and source_identity({'url': item[field]}) == wanted
+                                for field in ('url', 'list_url'))), None)
+        if existing is not None:
+            user = request.state.user
+            if not (user['role'] == 'admin' or (existing.get('origin') in ('template', 'customer')
+                                                and existing.get('owner_user_id') == user['id'])):
+                raise HTTPException(409, '该来源已在平台目录中，请联系管理员为它添加栏目；也可在下方新建自己的来源')
+            try:
+                created = [create_channel(store, existing['id'], channel['url'], channel['label'],
+                                          {k: v for k, v in channel.items() if k not in ('url', 'label')},
+                                          user_id=user['id']) for channel in seed['channels']]
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from None
+            collector.attach_channels()
+            return {'source': existing, 'channels': created, 'reused': True}
+        source = normalize_source({'name': seed['name'], 'url': seed['url'],
+                                   'province': seed['province'], 'kind': seed['kind']})
+        source.update(origin='template', template_id=template['id'],
+                      template_version=template['version'], owner_user_id=request.state.user['id'],
+                      adapter='rules',
+                      config={'hosts': list(template.get('hosts') or seed.get('hosts') or []),
+                              'policy': {'detail': True, 'stealth': True, 'render': 'never'}})
+        if not collector.add_sources([source])['added']:
+            raise HTTPException(409, '该来源已在来源库中，请直接在下面为它添加栏目')
+        with store.connection() as db:
+            db.execute('''UPDATE workbench_sources SET origin=?, template_id=?, template_version=?,
+                          owner_user_id=?, config=?, updated_at=? WHERE id=?''',
+                       ('template', template['id'], template['version'], request.state.user['id'],
+                        json.dumps(source['config'], ensure_ascii=False),
+                        datetime.now(timezone.utc).isoformat(timespec='seconds'), source['id']))
+        created = [create_channel(store, source['id'], channel['url'], channel['label'],
+                                  {k: v for k, v in channel.items() if k not in ('url', 'label')},
+                                  user_id=request.state.user['id'])
+                   for channel in seed['channels']]
+        collector.attach_channels()
+        return {'source': source_or_404(source['id']), 'channels': created}
 
     @app.get("/api/schedule")
     def schedule(request: Request):
         schedule_data = collector.schedule_snapshot()
         if request.state.user['source_access']:
             return schedule_data
-        return {k: schedule_data[k] for k in ('enabled', 'continuous', 'interval_minutes', 'pages_per_source', 'next_run', 'last_run')}
+        return {k: schedule_data[k] for k in ('enabled', 'continuous', 'interval_minutes', 'pages_per_source',
+                                              'max_sources_per_round', 'max_pages_per_round',
+                                              'next_run', 'last_run') if k in schedule_data}
 
     @app.put("/api/schedule")
     def configure_schedule(body: ScheduleInput):
@@ -736,6 +1114,116 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
                 collector.configure(False, collector.schedule['interval_minutes'], collector.schedule['pages_per_source'], continuous=True)
             collector.stop.set()
         return {"message": "已请求停止，当前网页请求结束后生效"}
+
+    @app.get('/api/awards/search')
+    def awards_search(request: Request, q: str = Query('', max_length=200), supplier: str = Query('', max_length=100),
+                      purchaser: str = Query('', max_length=100), project_code: str = Query('', max_length=150),
+                      date_from: date | None = None, date_to: date | None = None,
+                      limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+        require_ops_read(request)
+        if date_from and date_to and date_from > date_to:
+            raise ValueError('开始日期不能晚于结束日期')
+        return awards_store().search(q=q, supplier=supplier, purchaser=purchaser, project_code=project_code,
+                                     date_from=str(date_from or ''), date_to=str(date_to or ''),
+                                     limit=limit, offset=offset)
+
+    @app.get('/api/awards/analyze')
+    def awards_analyze(request: Request, q: str = Query('', max_length=200), purchaser: str = Query('', max_length=100),
+                       date_from: date | None = None, date_to: date | None = None,
+                       limit: int = Query(20, ge=1, le=100)):
+        require_ops_read(request)
+        if date_from and date_to and date_from > date_to:
+            raise ValueError('开始日期不能晚于结束日期')
+        return awards_store().analyze(q=q, purchaser=purchaser, date_from=str(date_from or ''),
+                                      date_to=str(date_to or ''), limit=limit)
+
+    def require_ops_read(request: Request):
+        if request.state.user.get('role') not in ('admin', 'operator'):
+            raise HTTPException(403, '仅管理员或运营账号可查看采集监控')
+
+    def require_ops_admin(request: Request):
+        if request.state.user.get('role') != 'admin':
+            raise HTTPException(403, '需要管理员权限')
+
+    @app.get('/api/collection/ops/guizhou')
+    def guizhou_ops_overview(request: Request):
+        require_ops_read(request)
+        return collection_ops.overview(store, collector)
+
+    @app.get('/api/collection/ops/guizhou/runs')
+    def guizhou_ops_runs(request: Request, source_id: str = Query('', max_length=80),
+                         hours: int = Query(24, ge=1, le=720), limit: int = Query(100, ge=1, le=500)):
+        require_ops_read(request)
+        return {'items': collection_ops.list_runs(store, source_id=source_id, hours=hours, limit=limit)}
+
+    @app.get('/api/collection/ops/guizhou/rate-limits')
+    def guizhou_ops_rate_limits(request: Request, source_id: str = Query('', max_length=80),
+                                hours: int = Query(24, ge=1, le=720), limit: int = Query(100, ge=1, le=500)):
+        require_ops_read(request)
+        return {'items': collection_ops.list_rate_limits(store, source_id=source_id, hours=hours, limit=limit)}
+
+    @app.get('/api/collection/ops/alerts')
+    def guizhou_ops_alerts(request: Request, state: str = Query('open', max_length=20),
+                           level: str = Query('', max_length=20), source_id: str = Query('', max_length=80),
+                           limit: int = Query(100, ge=1, le=500)):
+        require_ops_read(request)
+        return {'items': collection_ops.list_alerts(store, state=state, level=level, source_id=source_id, limit=limit)}
+
+    @app.post('/api/collection/ops/alerts/{alert_id}/ack')
+    def guizhou_ops_ack_alert(request: Request, alert_id: int):
+        require_ops_admin(request)
+        collection_ops.ack_alert(store, alert_id, request.state.user['id'])
+        if auth is not None:
+            auth.audit(request.state.user['id'], 'collection_alert_ack', str(alert_id), 200)
+        return {'saved': True}
+
+    @app.post('/api/collection/ops/alerts/{alert_id}/resolve')
+    def guizhou_ops_resolve_alert(request: Request, alert_id: int):
+        require_ops_admin(request)
+        collection_ops.resolve_alert(store, alert_id)
+        if auth is not None:
+            auth.audit(request.state.user['id'], 'collection_alert_resolve', str(alert_id), 200)
+        return {'saved': True}
+
+    @app.post('/api/collection/ops/guizhou/run')
+    def guizhou_ops_run(request: Request, body: OpsRunInput | None = None):
+        require_ops_admin(request)
+        profile = collection_ops.get_profile(store)
+        configured = [sid for sid, cfg in (profile.get('sources') or {}).items() if cfg.get('enabled', True)]
+        requested = list(body.source_ids) if body and body.source_ids else configured
+        unknown = [sid for sid in requested if sid not in configured]
+        if unknown:
+            raise HTTPException(400, '来源不在当前贵州 Profile 中：' + '、'.join(unknown))
+        current = {s['id']: s for s in collector.sources()}
+        current_iso = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        cooling = [sid for sid in requested if ((current.get(sid) or {}).get('retry_at') or '') > current_iso]
+        if cooling:
+            raise HTTPException(409, '以下来源仍在限流冷却中，请先确认或清冷却：' + '、'.join(cooling))
+        if any(sid not in current for sid in requested):
+            raise HTTPException(404, '配置的来源不存在：' + '、'.join(sid for sid in requested if sid not in current))
+        job = collector.start(automatic=False, source_ids=requested)
+        if auth is not None:
+            auth.audit(request.state.user['id'], 'collection_ops_run', ','.join(requested), 200)
+        return job
+
+    @app.post('/api/collection/ops/sources/{source_id}/clear-cooldown')
+    def guizhou_ops_clear_cooldown(request: Request, source_id: str):
+        require_ops_admin(request)
+        try:
+            collection_ops.clear_cooldown(store, source_id)
+        except KeyError:
+            raise HTTPException(404, '来源不存在') from None
+        if auth is not None:
+            auth.audit(request.state.user['id'], 'collection_cooldown_cleared', source_id, 200)
+        return {'saved': True}
+
+    @app.patch('/api/collection/ops/guizhou/profile')
+    def guizhou_ops_profile(request: Request, body: OpsProfileInput):
+        require_ops_admin(request)
+        profile = collection_ops.update_profile(store, body.model_dump(exclude_none=True))
+        if auth is not None:
+            auth.audit(request.state.user['id'], 'collection_profile_updated', 'guizhou', 200)
+        return profile
 
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
     app.add_middleware(RequestBodyLimitMiddleware)
