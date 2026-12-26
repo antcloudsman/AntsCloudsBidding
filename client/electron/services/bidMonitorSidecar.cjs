@@ -1,4 +1,4 @@
-const { spawn, execFile } = require('node:child_process');
+const { spawn, execFile, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -12,6 +12,10 @@ const REQUEST_TIMEOUT_MS = 30 * 1000;
 /** manage 子命令（建账号/重置密码）超时：卡住时会拖死整个引擎启动流程。 */
 const MANAGE_TIMEOUT_MS = 60 * 1000;
 const LOG_TAIL_LIMIT = 32 * 1024;
+/** 登录限流退避：引擎侧 login 失败过多会限流约 15 分钟，本服务期间不再自动尝试。 */
+const LOGIN_RATE_LIMIT_BACKOFF_MS = 15 * 60 * 1000;
+/** 下载附件到内存的硬上限（与 tenderAttachmentService 的落盘上限一致）。 */
+const MAX_ATTACHMENT_BYTES = 80 * 1024 * 1024;
 
 /**
  * 内置监测引擎（vendor/monitor，Python + FastAPI）的进程与账号生命周期管理。
@@ -43,6 +47,10 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
   let cookie = '';
   let csrf = '';
   let closed = false;
+  /** 登录接口 429 后的退避截止时间戳（仅本进程内存，不落盘）。 */
+  let loginBackoffUntil = 0;
+  /** safeStorage 不可用时的进程内临时密码（绝不落盘，重启即失效并由 manage 重置）。 */
+  let volatileCredential = '';
 
   const emit = () => {
     try {
@@ -126,11 +134,16 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return path.join(app.getPath('userData'), 'bidmonitor');
   }
 
-  /** 账号文件：优先系统钥匙串加密，不可用时退化为仅当前用户可读的明文（并告警）。 */
+  /**
+   * 账号文件：只用系统安全存储（Electron safeStorage，Windows 下为 DPAPI）加密后落盘。
+   * safeStorage 不可用时**绝不落盘明文或可逆 Base64**：改为进程内随机的临时密码，
+   * 下次启动重新生成，并由 manage reset-password 重置本服务专用账号。
+   */
   function accountPath(dataHome) {
     return path.join(dataHome, 'engine-account.json');
   }
 
+  /** 返回 safeStorage 加密记录；不可用时返回 null（调用方不得自行编码明文落盘）。 */
   function encryptSecret(text) {
     try {
       const { safeStorage } = require('electron');
@@ -138,19 +151,16 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
         return { cipher: 'safeStorage', value: safeStorage.encryptString(text).toString('base64') };
       }
     } catch {
-      // 关闭加密只是降级，不阻断引擎启动。
+      // safeStorage 不可用：降级为进程内临时凭据，不落盘。
     }
-    return { cipher: 'plain', value: Buffer.from(text, 'utf-8').toString('base64') };
+    return null;
   }
 
   function decryptSecret(record) {
-    if (!record) return '';
+    if (!record || record.cipher !== 'safeStorage') return '';
     try {
-      if (record.cipher === 'safeStorage') {
-        const { safeStorage } = require('electron');
-        return safeStorage.decryptString(Buffer.from(record.value, 'base64'));
-      }
-      return Buffer.from(record.value, 'base64').toString('utf-8');
+      const { safeStorage } = require('electron');
+      return safeStorage.decryptString(Buffer.from(record.value, 'base64'));
     } catch {
       return '';
     }
@@ -162,13 +172,20 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
       const password = decryptSecret(parsed);
       if (parsed.username && password) return { username: parsed.username, password };
+      // 旧版本在 safeStorage 不可用时写入的 cipher=plain（可逆 Base64）立即删除，不再使用。
+      if (parsed && parsed.cipher && parsed.cipher !== 'safeStorage') {
+        try { fs.rmSync(file, { force: true }); } catch { /* ignore */ }
+      }
     } catch {
       // 文件不存在或损坏时重建，下面重新生成。
     }
-    const password = crypto.randomBytes(24).toString('base64url');
-    const record = { username: ENGINE_USERNAME, ...encryptSecret(password), createdAt: new Date().toISOString() };
-    fs.mkdirSync(dataHome, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(record, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    const password = volatileCredential || (volatileCredential = crypto.randomBytes(24).toString('base64url'));
+    const encrypted = encryptSecret(password);
+    if (encrypted) {
+      const record = { username: ENGINE_USERNAME, ...encrypted, createdAt: new Date().toISOString() };
+      fs.mkdirSync(dataHome, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(record, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    }
     return { username: ENGINE_USERNAME, password };
   }
 
@@ -254,15 +271,17 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     proc.stdout?.on('data', onChunk('out'));
     proc.stderr?.on('data', onChunk('err'));
     proc.once('exit', (code, signal) => {
+      if (child === proc) child = null;
       if (closed) return;
-      child = null;
       if (state.status === 'ready' || state.status === 'starting') {
         setStatus('error', { error: `监测引擎进程已退出（code=${code} signal=${signal || '-'}）` });
       }
     });
     proc.once('error', (error) => {
+      // spawn 失败（如可执行文件缺失/无权限）时清掉 child，让 waitHealthy 立即失败而不是空转 90 秒。
+      if (child === proc) child = null;
       if (closed) return;
-      setStatus('error', { error: `无法启动监测引擎：${error.message}` });
+      setStatus('error', { error: `无法启动监测引擎：${error.message}`, port: 0 });
     });
     return proc;
   }
@@ -298,6 +317,7 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       } catch (error) {
         if (error?.code === 'ENGINE_PORT_OWNERSHIP_MISMATCH') throw error;
         lastError = error?.message || String(error);
+        if (!child) throw new Error(state.error || lastError || '监测引擎进程未运行');
       }
       await new Promise((resolve) => setTimeout(resolve, HEALTH_POLL_MS));
     }
@@ -405,7 +425,25 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
 
   /** 账号准备：先建，失败说明已存在则重置密码，保证本服务始终能登录自己的账号。 */
   async function provisionAccount({ monitorRoot, runner, dataHome, password }) {
-    const passwordFile = path.join(os.tmpdir(), `ants-bidmonitor-${crypto.randomUUID()}.txt`);
+    // 临时密码文件不再放公共 os.tmpdir()：放 dataHome 下专属 mkdtemp 目录，尽力用 ACL 限制为当前用户，并整体清理。
+    fs.mkdirSync(dataHome, { recursive: true });
+    const tempDir = fs.mkdtempSync(path.join(dataHome, '.tmp-account-'));
+    try { fs.chmodSync(tempDir, 0o700); } catch { /* Windows 下由 ACL 控制 */ }
+    if (process.platform === 'win32') {
+      try {
+        const user = process.env.USERNAME || os.userInfo().username;
+        if (user) {
+          execFileSync('icacls', [tempDir, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)F`], {
+            windowsHide: true,
+            timeout: 3000,
+            stdio: 'ignore',
+          });
+        }
+      } catch {
+        // icacls 不可用时仍保证目录在用户 dataHome 下且权限收紧为尽力而为。
+      }
+    }
+    const passwordFile = path.join(tempDir, 'password.txt');
     fs.writeFileSync(passwordFile, password, { encoding: 'utf-8', mode: 0o600 });
     try {
       const created = await runManage(monitorRoot, runner, dataHome, ['create-user', '--role', 'admin'], passwordFile);
@@ -417,6 +455,7 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     } finally {
       try {
         fs.rmSync(passwordFile, { force: true });
+        fs.rmSync(tempDir, { recursive: true, force: true });
       } catch {
         // 临时密码文件清理失败不影响后续流程。
       }
@@ -437,7 +476,7 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
   async function authFetch(method, apiPath, body) {
     const headers = { accept: 'application/json' };
     if (cookie) headers.cookie = `bidmonitor_session=${cookie}`;
-    if (method !== 'GET' && csrf) headers['x-csrf-token'] = csrf;
+    if (method !== 'GET' && method !== 'HEAD' && csrf) headers['x-csrf-token'] = csrf;
     let payload;
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
@@ -458,6 +497,12 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     });
     if (!response.ok) {
       const detail = await safeDetail(response);
+      if (response.status === 429) {
+        // 429 = 登录尝试次数过多被限流：只进入退避，绝不重置密码/踢出已有会话（那些操作可能加剧锁定）。
+        const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'), LOGIN_RATE_LIMIT_BACKOFF_MS);
+        loginBackoffUntil = Math.max(loginBackoffUntil, Date.now() + Math.max(retryAfterMs, LOGIN_RATE_LIMIT_BACKOFF_MS));
+        throw createRateLimitError(detail);
+      }
       const error = new Error(detail || `登录监测引擎失败（${response.status}）`);
       error.status = response.status;
       throw error;
@@ -474,16 +519,62 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
 
   async function safeDetail(response) {
     try {
-      const body = await response.json();
-      if (typeof body?.detail === 'string') return body.detail;
-      if (Array.isArray(body?.detail)) return body.detail.map((item) => item?.msg || '').filter(Boolean).join('；');
+      // 只读一次正文：兼容 JSON 错误体、纯文本错误体，以及代理/引擎异常时返回的 HTML 页面。
+      const text = await response.text();
+      if (!text) return '';
+      try {
+        const body = JSON.parse(text);
+        if (typeof body?.detail === 'string') return body.detail;
+        if (Array.isArray(body?.detail)) return body.detail.map((item) => item?.msg || '').filter(Boolean).join('；');
+        if (typeof body?.message === 'string') return body.message;
+      } catch {
+        // 非 JSON：压缩空白并剥离标签，限制长度，保证错误提示可读且不刷屏。
+      }
+      return text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
     } catch {
-      // 非 JSON 错误体（如代理页）不解析。
+      // 读取响应体失败时不阻断错误上抛。
     }
     return '';
   }
 
+  function parseRetryAfter(value, fallbackMs) {
+    const text = String(value || '').trim();
+    if (!text) return fallbackMs;
+    const seconds = Number(text);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds, 3600) * 1000;
+    const at = Date.parse(text);
+    if (Number.isFinite(at)) return Math.min(Math.max(at - Date.now(), 1000), 3600 * 1000);
+    return fallbackMs;
+  }
+
+  function createRateLimitError(detail = '') {
+    const seconds = Math.max(1, Math.ceil((loginBackoffUntil - Date.now()) / 1000));
+    const minutes = Math.max(1, Math.ceil(seconds / 60));
+    const error = new Error(
+      `监测引擎登录尝试次数过多（HTTP 429），已暂停自动登录与密码重置，请约 ${minutes} 分钟后再试`
+      + `${detail ? `：${detail}` : ''}`,
+    );
+    error.status = 429;
+    error.retryAfterSeconds = seconds;
+    error.code = 'ENGINE_LOGIN_RATE_LIMITED';
+    return error;
+  }
+
+  function createNetworkError(error, apiPath) {
+    if (error?.status) return error;
+    const wrapped = new Error(`无法连接监测引擎（${apiPath}）：${error?.message || String(error)}`);
+    wrapped.code = error?.code || 'ENGINE_UNREACHABLE';
+    wrapped.network = true;
+    return wrapped;
+  }
+
+  function isReplayableMethod(method) {
+    const upper = String(method || 'GET').toUpperCase();
+    return upper === 'GET' || upper === 'HEAD';
+  }
+
   async function establishSession() {
+    if (loginBackoffUntil > Date.now()) throw createRateLimitError();
     const monitorRoot = state.monitorRoot;
     const dataHome = state.dataHome;
     const runner = resolveRunner(monitorRoot);
@@ -492,8 +583,10 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     try {
       return await login(credentials);
     } catch (error) {
-      if (error.status !== 401 && error.status !== 429) throw error;
-      // 401：账号可能被重置过；429：本机连试次数用尽。两种情况都用重置密码重建本账号。
+      // 429：只退避并上抛可读错误，不重置密码（重置可能踢出会话，且限流窗口内重试登录仍会失败）。
+      if (error.status === 429) throw error;
+      // 仅 401 才用重置密码重建本服务专用账号；网络错误/5xx/403 等原样上抛，不盲目改密码。
+      if (error.status !== 401) throw error;
       await provisionAccount({ monitorRoot, runner, dataHome, password: credentials.password });
       return login(credentials);
     }
@@ -527,12 +620,15 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       state.version = String(health.version || '');
       setStatus('ready', { error: '', version: state.version });
       return { ...getStatus(), user: user?.username || '' };
-    })().catch((error) => {
+    })().catch(async (error) => {
       const message = error?.message || String(error);
-      setStatus('error', { error: message });
-      // 启动失败时清掉进程，允许下次重试。
-      try { child?.kill(); } catch { /* 进程可能已退出 */ }
+      if (!closed) setStatus('error', { error: message });
+      // 启动失败时杀掉整个进程树并清理状态，允许下次重试。
+      const proc = child;
       child = null;
+      cookie = '';
+      csrf = '';
+      await killProcessTree(proc);
       throw error;
     }).finally(() => {
       startPromise = null;
@@ -540,32 +636,195 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return startPromise;
   }
 
-  /** 统一出口：401 自动重登一次，403 且属 CSRF 失效时刷新 csrf 再试一次。 */
+  /**
+   * 通用 JSON 请求出口。
+   * - 仅 GET/HEAD 允许自动重放：网络错误有限重试一次；401 自动重登后重放一次。
+   * - 写操作（POST/PATCH/PUT/DELETE 等）绝不自动重放：401 时重建会话后报错让用户重试；
+   *   403 时刷新 csrf（若 csrf 确实变化，说明是安全校验失效而不是权限不足）后报错让用户重试。
+   * - 429 不重置密码/不踢会话，只返回带等待时间的可读错误。
+   * - 2xx 但非 JSON 的响应给出可读错误，不抛出原始 SyntaxError。
+   */
   async function request(method, apiPath, body) {
+    const upper = String(method || 'GET').toUpperCase();
+    const replayable = isReplayableMethod(upper);
+    let networkRetried = false;
+    let authReplayed = false;
     await start();
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const response = await authFetch(method, apiPath, body);
-      if (response.ok) {
-        const text = await response.text();
-        return text ? JSON.parse(text) : null;
-      }
-      if (attempt === 0 && response.status === 401) {
-        await establishSession();
-        continue;
-      }
-      const detail = await safeDetail(response);
-      if (attempt === 0 && response.status === 403 && /验证失败/.test(detail)) {
-        const me = await authFetch('GET', '/api/auth/me');
-        if (me.ok) {
-          csrf = (await me.json())?.csrf || csrf;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      let response;
+      try {
+        response = await authFetch(upper, apiPath, body);
+      } catch (error) {
+        if (replayable && !networkRetried) {
+          networkRetried = true;
+          await new Promise((resolve) => setTimeout(resolve, 250));
           continue;
         }
+        throw createNetworkError(error, apiPath);
       }
-      const error = new Error(detail || `监测引擎请求失败（${response.status}）`);
+      if (response.ok) {
+        const text = await response.text();
+        if (!text) return null;
+        try {
+          return JSON.parse(text);
+        } catch {
+          const preview = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+          const error = new Error(`监测引擎返回了非 JSON 响应（HTTP ${response.status}）：${preview || '空内容'}`);
+          error.status = response.status;
+          error.code = 'ENGINE_NON_JSON_RESPONSE';
+          throw error;
+        }
+      }
+      if (response.status === 401) {
+        if (replayable && !authReplayed) {
+          authReplayed = true;
+          await establishSession();
+          continue;
+        }
+        if (!replayable) {
+          // 写操作不自动重放：重建会话供用户手动重试，但本次操作明确失败（避免重复提交）。
+          try { await establishSession(); } catch { /* 保留原始 401 错误 */ }
+          const error = new Error('监测引擎会话已失效（HTTP 401），本次操作未执行，请重试');
+          error.status = 401;
+          throw error;
+        }
+        const error = new Error('监测引擎会话已失效（HTTP 401），请稍后重试');
+        error.status = 401;
+        throw error;
+      }
+      if (response.status === 429) {
+        const detail = await safeDetail(response);
+        const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'), 60 * 1000);
+        const waitSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+        const error = new Error(
+          `监测引擎请求过于频繁（HTTP 429），请 ${waitSeconds} 秒后再试${detail ? `：${detail}` : ''}`,
+        );
+        error.status = 429;
+        error.retryAfterSeconds = waitSeconds;
+        throw error;
+      }
+      if (response.status === 403) {
+        const detail = await safeDetail(response);
+        if (!replayable) {
+          // 不依赖具体错误文案判断 CSRF：刷新 /api/auth/me 的 csrf，若确实变化则提示重试，否则按权限/解锁问题上抛。
+          const previousCsrf = csrf;
+          try {
+            const me = await authFetch('GET', '/api/auth/me');
+            if (me.ok) {
+              const profile = await me.json();
+              csrf = profile?.csrf || csrf;
+            }
+          } catch { /* 刷新失败时保留原 csrf */ }
+          if (csrf && csrf !== previousCsrf) {
+            const error = new Error('监测引擎会话安全校验已失效，已刷新校验令牌，请重试本次操作（本次操作未执行）');
+            error.status = 403;
+            error.code = 'ENGINE_CSRF_REFRESHED';
+            throw error;
+          }
+        }
+        const error = new Error(
+          detail || `监测引擎拒绝了本次请求（HTTP 403）：权限不足或来源未解锁`,
+        );
+        error.status = 403;
+        throw error;
+      }
+      const detail = await safeDetail(response);
+      const error = new Error(detail || `监测引擎请求失败（HTTP ${response.status}）`);
       error.status = response.status;
       throw error;
     }
     throw new Error('监测引擎请求重试后仍未成功');
+  }
+
+  /** 流式读取响应体并限制大小，超过上限立即取消，避免整包读进内存。 */
+  async function readResponseLimited(response, limitBytes) {
+    const body = response.body;
+    if (body && typeof body.getReader === 'function') {
+      const reader = body.getReader();
+      const chunks = [];
+      let total = 0;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = Buffer.from(value);
+          total += chunk.length;
+          if (total > limitBytes) {
+            try { await reader.cancel(); } catch { /* ignore */ }
+            throw new Error(`附件过大（超过 ${(limitBytes / 1024 / 1024).toFixed(0)}MB），已中止下载`);
+          }
+          chunks.push(chunk);
+        }
+      } finally {
+        try { reader.releaseLock(); } catch { /* ignore */ }
+      }
+      return Buffer.concat(chunks, total);
+    }
+    const fallback = Buffer.from(await response.arrayBuffer());
+    if (fallback.length > limitBytes) throw new Error('附件过大，超过上限');
+    return fallback;
+  }
+
+  /**
+   * 通过引擎下载已归档附件（带 Main 侧会话 Cookie，不经 Renderer）。
+   * 返回原始二进制内容与响应头；401 自动重登一次（GET 幂等）。
+   * 403/404/409/429 等给出可读错误并保留 status，调用方不得静默当作「无附件」。
+   */
+  async function downloadAttachment(attachmentId, options = {}) {
+    const id = String(attachmentId || '').trim();
+    if (!id) throw new Error('缺少附件标识');
+    const maxBytes = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : MAX_ATTACHMENT_BYTES;
+    const apiPath = `/api/attachments/${encodeURIComponent(id)}/download`;
+    let networkRetried = false;
+    let authReplayed = false;
+    await start();
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      let response;
+      try {
+        response = await authFetch('GET', apiPath);
+      } catch (error) {
+        if (!networkRetried) {
+          networkRetried = true;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
+        }
+        throw createNetworkError(error, apiPath);
+      }
+      if (response.status === 401) {
+        if (!authReplayed) {
+          authReplayed = true;
+          await establishSession();
+          continue;
+        }
+        const error = new Error('监测引擎会话已失效（HTTP 401），无法下载附件');
+        error.status = 401;
+        throw error;
+      }
+      if (!response.ok) {
+        const detail = await safeDetail(response);
+        let message;
+        if (response.status === 404) message = `附件不存在或引擎尚未收录（HTTP 404）${detail ? `：${detail}` : ''}`;
+        else if (response.status === 409) message = detail || '附件尚未下载完成或文件不可用（HTTP 409），请重新抓取正文与附件';
+        else if (response.status === 403) message = `无权下载该附件（HTTP 403）：${detail || '来源未解锁或账号权限不足'}`;
+        else if (response.status === 429) message = `监测引擎请求过于频繁（HTTP 429），请稍后再试${detail ? `：${detail}` : ''}`;
+        else message = detail || `附件下载失败（HTTP ${response.status}）`;
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
+      }
+      const contentLength = Number(response.headers.get('content-length') || 0);
+      if (contentLength > maxBytes) {
+        throw new Error(`附件过大（${(contentLength / 1024 / 1024).toFixed(1)}MB），超过上限`);
+      }
+      const buffer = await readResponseLimited(response, maxBytes);
+      if (!buffer.length) throw new Error('监测引擎返回的附件内容为空');
+      return {
+        buffer,
+        contentType: response.headers.get('content-type') || 'application/octet-stream',
+        contentDisposition: response.headers.get('content-disposition') || '',
+      };
+    }
+    throw new Error('附件下载重试后仍未成功');
   }
 
   function buildQuery(params = {}) {
@@ -607,23 +866,53 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return { port: state.port, cookie, version: state.version };
   }
 
-  async function close() {
-    closed = true;
-    const proc = child;
-    child = null;
-    if (!proc) return;
+  function killProcessTree(proc) {
+    if (!proc) return Promise.resolve();
+    const pid = proc.pid;
+    if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
     try {
-      proc.kill();
-    } catch (error) {
-      console.warn('[bidmonitor] 关闭监测引擎失败', error?.message || String(error));
+      if (process.platform === 'win32' && pid) {
+        // Windows 下引擎可能再派生子进程（采集/模型 worker），必须按进程树强杀。
+        spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      } else {
+        try { process.kill(-pid, 'SIGTERM'); } catch { proc.kill('SIGTERM'); }
+      }
+    } catch {
+      try { proc.kill(); } catch { /* 进程可能已退出 */ }
     }
-    await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 3000);
-      proc.once('exit', () => {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         resolve();
-      });
+      };
+      const timer = setTimeout(() => {
+        try {
+          if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+        } catch { /* ignore */ }
+        finish();
+      }, 3000);
+      proc.once('exit', finish);
     });
+  }
+
+  async function close() {
+    closed = true;
+    cookie = '';
+    csrf = '';
+    loginBackoffUntil = 0;
+    const proc = child;
+    child = null;
+    // 杀掉整个进程树并清理状态（端口/版本/启动时间/错误），状态置为 stopped。
+    await killProcessTree(proc);
+    state.port = 0;
+    state.version = '';
+    state.startedAt = 0;
+    state.error = '';
+    state.status = 'stopped';
+    emit();
   }
 
   return {
@@ -636,6 +925,7 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     getMeta,
     getCollectionStatus,
     getSession,
+    downloadAttachment,
   };
 }
 

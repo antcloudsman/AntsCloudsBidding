@@ -308,3 +308,8 @@ vendor/monitor/research/source-census/hosts.csv
 # ===================
 packaging/monitor-engine/out/
 packaging/monitor-engine/build/
+
+# ===================
+# Analytics 导出数据（含客户端 UUID，禁止入库；历史提交中的副本需另行 filter-repo 清理）
+# ===================
+analytics/scripts/exports/

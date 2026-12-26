@@ -8,7 +8,8 @@
 #              SIGNPATH_ARTIFACT_CONFIGURATION_SLUG —— 制品配置 slug（可选；见 docs/SIGNPATH-APPLICATION.md）
 #   SignPath 侧需：安装 SignPath GitHub App、配置 GitHub Connector、制品配置（带产品名/版本元数据约束）。
 #
-# 未配置 Secrets/Variables 时，本工作流只做“构建 + 上传未签名产物”，不提交签名请求。
+# 注意：代码签名当前处于「暂缓（unsigned）」状态，release.yml 不再调用本工作流；
+# 本文件仅作为未来签名启用入口保留。未配置 Secrets/Variables 时，只做构建 + 上传未签名产物。
 # 设计说明见 docs/SIGNPATH-APPLICATION.md；政策见 docs/CODE-SIGNING-POLICY.md。
 name: Sign Windows (SignPath)
 
@@ -79,6 +80,15 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: Setup Python (monitor engine)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install monitor engine build dependencies
+        working-directory: .
+        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+
       - name: Verify Agent tools
         run: node scripts/verify-agent-tools.cjs --platform win32 --arch x64
 
@@ -112,6 +122,11 @@ jobs:
       - name: Build renderer
         run: npm run build
 
+      - name: Build monitor engine (win32 x64)
+        run: |
+          npm run prepare-monitor-engine -- --platform win32 --arch x64
+          test -f ../packaging/monitor-engine/out/engine/engine.exe
+
       - name: Prepare diagnosis source
         run: node scripts/prepare-diagnosis-source.cjs
 
@@ -119,7 +134,7 @@ jobs:
         run: npx electron-builder --win nsis zip --publish never -c.npmRebuild=false
 
       - name: Build Windows MSI artifact
-        run: npx electron-builder --win msi --publish never -c.npmRebuild=false -c.productName=OpenBidKit_Yibiao -c.extraMetadata.author=mark -c.copyright="Copyright (c) 2026 mark"
+        run: npx electron-builder --win msi --publish never -c.npmRebuild=false
 
       - name: Verify packaged Agent tools
         run: node scripts/verify-packaged-agent-tools.cjs --platform win32 --arch x64 --release release

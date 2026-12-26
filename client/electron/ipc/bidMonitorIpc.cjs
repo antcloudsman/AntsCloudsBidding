@@ -11,6 +11,16 @@ function isSafeExternalUrl(value) {
   }
 }
 
+/** 工作台窗口只允许停留在当前引擎 origin（127.0.0.1:<port>）。 */
+function isEngineOrigin(rawUrl, port) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === String(port);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 监测引擎桥接通道。Renderer 只调这里，不直接接触 HTTP、端口或账号。
  * 与 vendor/monitor 的真实路由对应关系见 docs/INTEGRATION_PLAN.md §3.2。
@@ -25,8 +35,12 @@ function registerBidMonitorIpc({ bidMonitorSidecar }) {
   ipcMain.handle('bidmonitor:get-collection-status', () => bidMonitorSidecar.getCollectionStatus());
   ipcMain.handle('bidmonitor:open-original', async (_event, url) => {
     if (!isSafeExternalUrl(url)) return { success: false, message: '仅支持打开 http/https 链接' };
-    await shell.openExternal(url);
-    return { success: true };
+    try {
+      await shell.openExternal(url);
+      return { success: true };
+    } catch (error) {
+      return { success: false, message: `打开原文失败：${error?.message || String(error)}` };
+    }
   });
 
   /**
@@ -43,10 +57,42 @@ function registerBidMonitorIpc({ bidMonitorSidecar }) {
     }
     const baseUrl = `http://127.0.0.1:${session.port}`;
 
+    // 统一注入最新 Cookie：复用时若引擎重启换了端口/会话，必须刷新窗口会话，避免加载旧页面或 401。
+    const applySessionCookie = async (targetWindow) => {
+      await targetWindow.webContents.session.cookies.set({
+        url: baseUrl,
+        name: 'bidmonitor_session',
+        value: session.cookie,
+        path: '/',
+        httpOnly: true,
+        sameSite: 'strict',
+      });
+    };
+
     if (workbenchWindow && !workbenchWindow.isDestroyed()) {
-      workbenchWindow.show();
-      workbenchWindow.focus();
-      return { success: true, reused: true, port: session.port };
+      const win = workbenchWindow;
+      try {
+        const currentUrl = win.webContents.getURL();
+        const sameOrigin = isEngineOrigin(currentUrl, session.port);
+        await applySessionCookie(win);
+        if (!sameOrigin) {
+          // 端口变化（引擎重启）或当前停在非引擎页：新开 origin 并重新加载最新工作台。
+          await win.loadURL(`${baseUrl}/`);
+        } else {
+          // 同 origin：刷新页面，让引擎端新会话/新数据生效。
+          win.webContents.reload();
+        }
+        if (!isEngineOrigin(win.webContents.getURL(), session.port)) {
+          throw new Error('工作台窗口未能加载监测引擎页面');
+        }
+        win.show();
+        win.focus();
+        return { success: true, reused: true, port: session.port, reloaded: true };
+      } catch (error) {
+        try { win.destroy(); } catch { /* 窗口可能已释放 */ }
+        if (workbenchWindow === win) workbenchWindow = null;
+        return { success: false, message: error?.message || '刷新监测工作台失败' };
+      }
     }
 
     const win = new BrowserWindow({
@@ -66,17 +112,28 @@ function registerBidMonitorIpc({ bidMonitorSidecar }) {
       if (workbenchWindow === win) workbenchWindow = null;
     });
 
+    // 导航限制：只允许留在当前引擎 origin，外链交给系统浏览器；禁止在应用内新开窗口。
+    win.webContents.on('will-navigate', (event, navigationUrl) => {
+      if (isEngineOrigin(navigationUrl, session.port)) return;
+      event.preventDefault();
+      if (isSafeExternalUrl(navigationUrl)) {
+        shell.openExternal(navigationUrl).catch(() => undefined);
+      }
+    });
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalUrl(url)) {
+        shell.openExternal(url).catch(() => undefined);
+      }
+      return { action: 'deny' };
+    });
+
     try {
       // 引擎的会话是 HttpOnly Cookie，这里由 Main 侧直接写入窗口 Cookie 存储。
-      await win.webContents.session.cookies.set({
-        url: baseUrl,
-        name: 'bidmonitor_session',
-        value: session.cookie,
-        path: '/',
-        httpOnly: true,
-        sameSite: 'strict',
-      });
+      await applySessionCookie(win);
       await win.loadURL(`${baseUrl}/`);
+      if (!isEngineOrigin(win.webContents.getURL(), session.port)) {
+        throw new Error('工作台窗口未能加载监测引擎页面');
+      }
     } catch (error) {
       try { win.destroy(); } catch { /* 窗口可能已释放 */ }
       workbenchWindow = null;

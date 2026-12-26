@@ -330,7 +330,7 @@ def evaluate_source(db, *, source_id, status, message='', now=None, store=None, 
                           kind='source_blocked', title=f'{source_id} 已被自动停用',
                           message='来源访问受限且非贵州主来源，需管理员核对后手动启用',
                           details={'status': status}, now=stamp)
-    elif status in ('error', 'needs_adapter', 'interrupted') or status == 'partial':
+    elif status in ('error', 'needs_adapter', 'interrupted'):
         failures = int(source['failures'] or 0)
         if status == 'needs_adapter' or failures >= 3 or (status == 'partial' and retryable):
             level = 'critical' if failures >= 5 else 'warning'
