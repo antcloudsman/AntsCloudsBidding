@@ -1,0 +1,120 @@
+[
+  {
+    "id": "minmetals",
+    "name": "中国五矿供应链管理平台",
+    "host": "ec.minmetals.com.cn",
+    "url": "https://ec.minmetals.com.cn/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 60,
+    "fallback": "标题前缀『』消失或选择器失效：改选择器；页面要求登录：停用该栏目并记录"
+  },
+  {
+    "id": "sgccetp",
+    "name": "国网电子商务平台电工交易专区",
+    "host": "sgccetp.com.cn",
+    "url": "https://sgccetp.com.cn/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 60,
+    "fallback": "列表为空或全为导航：换用平台公告频道地址；仍为空则判 needs_rule"
+  },
+  {
+    "id": "longi",
+    "name": "隆基股份 SRM 系统",
+    "host": "srm.longi.com",
+    "url": "https://srm.longi.com:6080",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 75,
+    "fallback": "端口 6080 被关闭：整源停用；能打开但无招聘/采购卡片：复核 .title.item 选择器"
+  },
+  {
+    "id": "xcmg",
+    "name": "徐工全球数字化供应链系统平台",
+    "host": "xdsc.xcmg.com",
+    "url": "http://xdsc.xcmg.com:8985/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 75,
+    "fallback": "HTTP 端口不可达：停用；列表渲染超时：提高渲染等待到 15 秒后复测"
+  },
+  {
+    "id": "jchc",
+    "render_wait_seconds": 12,
+    "name": "江苏交通控股",
+    "host": "zbcg.jchc.cn",
+    "url": "https://zbcg.jchc.cn/portal",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 60,
+    "fallback": "门户改版：重新定位公告列表入口；单次解析 0 条但可见标题 >0 → 记 degraded"
+  },
+  {
+    "id": "hghn",
+    "render_wait_seconds": 15,
+    "name": "华光环能数字化采购管理平台",
+    "host": "hgcg.hghngroup.com",
+    "url": "https://hgcg.hghngroup.com/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 60,
+    "fallback": "公告标题容器改名：更新 .announce-title span；若需登录：停用并记录"
+  },
+  {
+    "id": "espic",
+    "render_wait_seconds": 25,
+    "name": "电能 e 招采",
+    "host": "ebid.espic.com.cn",
+    "url": "https://ebid.espic.com.cn/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 60,
+    "fallback": "列表卡片结构变化：更新 a:has(.z-tender-title)；渲染超时：提高等待后复测"
+  },
+  {
+    "id": "cnbm",
+    "name": "中国建材集团采购平台",
+    "host": "c.cnbm.com.cn",
+    "url": "https://c.cnbm.com.cn/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 60,
+    "fallback": "列表为 div.trade-item（Vue 点击跳转，无 href）：已按 .trade-title 取标题、.trade-main 做关键词判定；若改版导致选择器失效，用 --diagnose 重新定位，必要时退回 cnbm 公开接口"
+  },
+  {
+    "id": "dongfang",
+    "name": "东方电气",
+    "host": "nsrm.dongfang.com",
+    "url": "http://nsrm.dongfang.com/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 75,
+    "fallback": "隐藏元素脚本点击失败：改回真实点击并确认可见性；页面不可达：停用"
+  },
+  {
+    "id": "powerchina_scm",
+    "name": "中国电建供应链云服务平台",
+    "host": "scm.powerchina.cn",
+    "url": "https://scm.powerchina.cn/page/information",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 75,
+    "fallback": "“澄清/邀请”类处理函数需登录，属预期跳过；解析条数 <1 且可见标题 >0 记 degraded"
+  },
+  {
+    "id": "ccccltd",
+    "render_wait_seconds": 15,
+    "name": "中交招采网",
+    "host": "zjzcw.iccec.cn",
+    "url": "https://zjzcw.iccec.cn/",
+    "expected_candidates": 3,
+    "expected_resolved": 1,
+    "timeout_seconds": 75,
+    "fallback": "卡片分类节点缺失：更新祖先选择器；跳转后落到登录页：停用并记录"
+  }
+]
+
+
+
+

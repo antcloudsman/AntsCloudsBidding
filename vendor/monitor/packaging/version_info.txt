@@ -1,0 +1,27 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 7, 6, 0),
+    prodvers=(1, 7, 6, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '080404b0',
+        [StringStruct('CompanyName', 'BidMonitor-AI'),
+         StringStruct('FileDescription', '招标信息监控系统 · 桌面版'),
+         StringStruct('FileVersion', '1.7.6.0'),
+         StringStruct('InternalName', 'BidMonitor'),
+         StringStruct('LegalCopyright', 'MIT License'),
+         StringStruct('OriginalFilename', 'BidMonitor.exe'),
+         StringStruct('ProductName', 'BidMonitor 招标信息监控系统'),
+         StringStruct('ProductVersion', '1.7.6.0')])
+    ]),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])
+  ]
+)

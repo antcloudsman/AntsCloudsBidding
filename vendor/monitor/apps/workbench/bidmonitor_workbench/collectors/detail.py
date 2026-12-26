@@ -1,5 +1,4 @@
 """Bounded public-page retrieval and conservative announcement extraction."""
-import ipaddress
 import re
 import socket
 import threading
@@ -9,24 +8,23 @@ from datetime import datetime
 from urllib.parse import urljoin, urlsplit, parse_qs, urlencode
 
 import requests
-from .transport import SourceConnectionCooldown, public_session, is_public_address
+from . import egress
+from .transport import SourceConnectionCooldown, public_session
 from bs4 import BeautifulSoup, NavigableString, Tag, Comment, Doctype, Declaration, ProcessingInstruction
 from bs4.dammit import EncodingDetector, UnicodeDammit
 
 _browser_lock = threading.Lock()
 MAX_BYTES = 5 * 1024 * 1024
+SHELL_HINTS = re.compile(r'正在加载|加载中|页面加载|请稍候|稍后重试|请刷新|暂未加载|未返回公告内容|暂无数据|返回列表重新|请检查网络')
+BOILERPLATE_HINTS = re.compile(r'当前位置[:：]|网站地图|版权所有|技术支持|服务热线|主办单位|用户指南|帮助中心|交易信息\s*政府采购')
 
 
 def public_url(url):
-    parsed = urlsplit(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError("来源链接必须是公开的 HTTP/HTTPS 网页")
+    egress.target_host_port(url)
     from ..source_policy import excluded_aggregator_url
     if excluded_aggregator_url(url):
         raise ValueError('已排除第三方标讯聚合网站')
-    for addr in socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM):
-        if not is_public_address(addr[4][0]):
-            raise ValueError("不能采集本机或内网地址")
+    egress.validate_public_target(url)
     return url
 
 
@@ -181,6 +179,25 @@ def readable_text(node):
     return '\n'.join(line.strip() for line in ''.join(parts).splitlines() if line.strip())
 
 
+def body_fallback_problem(soup, content):
+    """Reject obvious loading shells/navigation pages when no article block matched."""
+    compact = re.sub(r'\s+', '', content)
+    text = (content or '').strip()
+    if len(compact) < 150:
+        return '正文过短'
+    body = soup.body or soup
+    link_chars = sum(len(re.sub(r'\s+', '', a.get_text(' ', strip=True))) for a in body.select('a[href]'))
+    if link_chars and link_chars / max(1, len(compact)) > 0.35:
+        return '页面链接占比过高'
+    shell_hits = len(set(match.group(0) for match in SHELL_HINTS.finditer(text)))
+    boilerplate_hits = len(set(match.group(0) for match in BOILERPLATE_HINTS.finditer(text)))
+    if shell_hits and boilerplate_hits:
+        return '疑似网页加载壳或导航页'
+    if boilerplate_hits >= 3 and len(compact) < 1200:
+        return '疑似栏目导航页'
+    return ''
+
+
 def extract_fields(content):
     """Extract labelled values, preferring body fields to a repeated page title."""
     result = {}
@@ -237,6 +254,20 @@ def extract_fields(content):
 
 def extract_detail(html, url, *, require_article=False):
     soup = BeautifulSoup(html, "lxml")
+    hostname = urlsplit(url).hostname or ''
+    original_soup = soup
+    gz_title = gz_published = ''
+    if hostname == 'ggzy.guizhou.gov.cn' and urlsplit(url).path == '/tradeInfo/detailHtml':
+        body = soup.select_one('#Zoom, .view_con')
+        if body is None or len(body.get_text(strip=True)) < 80:
+            raise ValueError('贵州交易公告正文尚未加载或未返回，页面导航不作为公告内容，请打开原文查看')
+        title_node = soup.select_one('#title') or soup.select_one('h3')
+        published_node = soup.select_one('.fbrq')
+        if title_node:
+            gz_title = title_node.get_text(' ', strip=True)
+        if published_node:
+            gz_published = normalized_date(published_node.get_text(' ', strip=True))
+        soup = BeautifulSoup('<article>'+str(body)+'</article>', 'lxml')
     if urlsplit(url).hostname == 'www.cqggzy.com':
         body = soup.select_one('.app-detail')
         if body is None or len(body.get_text(strip=True)) < 80:
@@ -283,7 +314,15 @@ def extract_detail(html, url, *, require_article=False):
     content = readable_text(node)
     if len(content) < 100 or re.search(r"^(安全验证|验证码|访问受限|Access Denied)", content[:80], re.I):
         raise ValueError("未获取到可用公告正文，可能需要登录或网页尚未加载，请查看原文")
+    if not candidates:
+        problem = body_fallback_problem(soup, content)
+        if problem:
+            raise ValueError(f"未获取到可用公告正文（{problem}），可能需要登录或网页尚未加载，请查看原文")
     result = {"content": content[:200000], "attachments": []}
+    if gz_title:
+        result['title'] = gz_title
+    if gz_published:
+        result['published_at'] = gz_published
     if urlsplit(url).hostname == "ec.ceec.net.cn":
         title_node = soup.select_one('#yugaobt, #gonggaobt')
         if title_node and title_node.get_text(strip=True):
@@ -292,6 +331,29 @@ def extract_detail(html, url, *, require_article=False):
         link = urljoin(url, a["href"])
         if urlsplit(link).scheme in ("http", "https") and re.search(r"\.(pdf|docx?|xlsx?|zip|rar)(?:[?#]|$)", link, re.I):
             result["attachments"].append({"name": a.get_text(strip=True) or "公告附件", "url": link})
+    if hostname in ('ggzy.guizhou.gov.cn', 'www.ccgp-guizhou.gov.cn', 'ccgp-guizhou.gov.cn'):
+        # Guizhou notices also expose attachments through download endpoints and
+        # file-store links without a document suffix (e.g. ?fileId=...).
+        scope = original_soup if hostname == 'ggzy.guizhou.gov.cn' else node
+        seen = {item['url'] for item in result['attachments']}
+        for a in scope.select('a[href]'):
+            raw = (a.get('href') or '').strip()
+            if not raw or raw.startswith(('#', 'javascript:', 'mailto:', 'tel:')):
+                continue
+            link = urljoin(url, raw)
+            parsed = urlsplit(link)
+            if parsed.scheme not in ('http', 'https'):
+                continue
+            name = re.sub(r'\s+', ' ', a.get_text(' ', strip=True)) or '公告附件'
+            suffix = re.search(r'\.(?:pdf|docx?|xlsx?|zip|rar|7z|ofd)(?:[?#]|$)', parsed.path, re.I)
+            endpoint = re.search(r'attach|download|fileId|fjDown|accessory', parsed.path + '?' + parsed.query, re.I)
+            if not suffix and not (endpoint and (parsed.hostname or '') == hostname
+                                   and re.search(r'附件|下载|文件|清单|图纸', name)):
+                continue
+            if link in seen:
+                continue
+            seen.add(link)
+            result['attachments'].append({'name': name, 'url': link})
     fields = {
         "budget": r"(?:预算金额|项目预算|采购预算)\s*[:：]\s*([^\n]{2,80})",
         "region": r"(?:项目所在地区|项目所在地|所属地区)\s*[:：]\s*([^\n]{2,60})",
@@ -543,14 +605,14 @@ def fetch_detail(url):
     from .sources import PROVINCES
     provincial_hosts = {f'www.ccgp-{slug}.gov.cn' for code, _, slug, _ in PROVINCES if code in ZCY}
     provincial_hosts.add('www.ccgp-anhui.gov.cn')
-    if parsed.hostname in provincial_hosts and parsed.path in ('/site/detail', '/luban/detail', '/luban/front/detail'):
+    if parsed.hostname in provincial_hosts and parsed.path in ('/site/detail', '/luban/detail', '/luban/front/detail', '/portal/detail'):
         from .feeds import public_json
         query = parse_qs(parsed.query)
         key = query.get('articleId', [''])[0]
         if not key or len(key) > 200:
             raise ValueError('省站公告链接缺少有效编号')
         response = public_json(f'{parsed.scheme}://{parsed.netloc}/portal/detail?'+urlencode({'articleId': key}))
-        data = response.get('result', {}).get('data', {})
+        data = (response.get('result') or {}).get('data') or {}
         if response.get('success') is not True or not data.get('content'):
             raise ValueError('省站正文未公开或需要验证，请打开原站查看')
         result = extract_detail('<article>'+data['content']+'</article>', url)

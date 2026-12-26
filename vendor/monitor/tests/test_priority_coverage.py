@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import nullcontext
@@ -72,3 +73,32 @@ class PriorityCoverageTests(unittest.TestCase):
             self.assertEqual((result['sample'], result['eligible'], result['confirmed'], result['missing']), (3,2,1,1))
             self.assertEqual(result['issues'][0]['channel'], '货物')
             self.assertTrue((root / 'out' / result['csv']).is_file())
+
+    def test_compare_resolves_url_aliases_and_uses_shared_result_classifier(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = WorkbenchStore(Path(folder) / 'bids.db')
+            store.upsert_project({'title': '设备采购公告', 'url': 'https://public.example:443/notice/1.html',
+                                  'published_at': '2026-11-16'})
+            with store.connection() as db:
+                exact = ('栏目', 'https://public.example/list', '2026-11-16', '设备采购公告',
+                         'https://public.example/notice/1.html')
+                self.assertEqual(priority_audit.compare(db, exact), priority_audit.EXACT)
+                result = exact[:3] + ('设备采购中标（成交）结果公告', exact[4])
+                self.assertEqual(priority_audit.compare(db, result), priority_audit.EXCLUDED)
+                review = exact[:3] + ('设备采购公告', 'https://public.example/notice/other.html')
+                self.assertEqual(priority_audit.compare(db, review), priority_audit.REVIEW)
+                missing = exact[:3] + ('另一设备采购公告', 'https://public.example/notice/other.html')
+                self.assertEqual(priority_audit.compare(db, missing), priority_audit.MISSING)
+
+    def test_compare_falls_back_when_a_read_only_snapshot_has_no_alias_table(self):
+        from apps.workbench.bidmonitor_workbench.storage.notice_aliases import url_keys
+        raw, _ = url_keys('https://public.example/notice/9.html')
+        db = sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE projects (id TEXT PRIMARY KEY, title TEXT, published_at TEXT, '
+                   'search_visible INTEGER NOT NULL DEFAULT 1)')
+        db.execute('INSERT INTO projects(id,title,published_at) VALUES (?,?,?)',
+                   (raw, '设备采购公告', '2026-11-16'))
+        entry = ('栏目', 'https://public.example/list', '2026-11-16', '设备采购公告',
+                 'https://public.example/notice/9.html')
+        self.assertEqual(priority_audit.compare(db, entry), priority_audit.EXACT)
+        db.close()

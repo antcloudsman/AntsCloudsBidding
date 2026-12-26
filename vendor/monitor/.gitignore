@@ -38,6 +38,7 @@ build_temp/
 build/
 dist/
 *.spec
+!packaging/BidMonitorDesktop.spec
 _internal/
 
 # 临时脚本和文件

@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-24",
+  "feature": "历史中标信息采集与挖掘 MVP（浙江政府采购网数据源）",
+  "environment": "Windows Docker + 宿主 Clash Verge 系统代理（127.0.0.1:7897）",
+  "container": {
+    "name": "bm-awards-drill",
+    "image": "bidmonitor-ai:runtime-browser",
+    "port": "18770->8765",
+    "env": {
+      "BIDMONITOR_WORKBENCH_HOME": "/data",
+      "BIDMONITOR_COOKIE_SECURE": "0",
+      "BIDMONITOR_EGRESS_MODE": "proxy",
+      "BIDMONITOR_EGRESS_PROXY": "http://host.docker.internal:7897"
+    }
+  },
+  "collection": {
+    "command": "docker exec bm-awards-drill python -m apps.workbench.bidmonitor_workbench.manage awards-collect --awards-db /data/data/awards.db --keyword 消防设施维保 --start 2025-01-01 --end 2026-12-24 --max-pages 3 --page-size 10",
+    "source": "浙江政府采购网 zfcg.czt.zj.gov.cn",
+    "category": "110-188043 中标（成交）结果公告",
+    "pages": 2,
+    "listed": 13,
+    "filtered_candidate_or_change_notices": 3,
+    "saved_notices_with_award_data": 7,
+    "no_award_data_notices": 3,
+    "entries": 9,
+    "errors": 0
+  },
+  "analysis_api": {
+    "login": "HTTP 200 admin",
+    "search": "GET /api/awards/search?q=消防设施维保&limit=5 -> total=10, 5 items",
+    "analyze": {
+      "notice_count": 10,
+      "entry_count": 9,
+      "entry_with_amount_count": 9,
+      "total_amount_cents": 424692503,
+      "total_amount_cny": "4246925.03",
+      "top_suppliers": [
+        {"supplier": "浙江鼎仁消防科技有限公司", "notice_count": 2, "total_amount_cny": "2018000.00"},
+        {"supplier": "浙江佳恒智能系统工程有限公司", "notice_count": 2, "total_amount_cny": "228800.00"},
+        {"supplier": "浙江广安建筑消防设施检测有限公司", "notice_count": 1, "total_amount_cny": "1068000.00"},
+        {"supplier": "浙江越翔工程管理有限公司", "notice_count": 1, "total_amount_cny": "390000.00"},
+        {"supplier": "宁波卡米尔消防工程有限公司", "notice_count": 1, "total_amount_cny": "386527.79"},
+        {"supplier": "浙江蓝成消防科技有限公司", "notice_count": 1, "total_amount_cny": "155597.24"}
+      ]
+    }
+  },
+  "browser_ui": {
+    "url": "http://127.0.0.1:18770/#awards",
+    "page": "中标分析",
+    "stats_cards": 4,
+    "ranking_rows": 6,
+    "notice_cards": 10,
+    "search_rerun": "填写 智慧病房 后显示 没有匹配的中标公告（符合当前已采集数据集）",
+    "js_errors": [],
+    "screenshot": "docs/acceptance-evidence/awards-page-2026-12-24.png"
+  },
+  "unit_and_integration_tests": {
+    "pytest": "442 passed, 1 skipped, 580 subtests passed",
+    "awards_tests": "tests/test_awards.py 9 passed",
+    "docker_test_image": "docker compose -f docker/compose.yaml --profile verify build test -> Ran 455 tests, OK (skipped=5); node --check app.js passed"
+  },
+  "limitations": [
+    "MVP 当前仅接入浙江政府采购网（ZFCG）官方 JSON/HTML 接口；中国政府采购网当前对本机出口返回 403，全国公共资源交易平台 TLS 连接重置，未纳入本轮采集。",
+    "award_notices 中无中标表格的结果公告会存储为 no_award_data，不臆造供应商/金额。",
+    "采集为管理员 CLI 手动执行；尚未做定时任务、增量游标、awards.db 自动备份/多用户 awards_access 权限隔离。",
+    "金额仅汇总可归一化为人民币元的总价/分项合计；费率、下浮率、单价按原文保留但不进入总价合计。"
+  ]
+}

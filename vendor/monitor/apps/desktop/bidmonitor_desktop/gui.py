@@ -16,6 +16,7 @@ except ImportError:
     PIL_AVAILABLE = False
 
 from . import paths
+from . import deprecation
 from .monitor_core import MonitorCore, get_all_crawlers
 from .storage.storage import BidInfo
 from .notifier.wechat import WeChatNotifier
@@ -86,6 +87,49 @@ class ToolTip:
         self.tip_window = None
         if tw:
             tw.destroy()
+
+
+class _NotificationDialogMixin:
+    """Run notification tests off the Tk main thread and update UI via after()."""
+
+    def _schedule_ui(self, callback):
+        schedule = getattr(self, '_ui_schedule', None)
+        if schedule is not None:
+            schedule(0, callback)
+            return
+        try:
+            self.after(0, callback)
+        except Exception:
+            pass
+
+    def _run_notification_test(self, work, done):
+        button = getattr(self, '_test_button', None)
+        if button is not None:
+            try:
+                button.config(state=tk.DISABLED)
+            except Exception:
+                pass
+
+        def finish(result=None, error=None):
+            if button is not None:
+                try:
+                    button.config(state=tk.NORMAL)
+                except Exception:
+                    pass
+            try:
+                done(result, error)
+            except Exception:
+                pass
+
+        def runner():
+            try:
+                result = work()
+            except Exception as exc:
+                self._schedule_ui(lambda error=exc: finish(error=error))
+            else:
+                self._schedule_ui(lambda value=result: finish(result=value))
+
+        threading.Thread(target=runner, daemon=True, name='notify-test').start()
 
 
 class EmailDialog:
@@ -252,7 +296,7 @@ class CustomSiteDialog:
         return self.result
 
 
-class EmailConfigDialog(tk.Toplevel):
+class EmailConfigDialog(_NotificationDialogMixin, tk.Toplevel):
     """邮箱配置管理对话框 - 管理多个邮箱"""
     
     def __init__(self, parent, email_configs: List[Dict]):
@@ -296,7 +340,8 @@ class EmailConfigDialog(tk.Toplevel):
         ttk.Button(btn_row, text="➕ 添加邮箱", command=self._add).pack(side=tk.LEFT, padx=5)
         ttk.Button(btn_row, text="✏️ 编辑", command=self._edit).pack(side=tk.LEFT, padx=5)
         ttk.Button(btn_row, text="❌ 删除", command=self._delete).pack(side=tk.LEFT, padx=5)
-        ttk.Button(btn_row, text="📧 测试发送", command=self._test).pack(side=tk.LEFT, padx=5)
+        self._test_button = ttk.Button(btn_row, text="📧 测试发送", command=self._test)
+        self._test_button.pack(side=tk.LEFT, padx=5)
         
         # 底部按钮
         bottom_frame = ttk.Frame(main)
@@ -345,11 +390,12 @@ class EmailConfigDialog(tk.Toplevel):
             messagebox.showwarning("提示", "请先选择要测试的邮箱")
             return
         cfg = self.email_configs[sel[0]]
-        try:
+        receiver = cfg.get('receiver', '')
+
+        def work():
             from apps.desktop.bidmonitor_desktop.notifier.email import EmailNotifier
             notifier = EmailNotifier(cfg)
             from apps.desktop.bidmonitor_desktop.storage.storage import BidInfo
-            from datetime import datetime
             test_bid = BidInfo(
                 title="测试标题 - 招标监控系统",
                 url="https://example.com/test",
@@ -357,18 +403,23 @@ class EmailConfigDialog(tk.Toplevel):
                 publish_date=datetime.now().strftime("%Y-%m-%d"),
                 content="这是一封测试邮件，用于验证邮箱配置是否正确。"
             )
-            if notifier.send([test_bid]):
-                messagebox.showinfo("成功", f"测试邮件已发送到 {cfg.get('receiver', '')}")
+            return notifier.send([test_bid])
+
+        def done(ok, error):
+            if error is not None:
+                messagebox.showerror("错误", f"发送异常: {error}")
+            elif ok:
+                messagebox.showinfo("成功", f"测试邮件已发送到 {receiver}")
             else:
                 messagebox.showerror("失败", "发送失败，请检查配置")
-        except Exception as e:
-            messagebox.showerror("错误", f"发送异常: {e}")
+
+        self._run_notification_test(work, done)
     
     def _save(self):
         self.result = self.email_configs
         self.destroy()
 
-class SMSConfigDialog(tk.Toplevel):
+class SMSConfigDialog(_NotificationDialogMixin, tk.Toplevel):
     """短信配置对话框 - 仅API配置，手机号在联系人中配置"""
     def __init__(self, parent, config: Dict[str, Any]):
         super().__init__(parent)
@@ -465,7 +516,8 @@ class SMSConfigDialog(tk.Toplevel):
         btn_frame.grid(row=3, column=0, columnspan=2, pady=20)
         
         ttk.Button(btn_frame, text="💾 保存配置", command=self._save).pack(side=tk.LEFT, padx=10)
-        ttk.Button(btn_frame, text="📨 测试发送", command=self._test_send).pack(side=tk.LEFT, padx=10)
+        self._test_button = ttk.Button(btn_frame, text="📨 测试发送", command=self._test_send)
+        self._test_button.pack(side=tk.LEFT, padx=10)
         ttk.Button(btn_frame, text="取消", command=self.destroy).pack(side=tk.LEFT, padx=10)
         
         # 说明
@@ -541,25 +593,25 @@ class SMSConfigDialog(tk.Toplevel):
             if not cfg.get('sign_name') or not cfg.get('template_code'):
                 messagebox.showerror("错误", "请填写短信签名和模板CODE")
                 return
-        
-        try:
+
+        def work():
             from apps.desktop.bidmonitor_desktop.notifier.sms import SMSNotifier
             import logging
-            # 启用详细日志
             logging.basicConfig(level=logging.DEBUG)
-            
-            notifier = SMSNotifier(cfg)
-            result = notifier.send_test(test_phone)
-            if result:
+            return SMSNotifier(cfg).send_test(test_phone)
+
+        def done(result, error):
+            if error is not None:
+                messagebox.showerror("错误", f"发送异常:\n{error}")
+            elif result:
                 messagebox.showinfo("成功", f"测试短信已发送到 {test_phone}\n请查收手机短信。")
             else:
                 messagebox.showerror("失败", f"发送失败，请检查控制台日志。\n可能原因:\n1. AccessKey 无权限\n2. 签名或模板未审核通过\n3. 手机号格式错误")
-        except Exception as e:
-            import traceback
-            messagebox.showerror("错误", f"发送异常:\n{e}\n\n{traceback.format_exc()}")
+
+        self._run_notification_test(work, done)
 
 
-class WeChatConfigDialog(tk.Toplevel):
+class WeChatConfigDialog(_NotificationDialogMixin, tk.Toplevel):
     """微信配置对话框"""
     
     def __init__(self, parent, config: Dict[str, Any]):
@@ -613,7 +665,8 @@ class WeChatConfigDialog(tk.Toplevel):
         btn_frame = ttk.Frame(main)
         btn_frame.grid(row=3, column=0, columnspan=2, pady=20)
         ttk.Button(btn_frame, text="保存", command=self._save).pack(side=tk.LEFT, padx=10)
-        ttk.Button(btn_frame, text="测试发送", command=self._test_send).pack(side=tk.LEFT, padx=10)
+        self._test_button = ttk.Button(btn_frame, text="测试发送", command=self._test_send)
+        self._test_button.pack(side=tk.LEFT, padx=10)
         ttk.Button(btn_frame, text="取消", command=self.destroy).pack(side=tk.LEFT, padx=10)
         
         self._on_provider_change(None)
@@ -641,22 +694,27 @@ class WeChatConfigDialog(tk.Toplevel):
         self.destroy()
     
     def _test_send(self):
-        try:
-            config = {
-                'provider': self.provider_var.get(),
-                'token': self.token_var.get(),
-                'webhook_url': self.webhook_var.get()
-            }
-            notifier = WeChatNotifier(config)
-            if notifier.send_test():
+        config = {
+            'provider': self.provider_var.get(),
+            'token': self.token_var.get(),
+            'webhook_url': self.webhook_var.get()
+        }
+
+        def work():
+            return WeChatNotifier(config).send_test()
+
+        def done(ok, error):
+            if error is not None:
+                messagebox.showerror("错误", f"发送异常: {error}")
+            elif ok:
                 messagebox.showinfo("成功", "测试消息已发送！请检查微信。")
             else:
                 messagebox.showerror("失败", "发送失败，请检查配置。")
-        except Exception as e:
-            messagebox.showerror("错误", f"发送异常: {e}")
+
+        self._run_notification_test(work, done)
 
 
-class VoiceConfigDialog(tk.Toplevel):
+class VoiceConfigDialog(_NotificationDialogMixin, tk.Toplevel):
     """语音电话配置对话框 - 仅API配置，手机号在联系人中配置"""
     
     def __init__(self, parent, config: Dict[str, Any]):
@@ -735,7 +793,8 @@ class VoiceConfigDialog(tk.Toplevel):
         btn_frame = ttk.Frame(main)
         btn_frame.pack(pady=20)
         ttk.Button(btn_frame, text="保存", command=self._save).pack(side=tk.LEFT, padx=10)
-        ttk.Button(btn_frame, text="测试呼叫", command=self._test_call).pack(side=tk.LEFT, padx=10)
+        self._test_button = ttk.Button(btn_frame, text="测试呼叫", command=self._test_call)
+        self._test_button.pack(side=tk.LEFT, padx=10)
         ttk.Button(btn_frame, text="取消", command=self.destroy).pack(side=tk.LEFT, padx=10)
     
     def _load_config(self):
@@ -758,21 +817,26 @@ class VoiceConfigDialog(tk.Toplevel):
         test_phone = simpledialog.askstring("测试呼叫", "请输入测试手机号:", parent=self)
         if not test_phone:
             return
-        try:
-            config = {
-                'provider': 'aliyun',
-                'access_key_id': self.akid_var.get(),
-                'access_key_secret': self.aksecret_var.get(),
-                'called_show_number': self.show_number_var.get(),
-                'tts_code': self.tts_code_var.get()
-            }
-            notifier = VoiceNotifier(config)
-            if notifier.send_test(test_phone):
+        config = {
+            'provider': 'aliyun',
+            'access_key_id': self.akid_var.get(),
+            'access_key_secret': self.aksecret_var.get(),
+            'called_show_number': self.show_number_var.get(),
+            'tts_code': self.tts_code_var.get()
+        }
+
+        def work():
+            return VoiceNotifier(config).send_test(test_phone)
+
+        def done(ok, error):
+            if error is not None:
+                messagebox.showerror("错误", f"呼叫异常: {error}")
+            elif ok:
                 messagebox.showinfo("成功", f"测试呼叫已发起！请接听 {test_phone}")
             else:
                 messagebox.showerror("失败", "呼叫失败，请检查配置。")
-        except Exception as e:
-            messagebox.showerror("错误", f"呼叫异常: {e}")
+
+        self._run_notification_test(work, done)
 
 
 class SiteManagerDialog:
@@ -1271,7 +1335,7 @@ class MonitorGUI:
         self.LOG_FILE = paths.runtime_home() / 'output_log.txt'
         self.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
         self.root = tk.Tk()
-        self.root.title("招标信息监控系统 · 原版修复版 1.7.6")
+        self.root.title("BidMonitor 桌面版 · 历史查询（采集已迁移至工作台）")
         self.root.geometry("720x920")
         self.root.resizable(True, True)
         
@@ -1463,7 +1527,9 @@ class MonitorGUI:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         
         # 启动时输出欢迎信息
-        self.log("🚀 招投标监控系统启动成功")
+        self.log("🚀 BidMonitor 桌面版启动成功")
+        if not deprecation.collection_enabled():
+            self.log("⚠️ " + deprecation.MESSAGE)
         self.log(f"📧 邮箱: {len(self.email_configs)} 个已配置")
         self.log(f"📱 短信: {len(self.sms_config.get('phone_list', []))} 个号码")
         self.log(f"💬 微信: {'已配置' if self.wechat_config.get('token') else '未配置'}")
@@ -1638,6 +1704,20 @@ class MonitorGUI:
         def _on_canvas_configure(event):
             canvas.itemconfig(canvas.find_withtag("all")[0], width=event.width - 10)
         canvas.bind("<Configure>", _on_canvas_configure)
+
+        # ========== 采集迁移提示横幅 ==========
+        self.collection_retired = not deprecation.collection_enabled()
+        self.migration_banner = None
+        if self.collection_retired:
+            self.migration_banner = tk.Frame(main_frame, bg="#fff4d6", highlightbackground="#d9a441",
+                                             highlightthickness=1, padx=16, pady=12)
+            self.migration_banner.pack(fill=tk.X, pady=(0, 15))
+            tk.Label(self.migration_banner, text=deprecation.MESSAGE, bg="#fff4d6", fg="#5c3b00",
+                     font=("Microsoft YaHei", 10, "bold"), wraplength=640, justify=tk.LEFT,
+                     anchor=tk.W).pack(fill=tk.X)
+            tk.Label(self.migration_banner, text="可继续使用历史结果、规则预览与来源配置导出。", bg="#fff4d6",
+                     fg="#5c3b00", font=("Microsoft YaHei", 9), wraplength=640, justify=tk.LEFT,
+                     anchor=tk.W).pack(fill=tk.X, pady=(4, 0))
         
         # ========== 头部横幅 (渐变效果) ==========
         header_canvas = tk.Canvas(main_frame, height=120, highlightthickness=0)
@@ -1681,7 +1761,7 @@ class MonitorGUI:
         title_frame.configure(bg=header_canvas.cget('bg'))
         
         # 副标题 - 透明背景
-        subtitle_label = tk.Label(title_frame, text="✨ 实时监控 · 智能筛选 · 多渠道通知 ✨", 
+        subtitle_label = tk.Label(title_frame, text="📚 历史查询 · 规则预览 · 来源配置导出", 
                                   font=("Microsoft YaHei", 11), 
                                   fg="#b8d4ff")
         subtitle_label.pack(pady=(5, 0))
@@ -1925,12 +2005,15 @@ class MonitorGUI:
         btn_frame = tk.Frame(ctrl_frame, bg=self.colors['card'])
         btn_frame.pack(fill=tk.X, pady=(5, 0))
         
-        # 启动按钮 - 绿色
+        # 启动按钮 - 迁移后禁用并明确说明
+        retired = not deprecation.collection_enabled()
         self.start_btn = tk.Button(
-            btn_frame, text="▶ 启动监控", command=self._start_monitor,
+            btn_frame, text="采集已迁移至工作台" if retired else "▶ 启动监控", command=self._start_monitor,
             font=("Microsoft YaHei", 11, "bold"), 
-            bg="#22c55e", fg="white", activebackground="#16a34a",
-            relief=tk.FLAT, cursor="hand2", padx=20, pady=8
+            bg="#9ca3af" if retired else "#22c55e", fg="white", activebackground="#16a34a",
+            state=tk.DISABLED if retired else tk.NORMAL,
+            disabledforeground="#ffffff",
+            relief=tk.FLAT, cursor="" if retired else "hand2", padx=20, pady=8
         )
         self.start_btn.pack(side=tk.LEFT, padx=5, expand=True, fill=tk.X)
         
@@ -1943,12 +2026,14 @@ class MonitorGUI:
         )
         self.stop_btn.pack(side=tk.LEFT, padx=5, expand=True, fill=tk.X)
         
-        # 立即检索按钮 - 蓝色
+        # 立即检索按钮 - 迁移后禁用并明确说明
         self.once_btn = tk.Button(
-            btn_frame, text="🔍 立即检索", command=self._crawl_once,
+            btn_frame, text="🔍 立即检索（已迁移）" if retired else "🔍 立即检索", command=self._crawl_once,
             font=("Microsoft YaHei", 10, "bold"),
-            bg="#3b82f6", fg="white", activebackground="#2563eb",
-            relief=tk.FLAT, cursor="hand2", padx=15, pady=8
+            bg="#9ca3af" if retired else "#3b82f6", fg="white", activebackground="#2563eb",
+            state=tk.DISABLED if retired else tk.NORMAL,
+            disabledforeground="#ffffff",
+            relief=tk.FLAT, cursor="" if retired else "hand2", padx=15, pady=8
         )
         self.once_btn.pack(side=tk.LEFT, padx=5, expand=True, fill=tk.X)
         
@@ -2046,9 +2131,14 @@ class MonitorGUI:
         self.footer_sep.pack(side=tk.RIGHT, fill=tk.Y, pady=8)
         
         # === 添加悬停提示 ===
-        ToolTip(self.start_btn, "启动后台自动监控：\n1. 定期爬取所有启用的网站\n2. 自动筛选新信息\n3. 发送邮件通知\n4. 循环执行")
-        ToolTip(self.stop_btn, "停止后台监控任务")
-        ToolTip(self.once_btn, "立即执行一次完整的爬取和筛选任务，\n不进入循环，适合测试或手动更新。")
+        if self.collection_retired:
+            ToolTip(self.start_btn, deprecation.MESSAGE)
+            ToolTip(self.stop_btn, "采集已迁移至团队工作台。")
+            ToolTip(self.once_btn, deprecation.MESSAGE)
+        else:
+            ToolTip(self.start_btn, "启动后台自动监控：\n1. 定期爬取所有启用的网站\n2. 自动筛选新信息\n3. 发送邮件通知\n4. 循环执行")
+            ToolTip(self.stop_btn, "停止后台监控任务")
+            ToolTip(self.once_btn, "立即执行一次完整的爬取和筛选任务，\n不进入循环，适合测试或手动更新。")
         ToolTip(self.clear_btn, "清除数据库中的历史记录。\n清除后，下次检索会将所有信息视为'新信息'并重新发送通知。")
         
         # 初始化联系人列表显示
@@ -2411,7 +2501,7 @@ class MonitorGUI:
         dialog = SMSConfigDialog(self.root, self.sms_config)
         self.root.wait_window(dialog)
         if dialog.result:
-            self.sms_config = dialog.result
+            self.sms_config = deprecation.merge_sms_config(self.sms_config, dialog.result)
             self._save_config()
             self._update_notify_status()
             self.log("短信配置已保存")
@@ -2431,7 +2521,7 @@ class MonitorGUI:
         dialog = VoiceConfigDialog(self.root, self.voice_config)
         self.root.wait_window(dialog)
         if dialog.result:
-            self.voice_config = dialog.result
+            self.voice_config = deprecation.merge_voice_config(self.voice_config, dialog.result)
             self._save_config()
             self._update_notify_status()
             self.log("语音电话配置已保存")
@@ -2517,27 +2607,22 @@ class MonitorGUI:
         self.menubar.add_command(label="检查更新", command=self._check_update)
     
     def _show_help(self):
-        """打开帮助文档 (README.md)"""
-        import os
-        import subprocess
-        
-        readme = paths.project_root() / 'README.md'
-        readme_file = str(readme) if readme.is_file() else None
+        """打开帮助文档：优先 PyInstaller 资源目录，其次开发目录；不要求用户创建文件。"""
+        import sys
+        import webbrowser
 
-        if readme_file:
+        document = deprecation.help_path(paths.project_root(), getattr(sys, '_MEIPASS', None))
+        if document is not None:
             try:
-                # Windows 下用默认程序打开
-                os.startfile(readme_file)
-                self.log(f"📖 已打开帮助文档: {readme_file}")
+                if hasattr(os, 'startfile'):
+                    os.startfile(str(document))
+                else:
+                    webbrowser.open(document.as_uri())
+                self.log(f"📖 已打开帮助文档: {document}")
+                return
             except Exception as e:
-                messagebox.showerror("错误", f"无法打开帮助文档: {e}")
-        else:
-            # 如果没有找到，提示用户
-            messagebox.showinfo(
-                "帮助", 
-                "帮助文档 (README.md) 不存在。\n\n"
-                "请在程序目录下创建 README.md 文件。"
-            )
+                self.log(f"⚠️ 无法用默认程序打开帮助文档: {e}")
+        messagebox.showinfo("帮助", deprecation.HELP_FALLBACK)
     
     def _check_update(self):
         """检查更新（占位功能）"""
@@ -3115,14 +3200,19 @@ class MonitorGUI:
 
     def _finish_monitor(self):
         self.is_running = False
-        self.once_btn.config(state=tk.NORMAL)
-        self.start_btn.config(state=tk.NORMAL)
+        retired = not deprecation.collection_enabled()
+        self.once_btn.config(state=tk.DISABLED if retired else tk.NORMAL)
+        self.start_btn.config(state=tk.DISABLED if retired else tk.NORMAL)
         self.stop_btn.config(state=tk.DISABLED)
         if self.stop_event.is_set():
             self.status_var.set("已停止")
 
     def _start_monitor(self):
         if self.monitor_thread and self.monitor_thread.is_alive():
+            return
+        if not deprecation.collection_enabled():
+            messagebox.showwarning('采集已迁移', deprecation.refusal_message())
+            self.log(deprecation.MESSAGE)
             return
         if not self._validate_input():
             return
@@ -3149,6 +3239,10 @@ class MonitorGUI:
     
     def _crawl_once(self):
         if self.monitor_thread and self.monitor_thread.is_alive():
+            return
+        if not deprecation.collection_enabled():
+            messagebox.showwarning('采集已迁移', deprecation.refusal_message())
+            self.log(deprecation.MESSAGE)
             return
         if not self._validate_input():
             return

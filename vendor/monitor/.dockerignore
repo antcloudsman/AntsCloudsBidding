@@ -1,17 +1,53 @@
-__pycache__
+# Docker build context hygiene.
+# The build context is the repository root (see docker/compose.yaml build.context: ..).
+# Never send VCS history, credentials, user data, deliverables or local tool state
+# into the image. Runtime data is mounted as a named volume, never baked into /src.
+.git
 **/__pycache__
+__pycache__
 *.py[cod]
-dist
-runtime
+.pytest_cache
 .venv
 venv
 env
 node_modules
+# Local runtime state, user data and one-off drill artifacts
+runtime
+work
+deliverables
+research
+packaging/.logs
+docker/.build-logs
+docker/.env
+**/.env
+.env
+*.env
+*.pw
+*.pw.*
+private
+# Databases and SQLite sidecars (only created at runtime; never part of an image)
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+# Logs, dumps and local config
 *.log
+logs
 output_log.txt
 user_config.json
 server/server_config.json
-build_temp
+*.xlsx
+*.xls
+*.tmp
+*.bak
+# Build output and browser binaries
+dist
 build
-docker/.build-logs
+build_temp
+_internal
+chromedriver*
+geckodriver*

@@ -1,0 +1,194 @@
+{
+  "checked_at": "2026-12-14T04:04:26+0000",
+  "limit": 2,
+  "summary": {
+    "pass": 9,
+    "degraded": 0,
+    "blocked_login": 2,
+    "fail": 0,
+    "timeout": 0,
+    "error": 0
+  },
+  "items": [
+    {
+      "id": "minmetals",
+      "host": "ec.minmetals.com.cn",
+      "url": "https://ec.minmetals.com.cn/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://ec.minmetals.com.cn/logonAction.do",
+      "resolved": 0,
+      "unresolved": 0,
+      "candidates": 0,
+      "verdict": "blocked_login",
+      "error": "落地页进入登录或单点登录，详情需要账号",
+      "seconds": 5.1
+    },
+    {
+      "id": "sgccetp",
+      "host": "sgccetp.com.cn",
+      "url": "https://sgccetp.com.cn/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://sgccetp.com.cn/portal/#/",
+      "resolved": 2,
+      "unresolved": 0,
+      "candidates": 2,
+      "sample": [
+        "https://sgccetp.com.cn/portal/#/doc/doci-bid/2026121431224752_20180502001_2026121431226082/old",
+        "https://sgccetp.com.cn/portal/#/doc/doci-win/2026121431224675_20180502001_2026121431224675/old"
+      ],
+      "seconds": 9.4,
+      "verdict": "pass"
+    },
+    {
+      "id": "longi",
+      "host": "srm.longi.com",
+      "url": "https://srm.longi.com:6080",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://srm.longi.com:6080/#/login?redirect=%2Fdashboard",
+      "resolved": 0,
+      "unresolved": 0,
+      "candidates": 0,
+      "verdict": "blocked_login",
+      "error": "落地页进入登录或单点登录，详情需要账号",
+      "seconds": 13.2
+    },
+    {
+      "id": "xcmg",
+      "host": "xdsc.xcmg.com",
+      "url": "http://xdsc.xcmg.com:8985/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "http://xdsc.xcmg.com:8985/#/",
+      "resolved": 2,
+      "unresolved": 12,
+      "candidates": 14,
+      "sample": [
+        "http://xdsc.xcmg.com:8985/#/particulars?noticeId=21516",
+        "http://xdsc.xcmg.com:8985/#/particulars?noticeId=21492"
+      ],
+      "seconds": 9.8,
+      "verdict": "pass"
+    },
+    {
+      "id": "jchc",
+      "host": "zbcg.jchc.cn",
+      "url": "https://zbcg.jchc.cn/portal",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://zbcg.jchc.cn/portal",
+      "resolved": 2,
+      "unresolved": 7,
+      "candidates": 9,
+      "sample": [
+        "https://zbcg.jchc.cn/notice_detailsModel?noticeId=53b4a30d626d4f0a8028477f75fe1586&type=0",
+        "https://zbcg.jchc.cn/notice_detailsModel?noticeId=175ea4b0d7784829a64bbdf613f16b50&type=0"
+      ],
+      "seconds": 9.9,
+      "verdict": "pass"
+    },
+    {
+      "id": "hghn",
+      "host": "hgcg.hghngroup.com",
+      "url": "https://hgcg.hghngroup.com/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://hgcg.hghngroup.com/web-portal/#/home",
+      "resolved": 2,
+      "unresolved": 8,
+      "candidates": 10,
+      "sample": [
+        "https://hgcg.hghngroup.com/web-portal/#/trade-info-detail?id=1581958144157425665&publishStatus=1&noticeType=1&systemStatus",
+        "https://hgcg.hghngroup.com/web-portal/#/trade-info-detail?id=1581958440090738689&publishStatus=1&noticeType=1&systemStatus"
+      ],
+      "seconds": 30.1,
+      "verdict": "pass"
+    },
+    {
+      "id": "espic",
+      "host": "ebid.espic.com.cn",
+      "url": "https://ebid.espic.com.cn/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://ebid.espic.com.cn/",
+      "resolved": 1,
+      "unresolved": 7,
+      "candidates": 8,
+      "sample": [
+        "https://ebid.espic.com.cn/sdny_bulletin/2026-12-14/1205621.html"
+      ],
+      "seconds": 10.8,
+      "verdict": "pass"
+    },
+    {
+      "id": "cnbm",
+      "host": "c.cnbm.com.cn",
+      "url": "https://c.cnbm.com.cn/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://c.cnbm.com.cn/cnbm-portal-view/#/",
+      "resolved": 2,
+      "unresolved": 10,
+      "candidates": 12,
+      "sample": [
+        "https://c.cnbm.com.cn/cnbm-portal-view/#/procurementDetail?noticeCode=NO7989",
+        "https://c.cnbm.com.cn/cnbm-portal-view/#/procurementDetail?noticeCode=NO7988"
+      ],
+      "seconds": 7.1,
+      "verdict": "pass"
+    },
+    {
+      "id": "dongfang",
+      "host": "nsrm.dongfang.com",
+      "url": "http://nsrm.dongfang.com/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://nsrm.dongfang.com/platform/runtime/epp/designer/index.html?v=1797221030636#/eprocurementportal/home",
+      "resolved": 2,
+      "unresolved": 21,
+      "candidates": 23,
+      "sample": [
+        "https://nsrm.dongfang.com/platform/runtime/epp/designer/index.html?v=1797221036589#/eprocurementportal/detail?columnId=zbgg&type=zbxx&contentId=3c09a590-c309-a506-f9a5-18478c11da3c",
+        "https://nsrm.dongfang.com/platform/runtime/epp/designer/index.html?v=1797221036589#/eprocurementportal/detail?columnId=zbgg&type=zbxx&contentId=b9585af8-6f2f-71b9-c110-60a6d0f5c3b7"
+      ],
+      "seconds": 13.0,
+      "verdict": "pass"
+    },
+    {
+      "id": "powerchina_scm",
+      "host": "scm.powerchina.cn",
+      "url": "https://scm.powerchina.cn/page/information",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://scm.powerchina.cn/page/information",
+      "resolved": 2,
+      "unresolved": 15,
+      "candidates": 17,
+      "sample": [
+        "https://scm.powerchina.cn/page/infoDetails?id=654540&type=jcsb&modId=2",
+        "https://scm.powerchina.cn/page/infoDetails?id=655135&type=jcwz&modId=2"
+      ],
+      "seconds": 6.9,
+      "verdict": "pass"
+    },
+    {
+      "id": "ccccltd",
+      "host": "zjzcw.iccec.cn",
+      "url": "https://zjzcw.iccec.cn/",
+      "expected_candidates": 3,
+      "expected_resolved": 1,
+      "final_url": "https://zjzcw.iccec.cn/",
+      "resolved": 2,
+      "unresolved": 6,
+      "candidates": 8,
+      "sample": [
+        "https://zjzcw.iccec.cn/viewNoticeDetail?schemeId=2905385043410817024&noticeId=2905443131528863744&schemeCode=FA00000771222&schemeName=%E4%BA%8C%E8%88%AA%E4%BA%8C-%E5%B9%BF%E6%B7%B1TJ8%E6%A0%87-%E5%85%AC%E5%BC%80%E8%AF%A2%E4%BB%B7%E9%87%87%E8%B4%AD-%E5%90%8A%E5%85%B7%E5%8F%AF%E8%B0%83%E8%8A%82%E6%9D%86%E3%80%81%E9%93%B0%E7%BB%93%E6%9E%84&purchaseType=7",
+        "https://yz.iccec.cn/leaseMall/viewNoticeDetail?schemeId=2904392435074445312&noticeId=2905436395740880896&schemeCode=FA00000770069&schemeName=%E7%87%95%E7%9F%B6%E5%AE%89%E7%BD%AE%E5%B0%8F%E5%8C%BA%E6%89%93%E5%8C%85%E7%AE%B1%E7%A7%9F%E8%B5%81%E9%87%87%E8%B4%AD%E6%96%B9%E6%A1%88"
+      ],
+      "seconds": 10.5,
+      "verdict": "pass"
+    }
+  ]
+}

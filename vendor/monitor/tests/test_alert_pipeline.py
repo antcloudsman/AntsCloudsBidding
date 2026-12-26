@@ -5,6 +5,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -87,7 +88,8 @@ class AlertPipelineTests(unittest.TestCase):
             self.assertNotIn(secret, str(self.provider.sent) + str(self.provider.observed) + str(self.service.events()))
         self.assertEqual({e['status'] for e in self.service.events() if e['channel'] == 'ai'}, {'matched', 'filtered'})
         self.assertFalse({old, rejected} & {r['project_id'] for r in self.provider.sent})
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        if os.name == 'posix':
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
     def test_fetched_article_exclusions_apply_before_ai_and_are_not_stored(self):
         self.save(ai_prompt='购买设备')
@@ -119,7 +121,7 @@ class AlertPipelineTests(unittest.TestCase):
         self.assertTrue(self.service.review_sample(project, rules)['matched'])
         self.assertTrue(self.service._scan())
         # A retry may contain the unmodified title written by an earlier release.
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE alert_events SET title=?', (title,))
         self.drain()
 
@@ -226,7 +228,7 @@ class AlertPipelineTests(unittest.TestCase):
             self.service._process(event)
         self.assertFalse(self.provider.sent)
         self.assertEqual(self.service.events()[0]['status'], 'retrying')
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE alert_events SET next_at=0')
         self.drain()
         self.assertEqual([r['project_id'] for r in self.provider.sent], [project])
@@ -239,7 +241,7 @@ class AlertPipelineTests(unittest.TestCase):
         self.drain()
         statuses = {e['channel']: e['status'] for e in self.service.events()}
         self.assertEqual(statuses, {'email': 'retrying', 'voice': 'uncertain', 'wechat': 'sent'})
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE alert_events SET next_at=0')
         self.service = AlertService(self.library, self.path, self.provider)
         self.provider.actions.clear()
@@ -277,7 +279,7 @@ class AlertPipelineTests(unittest.TestCase):
 
         self.add('快照旧水泵采购公告')
         self.service._scan()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             pause_restored_alerts(db)
         self.assertFalse(self.service.list_contacts()[0]['enabled'])
         self.save(key=saved['id'])
@@ -356,7 +358,7 @@ class AlertPipelineTests(unittest.TestCase):
         self.service._process(new_event)
         self.assertEqual(len(self.provider.sent), 1)
 
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             pause_restored_alerts(db)
         self.assertFalse(self.service.list_contacts()[0]['enabled'])
 

@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-24",
+  "clash_verge": {
+    "provider": "Clash Verge (verge-mihomo v1.19.35)",
+    "mode": "rule",
+    "system_proxy": {"enabled": true, "server": "127.0.0.1:7897"},
+    "proxy_group_selected": "vless-40673"
+  },
+  "api_route_checks": [
+    {"host": "www.baidu.com", "status": 200, "chain": ["DIRECT"], "rule": "GeoSite cn"},
+    {"host": "www.ccgp.gov.cn", "status": 403, "chain": ["DIRECT"], "rule": "GeoSite cn"},
+    {"host": "www.google.com", "status": 200, "chain": ["vless-40673", "Proxy"], "rule": "Match"},
+    {"host": "example.com", "status": 200, "chain": ["vless-40673", "Proxy"], "rule": "Match"}
+  ],
+  "findings": [
+    "国内流量（百度、政府采购网）按 GeoSite cn 命中 DIRECT，未走代理。",
+    "国外流量（Google、example.com）命中 MATCH，经 Proxy -> vless-40673 代理。",
+    "当前 Clash Verge 配置已满足国内直连、国外代理；未修改任何持久化 Clash 配置。",
+    "www.ccgp.gov.cn 对 requests/curl 返回 403，但在 Docker runtime-browser 经宿主 Clash 用真实 Chromium 渲染返回 200（56,083 字节），属于站点对非浏览器客户端的拦截，不是路由问题。",
+    "www.ggzy.gov.cn 在直连和代理（临时内存规则强制 Proxy）下都出现 TLS reset/断开，未能取得正文，属于目标站点/网络链路问题，无法归因于 Clash 路由；未改持久化配置。",
+    "Docker 容器内可通过 host.docker.internal:7897 使用宿主 Clash：BIDMONITOR_EGRESS_MODE=proxy + BIDMONITOR_EGRESS_PROXY=http://host.docker.internal:7897 下，requests 访问百度/Google/example 分别成功，runtime-browser 通过真实 Chromium 渲染百度/Google/ccgp 成功。"
+  ],
+  "recommended_docker_env": {
+    "BIDMONITOR_EGRESS_MODE": "proxy",
+    "BIDMONITOR_EGRESS_PROXY": "http://host.docker.internal:7897"
+  }
+}

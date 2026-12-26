@@ -3,6 +3,7 @@
 .deployment-notice{padding:10px 14px;border-left:3px solid #a56a10;background:#fff5dc;color:#573904;font-size:14px;line-height:1.5}
 
 body[data-source-access="locked"] .source-access-only { display: none !important; }
+body:not([data-source-config="true"]) .source-config-only { display: none !important; }
 body[data-library-read-only="true"] .library-write-only,
 body[data-library-read-only="true"] [data-convert],
 body[data-library-read-only="true"] #leadForm .form-footer,
@@ -26,3 +27,6 @@ body[data-library-read-only="true"] #noteForm { display: none !important; }
 .request-info strong, .request-info small { display: block; overflow-wrap: anywhere; }
 .request-info small { margin-top: 4px; color: #526177; }
 #unlockProjectTitle { color: var(--ink); font-weight: 600; }
+
+/* Wave1: only administrators may add team members (POST /api/members is admin-only). */
+body[data-role="member"] #memberForm, body[data-role="viewer"] #memberForm, body[data-role="operator"] #memberForm { display: none !important; }

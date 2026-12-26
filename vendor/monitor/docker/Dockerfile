@@ -33,7 +33,9 @@ COPY deploy/requirements.in deploy/requirements.lock /src/deploy/
 RUN pip install --require-hashes -r deploy/requirements.lock
 
 # ============================================================================
-# tools：deps + git（打包与单测需要 git ls-files）
+# tools：deps + git（单测需要 git init/ls-files 构造临时发布仓库）
+#   注意：.git 已从 Docker 构建上下文排除（.dockerignore），release 阶段不读取
+#   仓库历史；build_release.py 自动回退到扩展名/目录白名单（上下文已被过滤）。
 # ============================================================================
 FROM deps AS tools
 RUN apt-get update \
@@ -97,3 +99,54 @@ ENV BIDMONITOR_HOST=0.0.0.0 \
     PYTHONPATH=/src
 EXPOSE 8765
 CMD ["python", "docker/serve.py"]
+
+# ============================================================================
+# runtime-browser：runtime + 无头 Chromium，供需要浏览器渲染的栏目使用
+#   启用后把来源/栏目规则里的“浏览器渲染”设为“列表为空时渲染”或“每页都渲染”
+#   Python 依赖来自 deploy/browser-requirements.lock（selenium==4.55.0 及全部传递
+#   依赖，逐项 sha256 + --require-hashes）。
+#   apt 的 chromium/chromium-driver 硬 pin：源切到 snapshot.debian.org 的固定时间点
+#   （DEBIAN_SNAPSHOT），并按精确版本号安装（CHROMIUM_VERSION）；传递依赖同样来自
+#   该不可变快照，不再随 bookworm/security 仓库更新漂移。
+#   升级方式：同时改 DEBIAN_SNAPSHOT 与 CHROMIUM_VERSION（先用该快照的
+#   apt-cache policy chromium chromium-driver 核对候选版本），重新构建并跑
+#   tests/test_chromium_pin.py 与 docs/WAVE03-APT-PIN-2026-12-26.md 里的 smoke。
+#   2026-12-26 经宿主 Clash 代理实测记录见 docs/WAVE03-APT-PIN-2026-12-26.md。
+# ============================================================================
+ARG DEBIAN_SNAPSHOT=20261226T000000Z
+ARG CHROMIUM_VERSION=156.0.8078.159-1~deb12u1
+
+FROM runtime AS runtime-browser
+ARG DEBIAN_SNAPSHOT
+ARG CHROMIUM_VERSION
+RUN set -eu; \
+    printf '%s\n' \
+        'Types: deb' \
+        "URIs: https://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" \
+        'Suites: bookworm bookworm-updates' \
+        'Components: main' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+        '' \
+        'Types: deb' \
+        "URIs: https://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}" \
+        'Suites: bookworm-security' \
+        'Components: main' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+        > /etc/apt/sources.list.d/debian.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-cache policy chromium chromium-driver; \
+    apt-get install -y --no-install-recommends \
+        "chromium=${CHROMIUM_VERSION}" "chromium-driver=${CHROMIUM_VERSION}"; \
+    rm -rf /var/lib/apt/lists/*; \
+    cver="$(dpkg-query -W chromium | cut -f2)"; \
+    dver="$(dpkg-query -W chromium-driver | cut -f2)"; \
+    test "$cver" = "${CHROMIUM_VERSION}"; \
+    test "$dver" = "${CHROMIUM_VERSION}"; \
+    echo "apt pinned: chromium=${cver} chromium-driver=${dver}"; \
+    chromium --version; \
+    chromedriver --version; \
+    pip install --require-hashes --only-binary=:all: -r deploy/browser-requirements.lock; \
+    pip check; \
+    python -c "import selenium; assert selenium.__version__ == '4.55.0', selenium.__version__; print('selenium', selenium.__version__)"
+ENV BIDMONITOR_CHROME_BIN=/usr/bin/chromium \
+    BIDMONITOR_CHROME_NO_SANDBOX=1

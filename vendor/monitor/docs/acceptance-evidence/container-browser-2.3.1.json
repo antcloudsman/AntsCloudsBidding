@@ -1,0 +1,37 @@
+{
+  "health": {
+    "app": "bidmonitor-workbench",
+    "version": "2.3.1",
+    "deployment": "standard",
+    "ready": true,
+    "library_read_only": false
+  },
+  "login_page": 200,
+  "root_redirect": 303,
+  "account": {
+    "username": "admin",
+    "role": "admin",
+    "source_config_access": true
+  },
+  "templates": 20,
+  "source": {
+    "origin": "customer",
+    "id": "site-f9e382c7d0f04ab8290e"
+  },
+  "channel": {
+    "status": "draft",
+    "render": "auto",
+    "interval": 15
+  },
+  "publish_without_dry_run": 400,
+  "backfill": 200,
+  "export_status": 200,
+  "export_header": "标题,原始URL,公告发布时间",
+  "search": 200,
+  "render_probe": {
+    "rendered": true,
+    "bytes": 2358
+  },
+  "logout": 200,
+  "ok": true
+}

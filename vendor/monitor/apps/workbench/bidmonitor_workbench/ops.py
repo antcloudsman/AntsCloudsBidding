@@ -8,12 +8,58 @@ import time
 import urllib.request
 from pathlib import Path
 from .paths import runtime_home
-from .manage import valid_backup_inventory
+from .manage import _safe_member, valid_backup_inventory
 from .version import VERSION
 
 
+def _tree_contains_symlink(root):
+    for current, directories, files in os.walk(root, followlinks=False):
+        for name in directories + files:
+            if (Path(current) / name).is_symlink():
+                return True
+    return False
+
+
+def _valid_backup_components(snapshot, manifest):
+    """Check format-3 component presence/sizes without rehashing large files.
+
+    Paths must stay inside the snapshot and must not traverse or be symlinks.
+    SQLite components must be regular files whose size equals ``bytes``; tree
+    components must be real directories without symlinks where every listed
+    file exists as a regular file of exactly ``bytes`` length.  SHA-256 content
+    verification remains the job of ``manage verify-backup``.
+    """
+    if manifest.get('format') != 3:
+        return True
+    for component in manifest.get('components', []):
+        relative = component['path']
+        try:
+            member = _safe_member(snapshot, relative)
+        except (ValueError, OSError):
+            return False
+        kind = component['kind']
+        if kind == 'sqlite':
+            if (member.is_symlink() or not member.is_file()
+                    or member.stat().st_size != component['bytes']):
+                return False
+        elif kind == 'tree':
+            if member.is_symlink() or not member.is_dir() or _tree_contains_symlink(member):
+                return False
+            for entry in component.get('files', []):
+                try:
+                    item = _safe_member(snapshot, relative + '/' + entry['path'])
+                except (ValueError, OSError):
+                    return False
+                if (item.is_symlink() or not item.is_file()
+                        or item.stat().st_size != entry['bytes']):
+                    return False
+        else:
+            return False
+    return True
+
+
 def recent_backup(root, now):
-    """Check completion metadata and sizes without rehashing large databases every minute."""
+    """Check completion metadata, file sizes and v3 components without rehashing databases."""
     for snapshot in sorted(Path(root).glob('snapshot-*'), reverse=True):
         try:
             manifest_path = snapshot / 'manifest.json'
@@ -25,6 +71,8 @@ def recent_backup(root, now):
                 continue
             files = manifest['files']
             if not valid_backup_inventory(manifest):
+                continue
+            if not _valid_backup_components(snapshot, manifest):
                 continue
             if all(not (snapshot / name).is_symlink() and (snapshot / name).is_file()
                    and (snapshot / name).stat().st_size == info['bytes'] > 0

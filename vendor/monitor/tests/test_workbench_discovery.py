@@ -17,7 +17,7 @@ SOURCE = dict(id='test', name='测试来源', adapter='crcc', province='全国',
 
 
 class DiscoveryTests(unittest.TestCase):
-    def test_collection_filters_results_and_discards_body_fields(self):
+    def test_collection_filters_results_and_keeps_structured_list_fields(self):
         result = dict(rows=[
             dict(title='设备采购公告', url='https://example.com/1', published_at='2026-11-16', content='正文', deadline='2026-12-01', purchaser='单位'),
             dict(title='设备采购成交公告更正', url='https://example.com/2', notice_type='变更公告'),
@@ -25,7 +25,8 @@ class DiscoveryTests(unittest.TestCase):
         ], warnings=[], message='测试')
         with patch('apps.workbench.bidmonitor_workbench.collectors.feeds._collect_source', return_value=result):
             rows = collect_source(SOURCE, threading.Event())['rows']
-        self.assertEqual(rows, [dict(title='设备采购公告', url='https://example.com/1', published_at='2026-11-16')])
+        self.assertEqual(rows, [dict(title='设备采购公告', url='https://example.com/1', published_at='2026-11-16',
+                                     deadline='2026-12-01', purchaser='单位')])
 
     def test_future_api_date_is_unknown_not_a_publication_claim(self):
         result = dict(rows=[dict(title='设备采购公告', url='https://example.com/1', published_at='2099-01-01')], warnings=[], message='测试')
@@ -64,7 +65,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertFalse(source['enabled'])
             self.assertEqual(source['status'], 'blocked')
 
-    def test_export_and_disabled_detail_endpoint(self):
+    def test_export_and_detail_endpoint(self):
         with tempfile.TemporaryDirectory() as folder:
             app = create_app(Path(folder)/'test.db', security=False)
             with TestClient(app) as client:
@@ -73,7 +74,10 @@ class DiscoveryTests(unittest.TestCase):
                 key = response.json()['project']['id']
                 rows = list(csv.reader(io.StringIO(client.get('/api/export').text.lstrip('\ufeff'))))
                 self.assertEqual(rows, [['标题', '原始URL', '公告发布时间'], ['设备采购公告', 'https://example.com/1', '2026-11-16']])
-                self.assertEqual(client.post(f'/api/projects/{key}/detail').status_code, 410)
+                # Detail fetching is enabled again; the request only queues the project.
+                detail = client.post(f'/api/projects/{key}/detail')
+                self.assertEqual(detail.status_code, 200, detail.text)
+                self.assertTrue(detail.json()['queued'])
                 self.assertEqual(client.get('/').status_code, 200)
 
 
