@@ -1,4 +1,5 @@
 import sqlite3
+import json
 import tempfile
 import threading
 import time
@@ -151,6 +152,48 @@ class PriorityCollectorTests(unittest.TestCase):
             db.execute("UPDATE workbench_sources SET enabled=0 WHERE id='college'")
         self.worker.step(self.stop)
         self.assertEqual(self.requests,[])
+
+    def test_permanent_pending_errors_stop_at_retry_cap_and_keep_payload(self):
+        row = self.row('bad')
+        self.results.append(self.payload([row], cursor='next'))
+        with patch.object(self.worker.store, 'upsert_project', side_effect=ValueError('bad row structure')):
+            self.worker.step(self.stop)
+            channel = self.channel()
+            self.assertEqual(channel['status'], 'write_retry')
+            self.assertEqual(channel['write_retries'], 1)
+            self.assertIsNotNone(channel['pending'])
+            self.assertEqual(len(self.requests), 1)
+            for attempt in range(2, 6):
+                self.due()
+                self.worker.step(self.stop)
+                channel = self.channel()
+                self.assertEqual(channel['write_retries'], attempt)
+            self.assertEqual(channel['status'], 'needs_manual')
+            self.assertIn('需人工核对', channel['message'])
+            self.assertIsNotNone(channel['pending'])
+            payload = json.loads(channel['pending'])
+            self.assertEqual([item['url'] for item in payload['rows']], [row['url']])
+            # needs_manual stays parked with its payload until an operator recovers it.
+            self.now = int(channel['due']) + 1
+            self.assertFalse(self.worker.step(self.stop))
+            self.assertEqual(len(self.requests), 1)
+            self.assertEqual(self.channel()['status'], 'needs_manual')
+            self.assertEqual(self.channel()['pending'], channel['pending'])
+
+    def test_transient_locked_errors_keep_replaying_without_manual_escalation(self):
+        row = self.row('locked')
+        self.results.append(self.payload([row], cursor='next'))
+        with patch.object(self.worker.store, 'upsert_project',
+                          side_effect=sqlite3.OperationalError('database is locked')):
+            self.worker.step(self.stop)
+            for _ in range(7):
+                self.due()
+                self.worker.step(self.stop)
+            channel = self.channel()
+            self.assertEqual(channel['status'], 'write_retry')
+            self.assertEqual(channel['write_retries'], 0)
+            self.assertIsNotNone(channel['pending'])
+            self.assertEqual(len(self.requests), 1)
 
     def test_site_retry_after_survives_restart_and_defers_other_columns(self):
         self.config['channels'].append(dict(source_id='sibling', name='另一栏目', url='https://school.example.cn/extra/'))

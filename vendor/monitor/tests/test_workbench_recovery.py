@@ -56,6 +56,55 @@ def run_until_killed(db_path, ready):
 
 
 class CollectorRecoveryTests(unittest.TestCase):
+    def test_source_storage_error_is_isolated_and_round_resumes_on_next_tick(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = WorkbenchStore(Path(folder) / 'bids.db')
+            calls = []
+
+            def runner(source, stop, pages):
+                calls.append(source['id'])
+                return result(source['id'])
+
+            service = CollectionService(store, runner=runner, sources=sources()[:3])
+            service.configure(True, 60, 3)
+            original = store.upsert_project
+            failed = []
+
+            def flaky(row, **kwargs):
+                if kwargs.get('source_id') == '1' and not failed:
+                    failed.append(True)
+                    raise sqlite3.OperationalError('database is locked')
+                return original(row, **kwargs)
+
+            with patch.object(store, 'upsert_project', side_effect=flaky):
+                service.start(automatic=True)
+                service.worker.join(15)
+            self.assertFalse(service.worker.is_alive())
+            self.assertEqual(service.snapshot()['completed'], 2)
+            statuses = {s['id']: s['status'] for s in service.sources()}
+            self.assertEqual((statuses['0'], statuses['2']), ('success', 'success'))
+            self.assertEqual(statuses['1'], 'running')
+            active = store.setting('collection_active_round')
+            self.assertIsNotNone(active)
+            self.assertEqual(service.active_round['id'], active['id'])
+            with store.connection() as db:
+                rows = dict(db.execute('SELECT source_id,status FROM collection_queue WHERE round_id=?',
+                                       (active['id'],)).fetchall())
+            self.assertEqual(rows, {'0': 'success', '1': '', '2': 'success'})
+            # The next scheduler tick resumes immediately instead of waiting a full interval.
+            calls.clear()
+            service.tick()
+            self.assertIsNotNone(service.worker)
+            service.worker.join(15)
+            self.assertFalse(service.worker.is_alive())
+            self.assertEqual(calls, ['1'])
+            self.assertEqual(service.snapshot()['completed'], 3)
+            self.assertIsNone(store.setting('collection_active_round'))
+            self.assertIsNone(service.active_round)
+            self.assertEqual(service.sources()[1]['status'], 'success')
+            with store.connection() as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM collection_queue').fetchone()[0], 0)
+
     def test_failed_queue_creation_can_be_retried(self):
         with tempfile.TemporaryDirectory() as folder:
             store = WorkbenchStore(Path(folder) / 'bids.db')

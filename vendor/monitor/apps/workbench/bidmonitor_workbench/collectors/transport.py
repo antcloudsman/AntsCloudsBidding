@@ -1,5 +1,4 @@
 """Public-only sockets: DNS results are validated and used without re-resolution."""
-import ipaddress
 import socket
 import threading
 import time
@@ -12,9 +11,12 @@ from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import NewConnectionError
 
+from . import egress
+
 _host_lock=threading.Lock()
 _next_request={}
 _connect_failures = OrderedDict()
+_host_cooldown = {}
 CONNECT_COOLDOWN_SECONDS = 60
 
 
@@ -23,8 +25,42 @@ class SourceConnectionCooldown(requests.ConnectionError):
 
 
 def is_public_address(address):
-    ip=ipaddress.ip_address(address)
-    return ip.is_global and not ip.is_multicast
+    return egress.is_public_address(address)
+
+
+def acquire_host(host, *, interval=1.0):
+    """Apply the shared per-host interval/cooldown to browser and HTTP requests."""
+    host = (host or '').lower()
+    if not host:
+        return
+    with _host_lock:
+        now = time.monotonic()
+        blocked = _host_cooldown.get(host, 0)
+        if blocked and blocked > now:
+            raise SourceConnectionCooldown('该来源处于访问限制冷却期，请稍后再试')
+        delay = max(0.0, _next_request.get(host, 0.0) - now)
+        _next_request[host] = now + delay + interval
+        if len(_next_request) > 10000:
+            for name in list(_next_request):
+                if _next_request[name] < now - 60:
+                    _next_request.pop(name, None)
+    if delay:
+        time.sleep(delay)
+
+
+def record_host_cooldown(host, seconds):
+    """Persist an in-memory cooldown for a host hit by a limit/verification page."""
+    host = (host or '').lower()
+    if not host or not seconds:
+        return
+    with _host_lock:
+        until = time.monotonic() + min(float(seconds), 86400.0)
+        _host_cooldown[host] = max(_host_cooldown.get(host, 0.0), until)
+        if len(_host_cooldown) > 4096:
+            now = time.monotonic()
+            for name in list(_host_cooldown):
+                if _host_cooldown[name] <= now:
+                    _host_cooldown.pop(name, None)
 
 
 def public_socket(connection):
@@ -68,6 +104,9 @@ class PublicAdapter(HTTPAdapter):
         endpoint = (host, parsed.port or (443 if parsed.scheme == 'https' else 80))
         with _host_lock:
             now=time.monotonic()
+            blocked = _host_cooldown.get(host, 0)
+            if blocked and blocked > now:
+                raise SourceConnectionCooldown('该来源处于访问限制冷却期，暂缓连接')
             count, last_failure = _connect_failures.get(endpoint, (0, 0))
             if count >= 3 and now - last_failure < CONNECT_COOLDOWN_SECONDS:
                 raise SourceConnectionCooldown('同一来源服务器连续连接失败，暂缓连接')
@@ -99,4 +138,8 @@ class PublicAdapter(HTTPAdapter):
 def public_session():
     session=requests.Session();session.trust_env=False
     session.mount('http://',PublicAdapter());session.mount('https://',PublicAdapter())
+    config = egress.egress_config()
+    if config.mode == 'proxy':
+        proxy = egress.proxy_url_for(config)
+        session.proxies.update({'http': proxy, 'https': proxy})
     return session

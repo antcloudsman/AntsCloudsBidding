@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-25",
+  "scope": "复审剩余 P2 Wave2 整改、测试与验证",
+  "backend": {
+    "metrics": "rate_limits_24h now count(detected_at>=cutoff); rate_limits list cutoff; alerts_active=open+acked; alerts_open/alerts_acked exposed",
+    "alerts": "warning->critical escalation webhook, acked/resolved recurrence reopens with reopened flag, dedupe",
+    "pacing": "profile max_rpm enforced: trade-52 12 rpm -> 5s, gov-52 8 rpm -> 7.5s; 429 adaptive backoff up to 4x; source pacing applied in collect_guizhou/collect_zcy",
+    "ssrf": "proxy/direct reject localhost/.local/.internal/single-label literal hosts; no local DNS resolution (fake-IP preserved)",
+    "awards_rbac": "awards search/analyze admin+operator 200, member/viewer 403, anonymous 401",
+    "source_flags": "Guizhou 51 sources: scheduled 2 (direct-trade-52, direct-gov-52), auxiliary 49"
+  },
+  "awards": {
+    "supplier_normalization": "NFKC, whitespace/width/brackets/casefold, 有限责任公司->有限公司 tail only; no merge of 股份有限公司/分公司/bracket place; analyze groups normalized with stable display name; search compatible with old supplier_norm",
+    "privacy": "raw_json minimal whitelist <=~1KB; PII redaction phone/email/ID/contact labels; non-JSON never stored raw; old rows not migrated"
+  },
+  "rules_channels_detail": {
+    "taxonomy": "验收报告/验收公示/验收情况/验收意见 added; result notice regex narrowed so 原中标人违约重新招标 no longer filtered",
+    "channels": "exclude_results false/0/None and result notice_types rejected at validation; scalar notice_types rejected",
+    "detail": "Guizhou ggzy HTML branch (#Zoom/.view_con, #title, .fbrq, attachment endpoints) + ZCY /portal/detail JSON branch incl result.data=null guard; offline fixtures"
+  },
+  "frontend": {
+    "awards_rbac": "nav/page/route hidden and guarded for member/viewer; admin/operator visible",
+    "sources": "auxiliary Guizhou source tag/note, prefers backend profile_scheduled; header explanation added",
+    "regression": "Asia/Shanghai times, audit button, managed schedule form, invalid awards date clear all pass in headless Chromium temporary service"
+  },
+  "tests": {
+    "wave2_targeted": "119 passed, 2 warnings, 223 subtests passed in 64.07s",
+    "post_patch_targeted": "23 passed, 1 warning, 144 subtests passed in 43.95s",
+    "full": "561 passed, 1 skipped, 2 warnings, 813 subtests passed in 458.58s (pytest -q tests)",
+    "node_check": "app.js/awards.js/collection-ops.js passed"
+  },
+  "release": {
+    "artifact": "dist/BidMonitor-Enterprise-2.3.1.tar.gz",
+    "size_bytes": 992715,
+    "sha256": "e95dbbf2d60fa95dd65017c3f0e713433630f211a1c063dea90dc0b6ad952340",
+    "verify_release": "发布校验通过：2.3.1",
+    "dist_updated": true
+  },
+  "docker": {
+    "images_rebuilt": ["bidmonitor-ai:runtime", "bidmonitor-ai:runtime-browser"],
+    "browser_build": "buildx with host Clash proxy; first retry failed due proxy transient, second succeeded; selenium 4.55.0 lock/require-hashes/pip check passed",
+    "sensitive_scan": "runtime BAD_COUNT 0 new_modules True; runtime-browser BAD_COUNT 0 new_modules True",
+    "container": "bidmonitor-ai-build-runtime-browser-1 recreated on port 8766, health ready=true version=2.3.1",
+    "test_image": "docker compose --profile verify build test -> Ran 557 tests, OK (skipped=7); node --check passed",
+    "release_image": "docker compose --profile build build release -> 发布校验通过：2.3.1",
+    "dockerignore_fix": "packaging/ included again but packaging/.logs excluded; *.spec no longer ignored (needed by desktop spec test); frontend pytest modules import-guarded for unittest CI",
+    "live_api": "alerts_open=0 active=0 acked=0 rate_limits_24h=5 list=5; guizhou scheduled direct-gov-52/direct-trade-52, aux 49"
+  },
+  "ci": {
+    "local": "docker compose --env-file docker/.env.example --profile '*' config --quiet exit 0; PyYAML safe_load jobs acceptance/windows-unit",
+    "remote": "not executed on GitHub Actions; ubuntu runner Docker Compose availability inferred"
+  },
+  "remaining": [
+    "GitHub Actions remote run not executed; Windows runner Docker compose check not added",
+    "apt chromium/chromium-driver not pinned; build requires Debian network (local via Clash proxy, transient failures possible)",
+    "Legacy awards raw_json sanitized in running volume: scanned 10, sanitized 10, pii_hits 0; CLI manage awards-sanitize available",
+    "Docker test image runs 557 unittest tests OK skipped=7; pytest-style frontend tests (18) are not executed by unittest discovery",
+    "Awards Guizhou source still not implemented; existing Zhejiang source remains"
+  ],
+  "legacy_awards_cleanup": {
+    "method": "AwardStore.sanitize_legacy_raw_json / manage awards-sanitize",
+    "running_volume_result": {"scanned": 10, "sanitized": 10, "pii_hits_after": 0},
+    "tests": "tests/test_wave2_followup.py + tests/test_awards*.py: 34 passed"
+  }
+}

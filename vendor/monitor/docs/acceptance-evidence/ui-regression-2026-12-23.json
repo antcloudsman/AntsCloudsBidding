@@ -1,0 +1,620 @@
+{
+  "ok": true,
+  "failed_checks": [],
+  "checks": [
+    {
+      "id": "new_custom_source_selects_itself_and_requires_save",
+      "passed": true,
+      "detail": {
+        "source_id": "site-ff209feafdc7ebc9a324",
+        "selected_option": "UI回归运营甲自建来源ca18c98a",
+        "status_after_dry_run_click": "请先保存栏目，再试采",
+        "dry_run_requests_sent": 0,
+        "source_response_status": 201
+      }
+    },
+    {
+      "id": "operator_a_template_copy_selects_new_source",
+      "passed": true,
+      "detail": {
+        "template_id": "tpl-9dca3db0c2ca",
+        "new_source_id": "site-9dca3db0c2ca7bbe10b2",
+        "new_source_name": "云南师范大学 · 工程采购",
+        "selected_before": "site-ff209feafdc7ebc9a324",
+        "selected_after": "云南师范大学 · 工程采购",
+        "created_channel_ids": [
+          "ch-4bcc219e78334840a061"
+        ],
+        "channel_rows": [
+          "草稿\n工程采购\nhttps://zczx.ynnu.edu.cn/cggg/gcl.htm\n尚未采集\n载入规则"
+        ],
+        "response_status": 201
+      }
+    },
+    {
+      "id": "fresh_template_source_blocks_dry_run_before_save",
+      "passed": true,
+      "detail": {
+        "status_after_dry_run_click": "请先保存栏目，再试采",
+        "dry_run_requests_sent": 0,
+        "publish_enabled": false
+      }
+    },
+    {
+      "id": "dirty_channel_form_blocks_dry_run_without_request",
+      "passed": true,
+      "detail": {
+        "status_before_dry_run_click": "有未保存修改，请先保存再试采",
+        "status_after_dry_run_click": "有未保存修改，请先保存再试采",
+        "dry_run_requests_sent": 0,
+        "publish_disabled": true,
+        "edited_label": "工程采购-回归已改",
+        "edited_pages": 5
+      }
+    },
+    {
+      "id": "saved_channel_dry_run_allowed_with_new_config",
+      "passed": true,
+      "detail": {
+        "save_response_status": 200,
+        "backend_label": "工程采购-回归已改",
+        "backend_max_pages": 5,
+        "expected_label": "工程采购-回归已改",
+        "dry_run_requests_sent": 1,
+        "status_after_dry_run": "试采读到 3 条带发布日期的公告，可以发布。",
+        "publish_enabled": true,
+        "trial_notice": "试采结果：共 3 行，其中 3 行带发布日期（比例 100%）。"
+      }
+    },
+    {
+      "id": "operator_b_cannot_see_operator_a_source",
+      "passed": true,
+      "detail": {
+        "operator_a_sources": [
+          {
+            "id": "site-ff209feafdc7ebc9a324",
+            "name": "UI回归运营甲自建来源ca18c98a"
+          },
+          {
+            "id": "site-9dca3db0c2ca7bbe10b2",
+            "name": "云南师范大学 · 工程采购",
+            "template_id": "tpl-9dca3db0c2ca"
+          }
+        ],
+        "operator_b_options": [
+          {
+            "value": "",
+            "text": "选择来源"
+          }
+        ],
+        "leaked_sources": [],
+        "unexpected_nonempty_options": [],
+        "option_count": 1,
+        "channel_result_text": "没有可管理的来源。可先在上方从模板复制一个来源，或联系管理员为你的账号分配来源。"
+      }
+    },
+    {
+      "id": "operator_b_cross_access_rejected",
+      "passed": true,
+      "detail": {
+        "channel_id": "ch-4bcc219e78334840a061",
+        "status": 403,
+        "body": "{\"detail\":\"只能管理自己添加的来源\"}"
+      }
+    },
+    {
+      "id": "admin_sees_operator_a_source",
+      "passed": true,
+      "detail": {
+        "option_count_total": 3139,
+        "operator_a_sources_in_admin_dropdown": [
+          {
+            "id": "site-ff209feafdc7ebc9a324",
+            "expected_name": "UI回归运营甲自建来源ca18c98a",
+            "option_count": 1,
+            "option_text": "UI回归运营甲自建来源ca18c98a"
+          },
+          {
+            "id": "site-9dca3db0c2ca7bbe10b2",
+            "expected_name": "云南师范大学 · 工程采购",
+            "option_count": 1,
+            "option_text": "云南师范大学 · 工程采购"
+          }
+        ]
+      }
+    },
+    {
+      "id": "detail_dialog_role_and_aria_labelledby",
+      "passed": true,
+      "detail": {
+        "project_id": "689952d8f7da90ad30cf9f8c37206eea0f0e4bec226b5358e43209fe4f29eb20",
+        "aria_labelledby": "detailDialogTitle",
+        "heading_id": "detailDialogTitle",
+        "heading_text": "项目详情",
+        "role_dialog_count": 1,
+        "role_dialog_visible": true,
+        "dialog_visible": true
+      }
+    },
+    {
+      "id": "export_failure_400_stays_on_page",
+      "passed": true,
+      "detail": {
+        "url_before": "http://127.0.0.1:4600/#search",
+        "url_after": "http://127.0.0.1:4600/#search",
+        "hash_before": "search",
+        "hash_after": "search",
+        "status_text": "导出失败：UI 回归注入的导出错误（400）",
+        "status_classes": [
+          "export-status",
+          "error"
+        ],
+        "status_visible": true,
+        "export_requests": 1
+      }
+    },
+    {
+      "id": "export_truncated_shows_notice_and_downloads",
+      "passed": true,
+      "detail": {
+        "url_before": "http://127.0.0.1:4600/#search",
+        "url_after": "http://127.0.0.1:4600/#search",
+        "download_filename": "bidmonitor-projects.csv",
+        "confirm_dialogs": [
+          {
+            "type": "confirm",
+            "message": "导出内容可能因条数上限被截断，是否继续下载当前结果？"
+          }
+        ],
+        "status_text": "导出已开始：结果超过或接近 10000 条上限，最多包含前 10000 条，内容可能被截断。",
+        "status_classes": [
+          "export-status",
+          "info"
+        ],
+        "status_visible": true,
+        "export_requests": 1
+      }
+    },
+    {
+      "id": "export_401_redirects_to_login",
+      "passed": true,
+      "detail": {
+        "url_before": "http://127.0.0.1:4600/#search",
+        "url_after": "http://127.0.0.1:4600/login#search",
+        "redirect_path": "/login",
+        "hash_before": "search",
+        "hash_after": "search",
+        "export_requests": 1,
+        "login_form_visible": true
+      }
+    },
+    {
+      "id": "mobile_account_dialog_reachable",
+      "passed": true,
+      "detail": {
+        "account_button_box": {
+          "x": 243.3125,
+          "y": 166,
+          "width": 74.6875,
+          "height": 34
+        },
+        "account_button_visible": true,
+        "account_button_enabled": true,
+        "account_button_inside_viewport": true,
+        "displayed_account_name": "ui_admin",
+        "dialog_title": "修改密码",
+        "dialog_opened": true,
+        "dialog_closed": true
+      }
+    },
+    {
+      "id": "mobile_no_horizontal_overflow",
+      "passed": true,
+      "detail": {
+        "tolerance_px": 2.0,
+        "search_overflow_px": 0.0,
+        "settings_overflow_px": 0.0,
+        "max_visible_container_overflow_px": 0.0,
+        "search_layout": {
+          "viewport_width": 390,
+          "client_width": 390,
+          "content_width": 390,
+          "overflow_px": 0.0,
+          "containers": [
+            {
+              "selector": ".sidebar",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": ".app-shell",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "main",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "footer",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#page-search",
+              "left": 18,
+              "right": 372,
+              "width": 354,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#projectResults",
+              "left": 18,
+              "right": 372,
+              "width": 354,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            }
+          ]
+        },
+        "settings_layout": {
+          "viewport_width": 390,
+          "client_width": 390,
+          "content_width": 390,
+          "overflow_px": 0.0,
+          "containers": [
+            {
+              "selector": ".sidebar",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": ".app-shell",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "main",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "footer",
+              "left": 0,
+              "right": 390,
+              "width": 390,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#page-settings",
+              "left": 18,
+              "right": 372,
+              "width": 354,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#channelPanel",
+              "left": 18,
+              "right": 372,
+              "width": 354,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#sourceForm .form-footer",
+              "left": 39,
+              "right": 188,
+              "width": 149,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#channelForm .form-footer",
+              "left": 39,
+              "right": 351,
+              "width": 312,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            },
+            {
+              "selector": "#templateList",
+              "left": 39,
+              "right": 351,
+              "width": 312,
+              "overflow_right": 0.0,
+              "overflow_left": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "mobile_logout_returns_to_login",
+      "passed": true,
+      "detail": {
+        "logout_button_box": {
+          "x": 326,
+          "y": 166,
+          "width": 46,
+          "height": 34
+        },
+        "logout_button_visible": true,
+        "logout_button_enabled": true,
+        "logout_button_inside_viewport_at_click": true,
+        "url_after_logout": "http://127.0.0.1:4600/login",
+        "login_form_visible": true,
+        "auth_me_status_after_logout": 401
+      }
+    },
+    {
+      "id": "no_unexpected_js_errors",
+      "passed": true,
+      "detail": {
+        "unexpected_console_error_count": 0,
+        "uncaught_page_error_count": 0,
+        "expected_mocked_http_console_error_count": 2
+      }
+    }
+  ],
+  "js_errors": {
+    "console": [],
+    "page": [],
+    "expected_console_from_mocked_export": [
+      {
+        "context": "admin",
+        "text": "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+        "url": "http://127.0.0.1:4600/api/export?scope=title&availability=all",
+        "line": 0,
+        "column": 0
+      },
+      {
+        "context": "admin",
+        "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+        "url": "http://127.0.0.1:4600/api/export?scope=title&availability=all",
+        "line": 0,
+        "column": 0
+      }
+    ]
+  },
+  "evidence": {
+    "operator_a": {
+      "dry_run_requests": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:4600/api/channels/ch-4bcc219e78334840a061/dry-run",
+          "body": "{}"
+        }
+      ],
+      "sources": [
+        {
+          "id": "site-ff209feafdc7ebc9a324",
+          "name": "UI回归运营甲自建来源ca18c98a"
+        },
+        {
+          "id": "site-9dca3db0c2ca7bbe10b2",
+          "name": "云南师范大学 · 工程采购",
+          "template_id": "tpl-9dca3db0c2ca"
+        }
+      ],
+      "channel_id": "ch-4bcc219e78334840a061"
+    },
+    "operator_b": {
+      "options": [
+        {
+          "value": "",
+          "text": "选择来源"
+        }
+      ]
+    },
+    "admin": {
+      "export_requests": [
+        {
+          "method": "GET",
+          "url": "http://127.0.0.1:4600/api/export?scope=title&availability=all"
+        },
+        {
+          "method": "GET",
+          "url": "http://127.0.0.1:4600/api/export?scope=title&availability=all"
+        },
+        {
+          "method": "GET",
+          "url": "http://127.0.0.1:4600/api/export?scope=title&availability=all"
+        }
+      ],
+      "project_id": "689952d8f7da90ad30cf9f8c37206eea0f0e4bec226b5358e43209fe4f29eb20"
+    },
+    "mobile": {
+      "search_layout": {
+        "viewport_width": 390,
+        "client_width": 390,
+        "content_width": 390,
+        "overflow_px": 0.0,
+        "containers": [
+          {
+            "selector": ".sidebar",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": ".app-shell",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "main",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "footer",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#page-search",
+            "left": 18,
+            "right": 372,
+            "width": 354,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#projectResults",
+            "left": 18,
+            "right": 372,
+            "width": 354,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          }
+        ]
+      },
+      "settings_layout": {
+        "viewport_width": 390,
+        "client_width": 390,
+        "content_width": 390,
+        "overflow_px": 0.0,
+        "containers": [
+          {
+            "selector": ".sidebar",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": ".app-shell",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "main",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "footer",
+            "left": 0,
+            "right": 390,
+            "width": 390,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#page-settings",
+            "left": 18,
+            "right": 372,
+            "width": 354,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#channelPanel",
+            "left": 18,
+            "right": 372,
+            "width": 354,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#sourceForm .form-footer",
+            "left": 39,
+            "right": 188,
+            "width": 149,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#channelForm .form-footer",
+            "left": 39,
+            "right": 351,
+            "width": 312,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          },
+          {
+            "selector": "#templateList",
+            "left": 39,
+            "right": 351,
+            "width": 312,
+            "overflow_right": 0.0,
+            "overflow_left": 0.0
+          }
+        ]
+      },
+      "account": {
+        "account_button_box": {
+          "x": 243.3125,
+          "y": 166,
+          "width": 74.6875,
+          "height": 34
+        },
+        "account_button_visible": true,
+        "account_button_enabled": true,
+        "account_button_inside_viewport": true,
+        "displayed_account_name": "ui_admin",
+        "dialog_title": "修改密码",
+        "dialog_opened": true,
+        "dialog_closed": true
+      },
+      "logout": {
+        "logout_button_box": {
+          "x": 326,
+          "y": 166,
+          "width": 46,
+          "height": 34
+        },
+        "logout_button_visible": true,
+        "logout_button_enabled": true,
+        "logout_button_inside_viewport_at_click": true,
+        "url_after_logout": "http://127.0.0.1:4600/login",
+        "login_form_visible": true,
+        "auth_me_status_after_logout": 401
+      }
+    }
+  },
+  "base_url": "http://127.0.0.1:4600"
+}

@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-24",
+  "scope": "贵州全域招标信息采集（省公共资源交易 + 贵州政府采购网）",
+  "environment": "Docker bidmonitor-ai:runtime + host Clash Verge proxy (host.docker.internal:7897)",
+  "env": {
+    "BIDMONITOR_WORKBENCH_HOME": "/data",
+    "BIDMONITOR_EGRESS_MODE": "proxy",
+    "BIDMONITOR_EGRESS_PROXY": "http://host.docker.internal:7897",
+    "BIDMONITOR_COLLECT_REGION": "贵州",
+    "BIDMONITOR_REGION_PRIMARY_ONLY": "1"
+  },
+  "selected_sources": [
+    {
+      "id": "direct-trade-52",
+      "name": "贵州公共资源交易",
+      "adapter": "province_guizhou",
+      "upstream": "https://ggzy.guizhou.gov.cn/tradeInfo/es/list",
+      "channels": [
+        "5904475 工程建设",
+        "5904543 政府采购",
+        "5904476 土地",
+        "5904477 产权交易",
+        "5904479 其他交易"
+      ],
+      "note": "省级平台接口按 docSourceName 汇总各市州交易中心公告（贵阳/遵义/六盘水/安顺/毕节/铜仁/黔东南/黔南/黔西南）"
+    },
+    {
+      "id": "direct-gov-52",
+      "name": "贵州政府采购网",
+      "adapter": "province_zcy",
+      "upstream": "http://www.ccgp-guizhou.gov.cn/portal/category",
+      "categories": [
+        "ZcyAnnouncement1 采购意向",
+        "ZcyAnnouncement2 采购文件需求公示",
+        "ZcyAnnouncement3 采购/非招标公告",
+        "ZcyAnnouncement4 更正公告",
+        "ZcyAnnouncement5 结果/终止公告"
+      ]
+    }
+  ],
+  "auto_collection_result": {
+    "sources_selected": 2,
+    "completed": 2,
+    "total": 2,
+    "new_projects": 699,
+    "source_failures": 0,
+    "deferred": 0,
+    "scope_label": "贵州",
+    "direct_trade_52_new": 335,
+    "direct_gov_52_new": 364,
+    "notice_type_breakdown": {
+      "招标公告": 155,
+      "变更公告": 142,
+      "采购需求": 90,
+      "采购意向": 90,
+      "交易公告": 69,
+      "废标终止": 41,
+      "询价公告": 34,
+      "竞争性谈判": 30,
+      "竞争性磋商": 29,
+      "竞价公告": 10,
+      "招标计划": 5,
+      "单一来源": 4
+    }
+  },
+  "reliability_changes": [
+    "新增 BIDMONITOR_COLLECT_REGION=贵州 区域范围：自动/批量采集只运行贵州来源；当前贵州主适配器为 direct-trade-52 与 direct-gov-52。",
+    "BIDMONITOR_REGION_PRIMARY_ONLY=1 只调度已核验省级主适配器；其他贵州来源（含 9 个市州 generic 站点）不占用自动轮次，可通过显式 source_ids/手动单源或 auto_verified 批准后参与。",
+    "实测 9 个市州 generic 站点首页多为通知/新闻或动态页面，不能可靠提取招采列表；因此不作为主链路，市州公告通过省级平台 docSourceName 聚合覆盖。",
+    "主适配器遇到 429/访问限制时进入冷却（retry_at）并保留 enabled 状态，不再永久自动停用，避免一次瞬时限流丢失核心来源。",
+    "贵州政府采购网新增 ZcyAnnouncement2（采购文件需求公示），ZCY 请求间隔提高至 4.5 秒以降低 429 风险。",
+    "taxonomy 将交易证明书归为结果类、将独立验收公告归为验收公告，结果类公告不进入招标信息入库；本轮入库 699 条中未出现交易证明书/结果类噪音。",
+    "保留来源级 checkpoint、固定日期窗口续采、请求预算、重复页签名检测与失败退避（继承既有采集可靠性机制）。"
+  ],
+  "limitations": [
+    "本轮 Docker Guizhou 采集使用 runtime 镜像；runtime-browser 重建时 apt-get 访问 Debian 源失败，属于 Docker 构建网络瞬态问题，未影响本轮 HTTP 接口采集。",
+    "尚未把 9 个市州独立站点逐个适配为结构化规则；当前依赖省平台聚合接口覆盖各市州。若某市州公告未推送至省平台，需要后续单独补充规则栏目。",
+    "尚未配置 Guizhou 专用定时任务/告警阈值；已通过 Docker compose 环境变量限定默认范围，手动/自动启动均使用贵州主适配器。"
+  ]
+}

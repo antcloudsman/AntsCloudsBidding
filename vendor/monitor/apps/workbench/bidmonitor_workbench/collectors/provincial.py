@@ -5,7 +5,7 @@ import json
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode, urljoin, urlsplit, urldefrag
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urldefrag
 
 from bs4 import BeautifulSoup
 
@@ -23,7 +23,7 @@ ZCY = {
     '34': ('ZcyAnnouncement1 ZcyAnnouncement2 ZcyAnnouncement4 ZcyAnnouncement5 ZcyAnnouncement7', '/site/detail'),
     '43': ('160-396330 160-506896', '/luban/front/detail'),
     '45': ('61-266648 ZcyAnnouncement1 ZcyAnnouncement2 ZcyAnnouncement3 ZcyAnnouncement4 ZcyAnnouncement5 ZcyAnnouncement6 ZcyAnnouncement7 ZcyAnnouncement10 ZcyAnnouncement11 ZcyAnnouncement20 ZcyAnnouncement21 ZcyAnnouncement23', '/site/detail'),
-    '52': ('ZcyAnnouncement1 ZcyAnnouncement3 ZcyAnnouncement4 ZcyAnnouncement5', '/site/detail'),
+    '52': ('ZcyAnnouncement1 ZcyAnnouncement2 ZcyAnnouncement3 ZcyAnnouncement4 ZcyAnnouncement5', '/site/detail'),
     '63': ('ZcyAnnouncement1 ZcyAnnouncement2 ZcyAnnouncement3 ZcyAnnouncement4 ZcyAnnouncement11 ZcyAnnouncement5 ZcyAnnouncement14 ZcyAnnouncement22', '/site/detail'),
     '65': ('ZcyAnnouncement2 ZcyAnnouncement88 ZcyAnnouncement1 ZcyAnnouncement4 ZcyAnnouncement5 ZcyAnnouncement3 ZcyAnnouncement11', '/site/detail'),
 }
@@ -188,6 +188,51 @@ def zcy_row(record, source, base, parent=None):
                 notice_type=kind)
 
 
+def _source_interval(source, default):
+    """Explicit request_interval (from profile max_rpm * 429 backoff) wins; else legacy default."""
+    try:
+        value = float(source.get('request_interval') or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value > 0:
+        return max(1.0, value)
+    try:
+        return max(0.0, float(default or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _paced_fetch(fetch, source, default_interval, stop):
+    """Wrap ``fetch`` so successive calls wait at least the source interval.
+
+    The wrapper is idempotent (marked with ``_bidmonitor_paced``) so the
+    collect_province -> collect_zcy/collect_guizhou path never waits twice.
+    """
+    if getattr(fetch, '_bidmonitor_paced', False):
+        return fetch
+    from .feeds import FeedUnavailable
+    try:
+        explicit = float(source.get('request_interval') or 0)
+    except (TypeError, ValueError):
+        explicit = 0.0
+    if explicit <= 0:
+        # No profile pacing passed in: keep the historical direct-call behavior
+        # (collect_province already throttles the real runner via polite_json).
+        return fetch
+    interval = max(1.0, explicit)
+    state = {'last': 0.0}
+    def paced(*args, **kwargs):
+        if stop.is_set():
+            raise FeedUnavailable('采集已停止', 'stopped')
+        delay = max(0.0, state['last'] + interval - time.monotonic())
+        if delay and stop.wait(delay):
+            raise FeedUnavailable('采集已停止', 'stopped')
+        state['last'] = time.monotonic()
+        return fetch(*args, **kwargs)
+    paced._bidmonitor_paced = True
+    return paced
+
+
 def collect_zcy(source, stop, pages, html_fetch, json_fetch):
     from .feeds import FeedUnavailable
     # Resolve genuine homepage redirects (e.g. Anhui's new canonical host).
@@ -201,6 +246,9 @@ def collect_zcy(source, stop, pages, html_fetch, json_fetch):
     rotation = int(state.get('_next_category', 0)) % len(categories)
     categories = categories[rotation:] + categories[:rotation]
     calls = 0
+    legacy_interval = (4.0 if source['id'] == 'direct-gov-45' else 4.5 if source['id'] == 'direct-gov-52'
+                       else 3.0 if source['adapter'] == 'province_zcy' else 0.8)
+    json_fetch = _paced_fetch(json_fetch, source, legacy_interval, stop)
     def query(*args, **kwargs):
         nonlocal calls
         if calls >= 42:
@@ -438,7 +486,8 @@ def collect_province(source, stop, pages, html_fetch, json_fetch):
     from .feeds import FeedUnavailable
     original = json_fetch
     last_request = 0
-    interval = 4.0 if source['id'] == 'direct-gov-45' else 3.0 if source['adapter'] == 'province_zcy' else 0.8
+    legacy_interval = 4.0 if source['id'] == 'direct-gov-45' else 4.5 if source['id'] == 'direct-gov-52' else 3.0 if source['adapter'] == 'province_zcy' else 0.8
+    interval = _source_interval(source, legacy_interval)
     def polite_json(*args, **kwargs):
         nonlocal last_request
         for attempt in range(2):
@@ -453,6 +502,7 @@ def collect_province(source, stop, pages, html_fetch, json_fetch):
                     raise
                 if stop.wait(3):
                     raise FeedUnavailable('采集已停止', 'stopped') from None
+    polite_json._bidmonitor_paced = True
     json_fetch = polite_json
     if source['adapter'] == 'province_shaanxi_home':
         from .provincial_more import collect_shaanxi_home
@@ -584,6 +634,18 @@ def collect_public_search(source, stop, pages, html_fetch, json_fetch):
     progress = state.setdefault('public_search', {'page': 1})
     qh = source['route_key'] == 'trade-63'
     base = source['url']
+    cap_reason = '公开检索仅前49页'
+    if qh and progress.get('done'):
+        # The public search window reached its verified page cap in an earlier
+        # round. Keep the persisted cursor and make no further requests.
+        reason = progress.get('cap_reason') or cap_reason
+        return dict(rows=[], warnings=[], checkpoint=state, retry_after=0, truncated=True,
+                    capped=True, cap_reason=reason, empty_ok=True, coverage='capped',
+                    message=f'省站公开检索已达上限（{reason}），后续轮次跳过补采；'
+                            '检索窗口结束，非历史全量')
+    def mark_capped():
+        progress.update(page=max(50, int(progress.get('page', 1))), done=True,
+                        capped=True, cap_reason=cap_reason)
     rows, warnings = {}, []
     retry_after, total, checked = 0, 0, 0
     def read(number):
@@ -652,11 +714,14 @@ def collect_public_search(source, stop, pages, html_fetch, json_fetch):
                 break
         # Repeat the previous page at the boundary to absorb list insertions.
         cursor = max(pages+1, int(progress.get('page', 1)))
+        if qh and cursor > 49:
+            mark_capped()
+            cursor = progress['page']
         for number in range(max(pages+1, cursor-1), cursor+pages):
-            if stop.is_set():
+            if qh and (progress.get('done') or number > 49):
+                mark_capped()
                 break
-            if qh and number > 49:
-                progress['page'] = pages+1
+            if stop.is_set():
                 break
             items, total = read(number)
             signature = '|'.join(r['url'] for r in items)
@@ -666,6 +731,9 @@ def collect_public_search(source, stop, pages, html_fetch, json_fetch):
             previous = signature
             progress['page'] = number+1
             checked += 1
+            if qh and number >= 49:
+                mark_capped()
+                break
             if number*10 >= total or not items:
                 progress['page'] = pages+1
                 break
@@ -679,11 +747,16 @@ def collect_public_search(source, stop, pages, html_fetch, json_fetch):
             rows.update({r['url']: r for r in static_rows(html, final, source)})
         except ValueError as error:
             warnings.append('首页补充失败：'+str(error))
-    if not rows and not stop.is_set():
+    capped = bool(progress.get('capped'))
+    if not rows and not stop.is_set() and not (capped and not warnings):
         raise FeedUnavailable('；'.join(warnings) or '检索未取得有效公告', 'blocked' if retry_after else 'needs_adapter', retry_after)
     return dict(rows=list(rows.values()), warnings=warnings, checkpoint=state, retry_after=retry_after,
-                truncated=True, empty_ok=False, coverage='limited',
-                message=f'省站动态检索读取 {checked} 页，合并首页共 {len(rows)} 条；下轮续读第 {progress["page"]} 页并重叠一页；'
+                truncated=True, capped=capped, cap_reason=progress.get('cap_reason', '') if capped else '',
+                empty_ok=capped and not rows and not warnings,
+                coverage='capped' if capped else 'limited',
+                message=f'省站动态检索读取 {checked} 页，合并首页共 {len(rows)} 条；'
+                        + (f'已达上限（{progress.get("cap_reason") or cap_reason}），后续轮次跳过补采；'
+                           if capped else f'下轮续读第 {progress["page"]} 页并重叠一页；')
                         + ('公开检索最多前 490 条，更深分页需原站验证' if qh else '索引滚动分页，尚非历史全量'))
 
 
@@ -755,11 +828,66 @@ def collect_ningxia(source, stop, json_fetch):
                 message=f'宁夏省站首页接口读取 {len(rows)} 条；已修复旧入口的页面跳转；深层分页仍需人工核对')
 
 
+# A page may contain a few malformed rows without making the whole feed
+# unusable. Reject the page only when malformed rows outnumber usable ones.
+GUIZHOU_MAX_BAD_ROW_RATIO = 0.5
+
+
+def _guizhou_detail_url(value, base):
+    if not isinstance(value, str):
+        return None
+    try:
+        link = urljoin(base, value.strip())
+        parts = urlsplit(link)
+        hostname = parts.hostname
+    except ValueError:
+        return None
+    if (hostname != 'ggzy.guizhou.gov.cn' or parts.scheme not in ('http', 'https')
+            or parts.path != '/tradeInfo/detailHtml' or parts.fragment):
+        return None
+    meta_ids = parse_qs(parts.query, keep_blank_values=True).get('metaId')
+    if not meta_ids or len(meta_ids) != 1 or not re.fullmatch(r'\d+', meta_ids[0]):
+        return None
+    return link
+
+
+def _guizhou_row(record, category, base, source):
+    if not isinstance(record, dict):
+        return None, '记录不是对象'
+    link = _guizhou_detail_url(record.get('apiUrl'), base)
+    if not link:
+        return None, '公告链接无法识别'
+    title = clean_text(record.get('docTitle'))
+    if not title:
+        return None, '缺少标题'
+    raw_published = record.get('docRelTime')
+    if isinstance(raw_published, bool) or not isinstance(raw_published, (str, int, float)):
+        return None, '发布时间缺失或无法识别'
+    try:
+        published = timestamp(raw_published)
+    except (ValueError, TypeError, OverflowError, OSError):
+        published = ''
+    if not published or not '2000-01-01' <= published[:10] <= '2100-12-31':
+        return None, '发布时间缺失或无法识别'
+    channel = record.get('channelId')
+    if (isinstance(channel, bool) or not isinstance(channel, (str, int))
+            or str(channel).strip() != category):
+        return None, '频道标识不匹配'
+    kind = classify_notice(title)
+    if kind == '其他':
+        kind = classify_notice(record.get('announcement') or '')
+    return dict(title=title[:500], url=link, source=source['name'], region=source['province'],
+                published_at=published, project_no=record.get('tenderProjectCode') or '',
+                notice_type=kind if kind != '其他' else '交易公告'), ''
+
+
 def collect_guizhou(source, stop, pages, json_fetch):
     from .feeds import FeedUnavailable
+    json_fetch = _paced_fetch(json_fetch, source, 0.8, stop)
     # Channel IDs returned by the public home aggregate and used by its lists.
     categories = ('5904475', '5904543', '5904476', '5904477', '5904479')
     state = copy.deepcopy(source.get('checkpoint') or {})
+    base = urljoin(source['url'], '/')
     local = datetime.now(timezone(timedelta(hours=8))).date()
     yesterday = (local-timedelta(days=1)).isoformat()
     rows, warnings, retry_after, total_calls = {}, [], 0, 0
@@ -777,25 +905,27 @@ def collect_guizhou(source, stop, pages, json_fetch):
         if bounds:
             params.update(startTime=bounds['start']+' 00:00:00', endTime=bounds['end']+' 23:59:59')
         response = json_fetch(urljoin(source['url'], '/tradeInfo/es/list'), json_data=params)
+        if not isinstance(response, dict):
+            raise FeedUnavailable('贵州公开列表结构变化，保留分页进度', 'needs_adapter')
         records, total = response.get('list'), response.get('total')
-        if not isinstance(records, list) or not isinstance(total, int) or total < 0:
+        if (not isinstance(records, list) or not isinstance(total, int) or isinstance(total, bool)
+                or total < 0):
             raise FeedUnavailable('贵州公开列表结构变化，保留分页进度', 'needs_adapter')
         valid = []
-        for record in records:
-            link, title = record.get('apiUrl', ''), clean_text(record.get('docTitle'))
-            published = timestamp(record.get('docRelTime'))
-            if (urlsplit(link).hostname != 'ggzy.guizhou.gov.cn' or urlsplit(link).scheme not in ('http', 'https')
-                    or not re.fullmatch(r'/tradeInfo/detailHtml\?metaId=\d+', urlsplit(link).path+'?'+urlsplit(link).query)
-                    or str(record.get('channelId')) != category or not title or not published):
-                raise FeedUnavailable('贵州公告链接或必要字段无法识别，保留分页进度', 'needs_adapter')
-            if bounds and not bounds['start'] <= published[:10] <= bounds['end']:
+        skipped = 0
+        for index, record in enumerate(records, 1):
+            row, reason = _guizhou_row(record, category, base, source)
+            if row is None:
+                skipped += 1
+                warnings.append(f'贵州公开列表 {category} 第 {number} 页第 {index} 条记录已跳过：{reason}')
+                continue
+            if bounds and not bounds['start'] <= row['published_at'][:10] <= bounds['end']:
                 raise FeedUnavailable('贵州未按日期筛选，保留补采进度', 'needs_adapter')
-            kind = classify_notice(title)
-            if kind == '其他':
-                kind = classify_notice(record.get('announcement') or '')
-            valid.append(dict(title=title[:500], url=link, source=source['name'], region=source['province'],
-                              published_at=published, project_no=record.get('tenderProjectCode') or '',
-                              notice_type=kind if kind != '其他' else '交易公告'))
+            valid.append(row)
+        if skipped > len(records) * GUIZHOU_MAX_BAD_ROW_RATIO:
+            raise FeedUnavailable(f'贵州公开列表 {category} 第 {number} 页无效记录比例过高（{skipped}/{len(records)}），保留分页进度', 'needs_adapter')
+        if skipped:
+            warnings.append(f'贵州公开列表 {category} 第 {number} 页跳过 {skipped}/{len(records)} 条无效记录')
         if not records and total > (number-1)*20:
             raise FeedUnavailable('贵州列表总数非零但当前页为空，保留进度', 'needs_adapter')
         signature = '|'.join(r['url'] for r in valid)

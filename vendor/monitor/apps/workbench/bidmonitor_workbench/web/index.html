@@ -3,16 +3,18 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BidMonitor · 招标与销售线索工作台</title>
-  <link rel="stylesheet" href="/assets/app.css?v=source-picker-1">
-  <link rel="stylesheet" href="/assets/account.css?v=shared-library-1">
+  <link rel="stylesheet" href="/assets/app.css?v=wave2-1">
+  <link rel="stylesheet" href="/assets/account.css?v=wave1-1">
   <link rel="stylesheet" href="/assets/alerts.css?v=2">
   <link rel="stylesheet" href="/assets/personal.css?v=1">
   <script src="/assets/personal.js?v=1" defer></script>
-  <script src="/assets/alerts.js?v=2" defer></script>
+  <script src="/assets/alerts.js?v=uuid-fallback-2" defer></script>
   <script src="/assets/source-picker.js?v=1" defer></script>
-  <script src="/assets/app.js?v=source-picker-1" defer></script>
+  <script src="/assets/awards.js?v=wave2-1" defer></script>
+  <script src="/assets/collection-ops.js?v=wave1-1" defer></script>
+  <script src="/assets/app.js?v=wave2-1" defer></script>
 </head>
-<body data-role="viewer" data-source-access="locked" data-library-read-only="true">
+<body data-role="viewer" data-source-access="locked" data-source-config="false" data-library-read-only="true">
   <aside class="sidebar">
     <a class="brand" href="#search"><span class="brand-mark">B<span>·</span></span><span>BidMonitor<small>招标与销售线索</small></span></a>
     <div class="workspace"><span class="workspace-avatar">团</span><div>我的团队工作台<small>团队版</small></div><span class="live-dot"></span></div>
@@ -22,8 +24,15 @@
       <a href="#subscriptions" data-page="subscriptions" class="personal-only"><span class="nav-icon" aria-hidden="true">◉</span>我的订阅</a>
       <a href="#favorites" data-page="favorites" class="personal-only"><span class="nav-icon" aria-hidden="true">☆</span>我的收藏</a>
       <a href="#leads" data-page="leads"><span class="nav-icon">▤</span>线索跟进<span class="nav-count" id="navLeads">0</span></a>
+      <a href="#awards" data-page="awards" class="awards-only"><span class="nav-icon" aria-hidden="true">🏆</span>中标分析</a>
+      <a href="#collection-ops" data-page="collection-ops" class="ops-only"><span class="nav-icon" aria-hidden="true">◈</span>贵州采集监控</a>
       <a href="#settings" data-page="settings"><span class="nav-icon">⚙</span>数据与成员</a>
     </nav>
+    <div class="mobile-account" aria-label="账号操作">
+      <span class="mobile-account-name" data-account-name></span>
+      <button type="button" class="text-button" data-account-open>账号/改密</button>
+      <button type="button" class="text-button" data-logout>退出</button>
+    </div>
     <div class="sidebar-bottom"><span class="live-dot"></span> 数据保存在团队工作台<small>先发现机会，再推进成交。</small></div>
   </aside>
   <div class="app-shell">
@@ -72,6 +81,7 @@
           <button type="button" class="button" id="saveSubscription">订阅这次搜索</button>
         </div>
         <div class="section-toolbar"><div><h2>公告库 <span id="resultCount" class="count-label">0 条原始记录</span></h2><span class="muted" id="resultHint">按发布日期排序</span></div><div class="toolbar-actions"><button class="button" id="exportButton">↓ 导出原始记录</button><button class="button library-write-only" id="addProjectButton">＋ 录入项目</button></div></div>
+        <p id="exportStatus" class="export-status" role="alert" hidden></p>
         <div id="projectResults" aria-live="polite"></div>
         <div class="pagination"><span id="pageInfo"></span><div><button class="button" id="prevPage">上一页</button><button class="button" id="nextPage">下一页</button></div></div>
       </section>
@@ -89,6 +99,38 @@
         <div id="personalResults" aria-live="polite"></div>
         <div class="pagination" id="personalPager" hidden><span id="personalCount"></span><div><button class="button" id="prevPersonal" type="button">上一页</button><button class="button" id="nextPersonal" type="button">下一页</button></div></div>
       </section>
+      <section class="page awards-only" id="page-awards">
+        <div class="page-heading"><div><div class="eyebrow">AWARD INTELLIGENCE</div><h1>历史中标分析</h1><p>检索已采集的公开中标/成交结果，分析历史中标供应商、中标金额与同类项目分布。数据来自官方采购公告，最终以原文为准。</p></div></div>
+        <form class="search-box" id="awardsSearchForm">
+          <div class="search-line"><span class="search-symbol">⌕</span><input id="awardsQuery" maxlength="200" aria-label="搜索中标信息" placeholder="项目关键词、项目编号、采购人或供应商"><button class="button primary" type="submit">查询</button></div>
+          <div class="filters search-primary-filters">
+            <label>采购人<input id="awardsPurchaser" maxlength="100" placeholder="采购人名称（选填）"></label>
+            <label>开始日期<input type="date" id="awardsFrom"></label>
+            <label>截止日期<input type="date" id="awardsTo"></label>
+            <button type="button" class="text-button" id="awardsReset">重置</button>
+          </div>
+        </form>
+        <p id="awardsError" class="error-box" role="alert" hidden></p>
+        <div class="stats" id="awardsStats"></div>
+        <div class="section-toolbar"><div><h2>供应商中标排行</h2><span class="muted" id="awardsNote">总金额只汇总可归一化为人民币元的总价类条目；费率/下浮率不纳入合计。</span></div></div>
+        <div id="awardsRanking" class="table-wrap"></div>
+        <div class="section-toolbar"><div><h2>中标结果公告 <span class="count-label" id="awardsCount"></span></h2><span class="muted">点击公告标题打开官方原文</span></div></div>
+        <div id="awardsResults" aria-live="polite"></div>
+        <div class="pagination"><span id="awardsPageInfo"></span><div><button class="button" id="awardsPrev" type="button">上一页</button><button class="button" id="awardsNext" type="button">下一页</button></div></div>
+      </section>
+      <section class="page ops-only" id="page-collection-ops">
+        <div class="page-heading"><div><div class="eyebrow">GUIZHOU COLLECTION OPS</div><h1>贵州采集监控</h1><p>查看贵州主来源的定时增量、限流冷却、运行趋势与告警。数据只展示采集状态，不包含公告正文或代理凭据。</p></div></div>
+        <div id="opsNotice" class="notice" role="status" hidden></div>
+        <div class="stats" id="opsStats"></div>
+        <div class="section-toolbar"><div><h2>来源状态</h2><span class="muted" id="opsProfileNote"></span></div><div class="toolbar-actions"><button class="button primary admin-only" id="opsRunNow" type="button">立即采集贵州</button><button class="button admin-only" id="opsToggleProfile" type="button">暂停自动采集</button><button class="button" id="opsRefresh" type="button">刷新</button></div></div>
+        <div id="opsSources" class="table-wrap"></div>
+        <div class="section-toolbar"><div><h2>告警 <span class="count-label" id="opsAlertCount"></span></h2><span class="muted">warning / critical 告警；支持确认与解决</span></div></div>
+        <div id="opsAlerts"></div>
+        <div class="section-toolbar"><div><h2>限流事件</h2><span class="muted">最近 24 小时 429 / WAF / 验证码事件</span></div></div>
+        <div id="opsRateLimits" class="table-wrap"></div>
+        <div class="section-toolbar"><div><h2>最近运行</h2><span class="muted">最近 24 小时采集运行指标</span></div></div>
+        <div id="opsRuns" class="table-wrap"></div>
+      </section>
       <section class="page" id="page-leads">
         <div class="page-heading"><div><div class="eyebrow">TURN INTEREST INTO PROGRESS</div><h1>让每条线索都有下一步</h1><p>按负责人和阶段推进机会，保留每一次沟通与决策。</p></div><a class="button primary" href="#search">＋ 从公告库添加</a></div>
         <div class="stage-summary" id="stageSummary"></div>
@@ -98,6 +140,7 @@
       </section>
       <section class="page" id="page-settings">
         <div class="page-heading"><div><div class="eyebrow">YOUR DATA, YOUR WORKSPACE</div><h1>数据与团队成员</h1><p>了解数据来自哪里，明确下一步由谁负责。</p></div></div>
+        <p id="settingsError" class="error-box" role="alert" hidden></p>
         <article class="panel admin-only alerts-panel" id="alertsPanel" aria-labelledby="alertsTitle">
           <div class="panel-title">
             <div><h2 id="alertsTitle">智能预警</h2><p>为每位联系人设置关注的项目和接收渠道，服务器会持续筛选新入库的公告。</p></div>
@@ -109,7 +152,7 @@
           <div class="alert-records-heading"><h3>最近预警记录</h3><button type="button" class="button" id="alertRefresh">刷新</button></div>
           <div id="alertEvents" aria-live="polite"></div>
         </article>
-        <article class="panel admin-only"><h2>登录账号与权限</h2><p>成员可录入和跟进项目，成员和只读账号都可检索服务器已收录的全部公告。原文链接默认锁定，付款后由管理员按条开通。</p><form id="userForm" class="form-grid"><label>账号<input name="username" required minlength="2" maxlength="60" autocomplete="off"></label><label>初始密码<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><label>角色<select name="role"><option value="member">成员</option><option value="viewer">只读</option><option value="admin">管理员</option></select></label><button class="button primary" type="submit">创建账号</button></form><div id="userList" class="account-list"></div><button id="auditButton" class="button">查看最近操作</button><div id="auditList"></div><div id="adminHealth" class="notice library-write-only"></div></article>
+        <article class="panel admin-only"><h2>登录账号与权限</h2><p>成员可录入和跟进项目，成员和只读账号都可检索服务器已收录的全部公告。原文链接默认锁定，付款后由管理员按条开通。</p><form id="userForm" class="form-grid"><label>账号<input name="username" required minlength="2" maxlength="60" autocomplete="off"></label><label>初始密码<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><label>角色<select name="role"><option value="member">成员</option><option value="operator">来源运营</option><option value="viewer">只读</option><option value="admin">管理员</option></select></label><button class="button primary" type="submit">创建账号</button></form><div id="userList" class="account-list"></div><button id="auditButton" class="button" type="button" aria-controls="auditList" aria-expanded="false">查看最近操作</button><div id="auditList" aria-live="polite"></div><div id="adminHealth" class="notice library-write-only"></div></article>
         <article class="panel admin-only request-panel" aria-labelledby="sourceRequestsTitle">
           <div class="panel-title"><h2 id="sourceRequestsTitle">公告解锁申请</h2><div class="request-tools">
             <select id="requestFilter" aria-label="解锁申请状态"><option value="pending">待核款</option><option value="approved">已开通</option><option value="revoked">已收回</option></select>
@@ -119,26 +162,65 @@
           <div id="requestPager" class="pagination" hidden><span id="requestPage"></span><div><button id="prevRequests" class="button">上一页</button><button id="nextRequests" class="button">下一页</button></div></div>
         </article>
         <div id="sourceStats" class="stats source-access-only"></div>
-        <div class="settings-grid"><article class="panel admin-only library-write-only"><div class="panel-title"><h2>自动更新</h2><span class="tag green">本机调度</span></div>
+        <div id="fieldCoverage" class="notice" role="status" hidden></div>
+        <div class="settings-grid"><article class="panel admin-only library-write-only"><div class="panel-title"><h2>自动更新</h2><span class="tag green" id="scheduleOwnerTag">本机调度</span></div>
           <p>后台采集已启用来源，支持连续采集和定时更新。关闭网页后仍可采集，电脑休眠、关机或退出后台服务期间暂停；重新运行后会补执行到期任务。</p>
+          <p class="notice schedule-managed-note" id="scheduleManagedNote" role="status" hidden>当前自动采集已由「贵州采集监控」Profile 接管（全局自动更新已让位），下面的开关与间隔设置暂不生效，也无法在此保存。请到 <a href="#collection-ops">贵州采集监控</a> 调整自动采集开关与来源范围；此处仅保留展示，避免两边互相覆盖配置。</p>
           <form id="scheduleForm"><label class="check"><input id="scheduleEnabled" type="checkbox"> 启用自动采集</label>
             <label class="check"><input id="scheduleContinuous" type="checkbox"> 连续采集（本轮结束立即继续，保留来源冷却）</label>
-            <div class="form-grid"><label>定时模式间隔（分钟）<input id="scheduleInterval" type="number" min="15" max="1440" required value="60"></label><label>每个来源 / 栏目页数<input id="schedulePages" type="number" min="1" max="20" required value="3"></label></div>
+            <div class="form-grid"><label>定时模式间隔（分钟）<input id="scheduleInterval" type="number" min="15" max="1440" required value="60"></label><label>每个来源 / 栏目页数<input id="schedulePages" type="number" min="1" max="20" required value="3"></label><label>每轮最多来源数<input id="scheduleMaxSources" type="number" min="1" max="1000" required value="200"></label><label>每轮最多页数<input id="scheduleMaxPages" type="number" min="1" max="5000" required value="600"></label></div>
             <p class="muted">省站接口分别读取最新页与补采页。首次补采近 7 天，后续保留 2 天重叠；未读完的分页会在下轮继续。受限来源请结合原站核对。</p>
             <div class="form-footer"><span class="muted">连续模式不等待定时间隔；单来源失败逐步延长重试间隔。</span><button class="button primary" type="submit">保存更新计划</button></div>
           </form><div id="scheduleStatus" class="notice"></div>
           <div class="collection-status" id="collectionStatus"></div><progress id="collectionProgress" max="1" value="0" aria-label="采集进度"></progress>
           <div class="toolbar-actions"><button class="button primary" id="provincialCollect">采集省站直连</button><button class="button" id="settingsCollect">开始采集</button><button class="button" id="stopCollect">停止采集</button></div></article>
-        <article class="panel"><h2>团队成员</h2><p>成员用于分配线索负责人。登录账号决定访问权限；团队成员用于分配线索负责人。</p><form id="memberForm" class="inline-form library-write-only"><input name="name" placeholder="输入成员姓名" required maxlength="50" aria-label="新成员姓名"><button class="button primary">添加</button></form><div class="member-list" id="memberList"></div><div class="notice" id="timezoneInfo"></div></article></div>
+        <article class="panel"><h2>团队成员</h2><p>成员用于分配线索负责人。登录账号决定访问权限；团队成员用于分配线索负责人。</p><form id="memberForm" class="inline-form admin-only library-write-only"><input name="name" placeholder="输入成员姓名" required maxlength="50" aria-label="新成员姓名"><button class="button primary">添加</button></form><div class="member-list" id="memberList"></div><div class="notice" id="timezoneInfo"></div></article></div>
         <article class="panel admin-only library-write-only"><h2>扩充来源库</h2><p>可批量导入地市县交易平台、行业企业、招标代理、高校和医院等网站。每次最多 10000 条，重复列表地址自动跳过，保存后持续参与采集。仅导入目录不代表采集成功。</p>
           <form id="sourceImportForm"><label>来源 CSV 文件（UTF-8，可选）<input id="sourceImportFile" type="file" accept=".csv,text/csv"></label>
-            <label for="sourceImportCSV">或粘贴 CSV（名称、网址必填，地区、类别可选）</label><textarea id="sourceImportCSV" rows="6" maxlength="2000000" style="width:100%" placeholder="名称,网址,地区,类别&#10;示例采购中心,https://example.com/notices/,全国,行业平台"></textarea>
+            <label for="sourceImportCSV">或粘贴 CSV（名称、网址必填，地区、类别可选）</label><textarea id="sourceImportCSV" rows="6" maxlength="2000000" placeholder="名称,网址,地区,类别&#10;示例采购中心,https://example.com/notices/,全国,行业平台"></textarea>
             <p class="muted">类别：政府采购、公共资源、企业招标、行业平台、招标代理、高校科研、医疗卫生、金融采购、综合招标。公开静态列表使用通用采集；动态接口标为待适配，遇反爬自动停用。</p>
             <div class="form-footer"><span id="sourceImportStatus" role="status"></span><button class="button primary" type="submit">导入来源</button></div>
           </form>
         </article>
+        <article class="panel source-config-only library-write-only" id="channelPanel" aria-labelledby="channelTitle">
+          <div class="panel-title"><div><h2 id="channelTitle">来源模板与栏目规则</h2><p>从已核验的模板复制来源，或为已有来源添加栏目。栏目规则先用试采确认能读到带发布日期的公告，再发布进入自动采集。</p></div><button type="button" class="button" id="templateRefresh">刷新模板</button></div>
+          <div class="notice">模板是只读种子，复制后可改；模板升级不会覆盖你改过的栏目。发布后的栏目才参与自动采集，未发布只用于试采。</div>
+          <h3>可复制模板</h3>
+          <div id="templateList" class="template-list" aria-live="polite">正在读取模板…</div>
+          <h3>新建自己的来源</h3>
+          <form id="sourceForm" class="form-grid">
+            <label>来源名称<input id="sourceName" name="name" required minlength="2" maxlength="100" placeholder="例如：某某集团采购平台"></label>
+            <label>网站首页<input id="sourceUrl" name="url" type="url" required maxlength="2000" placeholder="https://…"></label>
+            <label>地区<input id="sourceNewProvince" name="province" maxlength="40" value="全国" list="sourceProvinceOptions"><datalist id="sourceProvinceOptions"><option value="全国"></option><option value="北京"></option><option value="上海"></option><option value="广东"></option><option value="江苏"></option><option value="浙江"></option></datalist></label>
+            <label>类别<select id="sourceNewKind" name="kind"><option>行业平台</option><option>政府采购</option><option>公共资源</option><option>企业招标</option><option>招标代理</option><option>高校科研</option><option>医疗卫生</option><option>金融采购</option><option>综合招标</option></select></label>
+            <div class="form-footer"><span id="sourceFormStatus" role="status"></span><button class="button primary" type="submit">创建来源</button></div>
+          </form>
+          <h3>为已有来源添加栏目</h3>
+          <form id="channelForm">
+            <div class="form-grid">
+              <label>来源<select id="channelSource" name="source" required aria-label="选择来源"></select></label>
+              <label>栏目名称<input id="channelLabel" name="label" required maxlength="60" placeholder="例如：工程采购"></label>
+              <label class="full">列表页地址<input id="channelUrl" name="url" type="url" required maxlength="2000" placeholder="https://…（与该来源同一站点）"></label>
+              <label>分页方式<select id="channelMode" name="mode"><option value="link">跟随下一页链接</option><option value="next">固定下一页地址</option><option value="param">页码参数</option><option value="single">只读一页</option><option value="head_only">只检查首页</option></select></label>
+              <label id="channelNextField" hidden>固定下一页地址模板<input id="channelNext" name="next" maxlength="2000" placeholder="例如：https://example.com/news/index_{page}.html"></label>
+              <label>每轮最多页数<input id="channelPages" name="pages" type="number" min="1" max="20" value="3"></label>
+              <label>复查间隔（分钟，0=跟随全局）<input id="channelInterval" name="interval" type="number" min="0" max="1440" value="0"></label>
+              <label>浏览器渲染<select id="channelRender" name="render"><option value="never">从不</option><option value="auto">列表为空时渲染</option><option value="always">每页都渲染</option></select></label>
+              <label>列表行选择器<input id="channelRow" name="row" maxlength="300" placeholder="例如：ul.list &gt; li"></label>
+              <label>标题链接选择器<input id="channelLink" name="link" maxlength="300" placeholder="例如：a[href]"></label>
+              <label>日期选择器<input id="channelDate" name="date" maxlength="300" placeholder="例如：span.date（留空则读“发布时间：”）"></label>
+              <label>详情地址模式<input id="channelPattern" name="pattern" maxlength="300" placeholder="例如：^/notice/\d+\.html$"></label>
+            </div>
+            <label class="check"><input id="channelRequireDate" type="checkbox" checked> 只收录带发布日期的公告</label>
+            <p class="muted">选择器留空时按通用识别尝试；试采通过后才可以发布。</p>
+            <div class="form-footer"><span id="channelStatus" role="status"></span><button class="button" type="button" id="channelProbe">探测地址</button><button class="button" type="button" id="channelDryRun">试采</button><button class="button" type="submit">保存栏目</button><button class="button primary" type="button" id="channelPublish" disabled>发布栏目</button></div>
+          </form>
+          <div id="channelTrialResult" aria-live="polite"></div>
+          <div id="channelResult" aria-live="polite"></div>
+        </article>
         <article class="panel source-panel source-access-only"><div class="panel-title"><div><h2>全国数据源</h2><p>省市公共资源、政府采购、企业、代理、综合招标及高校医疗金融网站；支持持续发现关联采购平台和批量扩充。</p></div><span class="tag">来源可追溯</span></div>
           <div class="notice">采集时自动发现关联采购平台，去重保存并继续验证；单轮最多延伸两层，后续更新继续推进。未发现的来源仍可能存在。“全国平台汇聚”读取官方平台已汇聚的公告，不等于省站或企业站直连、全量覆盖。当前采集最近公告列表；汇聚频道查询近三天，按页数上限读取。尚未适配、空窗口、访问失败均单独标注，不以登记网址冒充接入成功。</div>
+          <div class="notice source-schedule-note" id="sourceScheduleNote">贵州自动采集仅运行已核验省级主适配器，其他来源需手动或批准。标为「辅助来源（未纳入贵州自动调度）」的来源不会由贵州自动采集调度运行，可在下方手动采集，或经管理员批准后单独启用/调度。</div>
           <p class="source-scope-hint" id="sourceListScope" aria-live="polite"></p>
           <details class="source-coverage"><summary>按采购主体行业查看来源覆盖与采集状态</summary><p class="muted">行业为来源名称的辅助分类，同一网站可属于多个行业；综合采购平台单独计数。登记入口数不表示已接通或已覆盖该行业全部网站。</p><div id="sourceCoverage"></div></details>
           <div class="source-filters"><input id="sourceQuery" placeholder="搜索平台名称" aria-label="搜索数据源"><select id="sourceKind" aria-label="来源类别"><option value="">全部类别</option><option>政府采购</option><option>公共资源</option><option>企业招标</option><option>行业平台</option><option>招标代理</option><option>高校科研</option><option>医疗卫生</option><option>金融采购</option><option>综合招标</option></select><select id="sourceIndustry" aria-label="来源行业"><option value="">全部行业</option></select><select id="sourceSector" aria-label="来源细分行业"><option value="">全部细分行业</option></select><select id="sourceProvince" aria-label="来源省份"><option value="">全部地区</option></select><select id="sourceChannel" aria-label="采集通道"><option value="">全部通道</option><option value="direct">省站直采</option><option value="national">全国汇聚补充</option><option value="website">网站直采</option><option value="enterprise">企业直采</option><option value="central">国家主网直采</option></select><select id="sourceHealth" aria-label="采集状态"><option value="">全部状态</option><option value="data">已有公告</option><option value="empty">尚无入库数据</option><option value="backfill">有待续采页</option><option value="problem">需要关注</option><option value="pending">尚未验证</option><option value="disabled">已停用</option></select></div>
@@ -149,8 +231,8 @@
     </main>
     <footer>BidMonitor 工作台<span>公开信息辅助研判 · 投标要求请核对公告原文</span></footer>
   </div>
-  <dialog id="detailDialog" class="detail-dialog"><div class="drawer-top"><span>项目详情</span><div><button class="text-button" id="copyProjectLink">复制工作台链接</button><button class="close-button" id="closeDetail" aria-label="关闭项目详情">×</button></div></div><div id="detailBody"></div></dialog>
-  <dialog id="projectDialog" class="form-dialog"><form id="projectForm"><div class="dialog-heading"><div><h2>录入项目</h2><p>保存公开公告或团队已知的商机，未知字段可留空。</p></div><button type="button" class="close-button" id="closeProject" aria-label="关闭录入">×</button></div><div class="form-grid"><label class="full">项目标题<input name="title" required minlength="4" maxlength="500"></label><label class="full">原文链接<input name="url" type="url" placeholder="https://…（可选）" maxlength="2000"></label><label>公告类型<select name="notice_type" id="newNoticeType"></select></label><label>来源<input name="source" value="手动录入" maxlength="100"></label><label>项目方向（可自填校正）<input name="industry" id="newIndustry" list="industryOptions" maxlength="60" value="待分类"><datalist id="industryOptions"></datalist></label><label>采购类别<select name="category" id="newCategory"><option>待分类</option><option>工程</option><option>货物</option><option>服务</option></select></label><label>地区<input name="region" maxlength="100" placeholder="例如：江苏省"></label><label>发布日期<input name="published_at" type="date"></label></div><div class="form-footer"><span class="muted">已解锁的公告可补充原文信息。</span><button class="button primary" type="submit">保存项目</button></div></form></dialog>
+  <dialog id="detailDialog" class="detail-dialog" aria-labelledby="detailDialogTitle"><div class="drawer-top"><h2 id="detailDialogTitle" class="drawer-title">项目详情</h2><div><button type="button" class="text-button" id="copyProjectLink">复制工作台链接</button><button type="button" class="close-button" id="closeDetail" aria-label="关闭项目详情">×</button></div></div><p class="dialog-status" role="status" aria-live="polite" hidden></p><div id="detailBody"></div></dialog>
+  <dialog id="projectDialog" class="form-dialog" aria-labelledby="projectDialogTitle"><form id="projectForm"><div class="dialog-heading"><div><h2 id="projectDialogTitle">录入项目</h2><p>保存公开公告或团队已知的商机，未知字段可留空。</p></div><button type="button" class="close-button" id="closeProject" aria-label="关闭录入">×</button></div><div class="form-grid"><label class="full">项目标题<input name="title" required minlength="4" maxlength="500"></label><label class="full">原文链接<input name="url" type="url" placeholder="https://…（可选）" maxlength="2000"></label><label>公告类型<select name="notice_type" id="newNoticeType"></select></label><label>来源<input name="source" value="手动录入" maxlength="100"></label><label>项目方向（可自填校正）<input name="industry" id="newIndustry" list="industryOptions" maxlength="60" value="待分类"><datalist id="industryOptions"></datalist></label><label>采购类别<select name="category" id="newCategory"><option>待分类</option><option>工程</option><option>货物</option><option>服务</option></select></label><label>地区<input name="region" maxlength="100" placeholder="例如：江苏省"></label><label>发布日期<input name="published_at" type="date"></label></div><div class="form-footer"><span class="muted">已解锁的公告可补充原文信息。</span><button class="button primary" type="submit">保存项目</button></div><p class="dialog-status" role="status" aria-live="polite" hidden></p></form></dialog>
   <dialog class="form-dialog alert-dialog admin-only" id="alertDialog" aria-labelledby="alertDialogTitle">
     <form id="alertForm">
       <div class="dialog-heading"><h2 id="alertDialogTitle">添加预警联系人</h2><button type="button" class="close-button" id="alertClose" aria-label="关闭联系人表单">×</button></div>
@@ -192,5 +274,5 @@
       <a id="unlockedOriginal" class="button primary" target="_blank" rel="noopener noreferrer" hidden>打开公告原文 ↗</a>
     </div>
   </dialog>
-<dialog id="accountDialog"><div class="dialog-heading"><h2>修改密码</h2><button id="closeAccount" class="text-button">关闭</button></div><p>修改后所有设备上的登录会话失效，请重新登录。</p><form id="passwordForm"><label>当前密码<input type="password" name="old_password" autocomplete="current-password" required></label><label>新密码（至少 12 个字符）<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button class="button primary" type="submit">修改密码</button></form></dialog></body>
+<dialog id="accountDialog" aria-labelledby="accountDialogTitle"><div class="dialog-heading"><h2 id="accountDialogTitle">修改密码</h2><button id="closeAccount" class="text-button" type="button">关闭</button></div><p>修改后所有设备上的登录会话失效，请重新登录。</p><p class="dialog-status" role="status" aria-live="polite" hidden></p><form id="passwordForm"><label>当前密码<input type="password" name="old_password" autocomplete="current-password" required></label><label>新密码（至少 12 个字符）<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button class="button primary" type="submit">修改密码</button></form></dialog></body>
 </html>

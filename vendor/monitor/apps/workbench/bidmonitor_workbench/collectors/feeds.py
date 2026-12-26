@@ -147,8 +147,17 @@ def collect_source(source, stop, pages=3, html_fetch=fetch_page, json_fetch=publ
     from ..storage.taxonomy import is_result_notice
     result = _collect_source(source, stop, pages, html_fetch, json_fetch)
     original = result['rows']
-    result['rows'] = [{k: row[k] for k in ('title', 'url', 'published_at', 'source', 'region', 'notice_type') if k in row}
-                      for row in original if not is_result_notice(row.get('title', ''), row.get('notice_type', ''))]
+    def structured_fields(row):
+        # List pages often carry these structured fields; keep them for the
+        # upsert merge (detail remains authoritative once fetched).
+        limits = {'deadline': 100, 'purchaser': 300, 'agency': 300, 'project_no': 150, 'budget': 100}
+        return {key: str(row[key]).strip() for key, limit in limits.items()
+                if row.get(key) not in (None, '') and 0 < len(str(row[key]).strip()) <= limit}
+    result['rows'] = [
+        {k: row[k] for k in ('title', 'url', 'published_at', 'source', 'region', 'notice_type') if k in row}
+        | structured_fields(row)
+        for row in original if not is_result_notice(row.get('title', ''), row.get('notice_type', ''))
+    ]
     # A source's future bid/opening date is not a verified publication date.
     today = datetime.now(CHINA_TIME).date().isoformat()
     uncertain = 0
@@ -172,6 +181,12 @@ def collect_source(source, stop, pages=3, html_fetch=fetch_page, json_fetch=publ
 
 def _collect_source(source, stop, pages=3, html_fetch=fetch_page, json_fetch=public_json):
     """Return rows plus a factual scope/partial-result report; no database side effects."""
+    if source.get('rule_channel') or source['adapter'] == 'rules':
+        from .channels import collect_by_rules
+        from .browser import rendered_page
+        def render_fetch(url, _stop=stop):
+            return rendered_page(url, stop=_stop)
+        return collect_by_rules(source, stop, pages, html_fetch, render_fetch)
     if source['adapter'] == 'generic':
         from .generic import collect_generic
         return collect_generic(source, stop, pages, html_fetch)

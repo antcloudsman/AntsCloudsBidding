@@ -23,7 +23,7 @@
 
 连续采集支持小范围重点栏目试点，按公告变化调整复查间隔。栏目配置、分页续采、延迟统计和官网抽检见[重点栏目试点](docs/DELIVERY.md#重点栏目试点)。
 
-工作台已加入强制登录、管理员/成员/只读权限、操作审计、连续采集、全文检索及备份恢复工具。客户环境签收状态见[上线复核报告](docs/ACCEPTANCE.md)。首次使用需初始化管理员，不存在默认密码。企业单实例的安装、升级、监控和验收见 [交付与运维手册](docs/DELIVERY.md)；部署依赖见 `deploy/requirements.lock`。旧桌面应用的入口和私有数据目录保持独立。
+工作台已加入强制登录、管理员/成员/只读权限、操作审计、连续采集、全文检索及备份恢复工具。客户环境签收状态见[上线复核报告](docs/ACCEPTANCE.md)，2026-12-25 全量复审见[联合复审报告](docs/REVIEW-2026-12-25.md)，本轮 Wave0/1 发布/Docker/文档整改进展见[整改记录](docs/WAVE01-2026-12-25.md)。首次使用需初始化管理员，不存在默认密码。企业单实例的安装、升级、监控和验收见 [交付与运维手册](docs/DELIVERY.md)；部署依赖见 `deploy/requirements.lock`。旧桌面应用的入口和私有数据目录保持独立。
 
 ## 目录说明
 
@@ -77,6 +77,8 @@ python -m venv .venv
 
 依赖清单本轮保留原位置；`server/requirements.txt` 中的 Web 和浏览器依赖也供工作台使用。短信、语音等服务还需安装对应 SDK 并配置自己的账号。
 
+> 依赖口径：团队工作台与容器部署以 `deploy/requirements.lock` 为准（26 个包，带 `--hash` 校验）；浏览器渲染额外使用 `deploy/browser-requirements.lock`（selenium==4.55.0 及全部传递依赖，带 hash，由 `docker/Dockerfile` 的 `runtime-browser` 阶段安装）。`server/requirements.txt` 仅用于桌面兼容依赖与历史 Web 后台，不再作为工作台部署清单。`runtime` 与 `runtime-browser` 共用数据卷且都会启动调度，二者只能启动一个；compose 出口默认 `direct`，本机经宿主 Clash 时用 git-ignored 的 `docker/.env` 覆盖为 `proxy`；本地 HTTP 调试 Cookie Secure 默认 0，公网 HTTPS 反代部署必须改为 1。详见 [容器化环境说明](docker/README.md)。
+
 ## 启动与功能
 
 桌面维护版：
@@ -88,6 +90,17 @@ python -m venv .venv
 ```
 
 支持自定义网站、普通/浏览器采集、AI模型列表与实际调用检测、历史结果查询和CSV导出、规则预览及通知重试。至少启用一个有效来源；填写 AI 信息本身不会配置采集来源。模型列表不保证每个模型都有调用权限，调用检测可能消耗接口额度。
+
+**桌面版已停止抓取。** 采集统一由工作台负责：桌面版继续提供历史查询、规则编辑与来源配置，但「开始监控 / 立即检索」会提示迁移，不再访问网站。迁移步骤：
+
+```powershell
+# 先预览，不写库
+python -m apps.workbench.bidmonitor_workbench.manage import-desktop --dry-run
+# 正式导入（读 original_desktop/ 或 runtime/desktop/ 的 user_config.json）
+python -m apps.workbench.bidmonitor_workbench.manage import-desktop
+```
+
+导入的来源为**停用草稿**：到工作台「来源模板与栏目规则」为它添加栏目、试采通过并发布后才会参与自动采集。旧路径可用 `BIDMONITOR_DESKTOP_COLLECT=1` 临时恢复，供一次对照验证，后续版本移除。
 
 团队工作台：
 

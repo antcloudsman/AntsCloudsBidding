@@ -3,6 +3,7 @@ import argparse
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import os
@@ -32,6 +33,7 @@ from .storage.workbench import WorkbenchStore
 
 APP_ID = int.from_bytes(b'BMPC', 'big')
 DEFAULT_CONFIG = Path(__file__).parent / 'collectors' / 'priority_channels.json'
+MAX_WRITE_RETRIES = 5
 
 
 def iso(epoch):
@@ -131,6 +133,9 @@ def open_state(path):
             db.execute('BEGIN IMMEDIATE')
             ident = db.execute('PRAGMA application_id').fetchone()[0]
             if ident == APP_ID:
+                columns = {row[1] for row in db.execute('PRAGMA table_info(channels)')}
+                if 'write_retries' not in columns:
+                    db.execute('ALTER TABLE channels ADD COLUMN write_retries INTEGER NOT NULL DEFAULT 0')
                 return db
             if ident or db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone():
                 raise ValueError('试点状态库须独立于其他数据库')
@@ -140,7 +145,8 @@ def open_state(path):
                     active INTEGER NOT NULL DEFAULT 1, due REAL NOT NULL, interval INTEGER NOT NULL DEFAULT 10,
                     quiet INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, baseline REAL,
                     checkpoint TEXT NOT NULL DEFAULT '{}', pending TEXT, status TEXT NOT NULL DEFAULT 'pending',
-                    last_check REAL, message TEXT NOT NULL DEFAULT '')''',
+                    last_check REAL, message TEXT NOT NULL DEFAULT '',
+                    write_retries INTEGER NOT NULL DEFAULT 0)''',
                 'CREATE TABLE hosts (host TEXT PRIMARY KEY, until_time REAL NOT NULL)',
                 'CREATE TABLE business_identity (path TEXT NOT NULL, device INTEGER NOT NULL, inode INTEGER NOT NULL)',
                 'CREATE TABLE first_additions (project TEXT PRIMARY KEY, observed REAL NOT NULL)',
@@ -182,22 +188,26 @@ class PriorityCollector:
         self.cache = cache if cache is not None else ListingCache(state.with_name(state.name + '.pages'),
                                                                   audit_channels=config['channels'])
         self.db = open_state(state)
-        with self.db:
-            inode = self.store.db_path.stat()
-            identity = (str(self.store.db_path), inode.st_dev, inode.st_ino)
-            previous = self.db.execute('SELECT * FROM business_identity LIMIT 1').fetchone()
-            if previous is None:
-                self.db.execute('INSERT INTO business_identity VALUES(?,?,?)', identity)
-            elif tuple(previous) != identity:
-                raise ValueError('试点状态与业务库身份不符，请核对业务库并使用匹配的试点状态')
-            self.db.execute('UPDATE channels SET active=0')
-            for i, (url, key, name, host) in enumerate(channels):
-                old = self.db.execute('SELECT source_id FROM channels WHERE url=?', (url,)).fetchone()
-                if old and old[0] != key:
-                    raise ValueError(f'已有栏目变更归属，须先核对：{url}')
-                self.db.execute('''INSERT INTO channels(url,source_id,name,host,due) VALUES(?,?,?,?,?)
-                    ON CONFLICT(url) DO UPDATE SET active=1,name=excluded.name''',
-                    (url, key, name, host, self.clock() + i*3))
+        try:
+            with self.db:
+                inode = self.store.db_path.stat()
+                identity = (str(self.store.db_path), inode.st_dev, inode.st_ino)
+                previous = self.db.execute('SELECT * FROM business_identity LIMIT 1').fetchone()
+                if previous is None:
+                    self.db.execute('INSERT INTO business_identity VALUES(?,?,?)', identity)
+                elif tuple(previous) != identity:
+                    raise ValueError('试点状态与业务库身份不符，请核对业务库并使用匹配的试点状态')
+                self.db.execute('UPDATE channels SET active=0')
+                for i, (url, key, name, host) in enumerate(channels):
+                    old = self.db.execute('SELECT source_id FROM channels WHERE url=?', (url,)).fetchone()
+                    if old and old[0] != key:
+                        raise ValueError(f'已有栏目变更归属，须先核对：{url}')
+                    self.db.execute('''INSERT INTO channels(url,source_id,name,host,due) VALUES(?,?,?,?,?)
+                        ON CONFLICT(url) DO UPDATE SET active=1,name=excluded.name''',
+                        (url, key, name, host, self.clock() + i*3))
+        except BaseException:
+            self.db.close()
+            raise
 
     def _permit(self, channel):
         """The older main scheduler cannot take our lock; check its in-flight work before each page."""
@@ -280,8 +290,8 @@ class PriorityCollector:
             self.db.execute('UPDATE channels SET pending=? WHERE url=?',(json.dumps(batch), channel['url']))
 
     def step(self, stop):
-        channel = self.db.execute('SELECT * FROM channels WHERE active=1 AND due<=? ORDER BY due,url LIMIT 1',
-                                  (self.clock(),)).fetchone()
+        channel = self.db.execute("""SELECT * FROM channels WHERE active=1 AND status<>'needs_manual'
+                                  AND due<=? ORDER BY due,url LIMIT 1""", (self.clock(),)).fetchone()
         if channel is None or stop.is_set():
             return False
         start = self.clock()
@@ -351,11 +361,30 @@ class PriorityCollector:
                 # Preserve the durable batch and allow unrelated channels to keep progressing.
                 # A state DB failure that also prevents this update propagates to the supervisor.
                 failures = channel['failures'] + 1
-                with self.db:
-                    self.db.execute("""UPDATE channels SET due=?,failures=?,status='write_retry',
-                                    message=? WHERE url=?""",
-                                    (self.clock()+min(900,15*2**min(6,failures-1)), failures,
-                                     f'待重新提交或核对存储：{type(e).__name__}', url))
+                if isinstance(e, sqlite3.OperationalError):
+                    # Locking/busy contention is transient and keeps the durable batch replayable.
+                    with self.db:
+                        self.db.execute("""UPDATE channels SET due=?,failures=?,status='write_retry',
+                                        message=? WHERE url=?""",
+                                        (self.clock()+min(900,15*2**min(6,failures-1)), failures,
+                                         f'待重新提交或核对存储：{type(e).__name__}', url))
+                else:
+                    # Data/structure errors (ValueError/TypeError/KeyError/IntegrityError)
+                    # cannot be fixed by replaying forever: cap retries and keep the payload
+                    # for an operator, while other channels continue normally.
+                    retries = int(channel['write_retries'] or 0) + 1
+                    if retries >= MAX_WRITE_RETRIES:
+                        with self.db:
+                            self.db.execute("""UPDATE channels SET due=?,failures=?,write_retries=?,
+                                            status='needs_manual',message=? WHERE url=?""",
+                                            (self.clock()+3600, failures, retries,
+                                             f'需人工核对后重试（连续 {retries} 次 {type(e).__name__}），原始批次已保留', url))
+                    else:
+                        with self.db:
+                            self.db.execute("""UPDATE channels SET due=?,failures=?,write_retries=?,
+                                            status='write_retry',message=? WHERE url=?""",
+                                            (self.clock()+min(900,15*2**min(6,retries-1)), failures, retries,
+                                             f'待重新提交或核对存储：{type(e).__name__}', url))
             else:
                 status = getattr(e, 'status', 'error')
                 self._complete(channel, status, start, pages, 0, 0, False, None, str(e), getattr(e,'retry_after',0))
@@ -420,7 +449,8 @@ class PriorityCollector:
             self.db.execute('INSERT INTO checks VALUES(?,?,?,?,?,?,?)',
                             (c['url'],start,end,status,pages,count,added))
             self.db.execute('''UPDATE channels SET last_check=?,interval=?,due=?,quiet=?,failures=?,
-                status=?,message=?,checkpoint=coalesce(?,checkpoint),baseline=coalesce(baseline,?),pending=NULL WHERE url=?''',
+                status=?,message=?,checkpoint=coalesce(?,checkpoint),baseline=coalesce(baseline,?),pending=NULL,
+                write_retries=0 WHERE url=?''',
                 (end,interval,end+wait,quiet,failures,status,message,
                  json.dumps(cursor) if ok and cursor is not None else None, start if ok else None, c['url']))
 
@@ -462,6 +492,132 @@ def report(state):
                         **observed_metrics('observed>=?',(since,)))
         return dict(as_of=iso(as_of), channels=len(items), items=items,
                     last_24h=metrics(as_of-86400), **metrics(0))
+
+
+def _recoverable_state(state):
+    """Open an existing pilot state database read-write after checking its application id."""
+    path = Path(state).expanduser()
+    if not path.is_file():
+        raise ValueError('试点状态库不存在')
+    path = path.resolve()
+    try:
+        db = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=10)
+    except sqlite3.Error:
+        raise ValueError('无法打开试点状态库') from None
+    db.row_factory = sqlite3.Row
+    try:
+        ident = db.execute('PRAGMA application_id').fetchone()[0]
+    except sqlite3.Error:
+        db.close()
+        raise ValueError('不是有效的试点状态库') from None
+    if ident != APP_ID:
+        db.close()
+        raise ValueError('不是试点状态库（application_id 不符），拒绝修改')
+    return db, path
+
+
+def _deadletter_path(directory, row, raw_pending, now):
+    """Write the preserved pending batch to a private JSON file and return its path."""
+    folder = Path(directory).expanduser()
+    if os.path.lexists(folder) and (folder.is_symlink() or not folder.is_dir()):
+        raise ValueError('死信目录不安全或不是目录')
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = folder.resolve()
+    os.chmod(folder, 0o700)
+    try:
+        pending = json.loads(raw_pending)
+    except (TypeError, ValueError):
+        pending = raw_pending
+    record = dict(url=row['url'], source_id=row['source_id'], name=row['name'], host=row['host'],
+                  dropped_at=iso(now), failures=row['failures'], write_retries=row['write_retries'],
+                  pending=pending)
+    payload = json.dumps(record, ensure_ascii=False, indent=2) + '\n'
+    stamp = datetime.fromtimestamp(now, timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    digest = hashlib.sha256((row['url'] + '\x00' + (raw_pending or '')).encode('utf-8')).hexdigest()[:12]
+    base = f'deadletter-{stamp}-{digest}'
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, 'O_NOFOLLOW'):
+        flags |= os.O_NOFOLLOW
+    descriptor = None
+    target = None
+    for attempt in range(100):
+        name = base + ('.json' if attempt == 0 else f'-{attempt}.json')
+        candidate = folder / name
+        if candidate.parent != folder:
+            raise ValueError('死信文件路径不安全')
+        try:
+            descriptor = os.open(candidate, flags, 0o600)
+            target = candidate
+            break
+        except FileExistsError:
+            continue
+    if descriptor is None or target is None:
+        raise ValueError('无法生成唯一的死信文件')
+    try:
+        os.chmod(target, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+            descriptor = None
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        raise
+    return target
+
+
+def recover(state, *, url=None, all_channels=False, action='retry', deadletter_dir=None, now=None):
+    """Recover pilot channels parked in ``needs_manual``.
+
+    ``retry`` re-arms the channel as ``pending`` immediately while keeping its
+    preserved pending batch for replay.  ``drop`` first writes that pending
+    payload to a 0600 dead-letter JSON file (0700 directory) and then clears
+    ``pending`` and resets ``failures``/``write_retries`` before re-arming the
+    channel as ``pending``.  Only ``needs_manual`` channels are touched; a
+    single ``url`` in another state is rejected, ``all_channels`` selects only
+    the recoverable rows.  Non-pilot databases (application_id mismatch) are
+    refused before any write.
+    """
+    if action not in ('retry', 'drop'):
+        raise ValueError('恢复动作必须是 retry 或 drop')
+    if bool(url) == bool(all_channels):
+        raise ValueError('须在 --url 与 --all 之间二选一')
+    stamp = time.time() if now is None else float(now)
+    db, state_path = _recoverable_state(state)
+    try:
+        with db:
+            if all_channels:
+                rows = db.execute("SELECT * FROM channels WHERE status='needs_manual' ORDER BY url").fetchall()
+            else:
+                row = db.execute('SELECT * FROM channels WHERE url=?', (url,)).fetchone()
+                if row is None:
+                    raise ValueError(f'试点栏目不存在：{url}')
+                if row['status'] != 'needs_manual':
+                    raise ValueError(f'栏目当前状态为 {row["status"]}，仅 needs_manual 状态可恢复')
+                rows = [row]
+            results = []
+            for row in rows:
+                entry = dict(url=row['url'], source_id=row['source_id'], deadletter=None)
+                if action == 'retry':
+                    db.execute("""UPDATE channels SET status='pending', due=?, write_retries=0
+                                  WHERE url=? AND status='needs_manual'""", (stamp, row['url']))
+                else:
+                    if row['pending'] is not None:
+                        directory = deadletter_dir if deadletter_dir is not None else state_path.parent / 'deadletter'
+                        path = _deadletter_path(directory, row, row['pending'], stamp)
+                        entry['deadletter'] = str(path)
+                    db.execute("""UPDATE channels SET pending=NULL, status='pending', due=?,
+                                  write_retries=0, failures=0
+                                  WHERE url=? AND status='needs_manual'""", (stamp, row['url']))
+                results.append(entry)
+        return {'action': action, 'at': iso(stamp), 'channels': results}
+    finally:
+        db.close()
 
 
 def main():

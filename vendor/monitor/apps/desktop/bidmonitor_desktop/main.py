@@ -158,6 +158,10 @@ def main():
                         help='Send a test email')
     
     args = parser.parse_args()
+    from . import deprecation
+    if not args.test_email and not deprecation.collection_enabled():
+        print(deprecation.refusal_message())
+        sys.exit(2)
     
     # 加载配置
     try:
