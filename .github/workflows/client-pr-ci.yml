@@ -1,0 +1,105 @@
+name: Client & OpenXML PR CI
+
+on:
+  pull_request:
+    paths:
+      - 'client/**'
+      - 'openxmlhelper/**'
+      - 'packaging/monitor-engine/**'
+      - 'sql/**'
+      - '.github/workflows/client-pr-ci.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'client/**'
+      - 'openxmlhelper/**'
+      - 'packaging/monitor-engine/**'
+      - 'sql/**'
+      - '.github/workflows/client-pr-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
+jobs:
+  client-build:
+    name: Client build, script checks, engine & key resources
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install client dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Build renderer (tsc + vite)
+        run: npm run build
+      - name: Syntax-check packaging / release scripts
+        run: |
+          for f in scripts/prepare-monitor-engine.cjs scripts/prepare-openxml-helper.cjs scripts/prepare-diagnosis-source.cjs scripts/prepare-agent-tools.cjs scripts/verify-agent-tools.cjs scripts/verify-packaged-agent-tools.cjs scripts/verify-macos-native-arch.cjs scripts/generate-build-attestation.cjs scripts/merge-mac-update-manifests.cjs; do
+            node --check "$f"
+          done
+      - name: Check key client resources and packaging wiring
+        run: |
+          node ../packaging/check-schema-consistency.mjs
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const pkg = require('./package.json');
+          const build = pkg.build;
+          if (!build || build.appId !== 'com.antsclouds.bidding') throw new Error('appId mismatch');
+          if (pkg.name !== 'antsclouds-bidding' || pkg.productName !== '蚁创云智慧标书系统') throw new Error('brand mismatch');
+          for (const target of ['win', 'mac']) {
+            const res = build[target].extraResources || [];
+            const engine = res.find((r) => String(r.to).replace(/\\/g, '/') === 'monitor/engine');
+            if (!engine || String(engine.from).replace(/\\/g, '/') !== '../packaging/monitor-engine/out/engine') {
+              throw new Error(`${target}: monitor engine extraResources is missing`);
+            }
+          }
+          for (const required of [
+            'assets/icon.ico', 'assets/icon.icns', 'assets/icon_256.png', 'assets/macos-dmg/background.png',
+            'electron/main.cjs', 'electron/preload.cjs', 'index.html', 'package-lock.json',
+            '../packaging/monitor-engine/build.py', '../packaging/monitor-engine/engine_entry.py',
+            '../openxmlhelper/src/OpenXmlHelper/OpenXmlHelper.csproj',
+          ]) {
+            if (!fs.existsSync(required)) throw new Error(`missing key resource: ${required}`);
+          }
+          for (const script of ['dist', 'dist:win', 'dist:mac']) {
+            if (!String(pkg.scripts[script]).includes('prepare-monitor-engine.cjs')) {
+              throw new Error(`${script} must build monitor engine before electron-builder`);
+            }
+          }
+          console.log('client key resources & packaging wiring OK');
+          NODE
+      - name: Install monitor engine build dependencies
+        working-directory: .
+        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+      - name: Build monitor engine (linux x64, verifies PyInstaller recipe)
+        run: |
+          BIDMONITOR_PYTHON=python npm run prepare-monitor-engine
+          test -x ../packaging/monitor-engine/out/engine/engine
+
+  openxmlhelper-build:
+    name: OpenXML helper (.NET 10) build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build OpenXmlHelper
+        run: dotnet build openxmlhelper/src/OpenXmlHelper/OpenXmlHelper.csproj -c Release --nologo
+      - name: Build WordStructureCheck tool
+        run: dotnet build openxmlhelper/tools/WordStructureCheck/WordStructureCheck.csproj -c Release --nologo

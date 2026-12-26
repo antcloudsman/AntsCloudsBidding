@@ -65,14 +65,14 @@ AntsCloudsBidding/
 
 ## 构建与运行
 
-> 当前处于 **Phase 0（落库与环境基线）**，尚未产出可运行安装包。各子系统的构建方式以其自身说明为准，避免本文件与实现漂移。
+> 当前状态（2026-12-26）：已脱离 Phase 0，进入**生产化就绪修复阶段**——壳侧 24 项审查闭环与 Phase 6 交付已完成，可产出安装包；2026-12-26 全量审计（[docs/AUDIT-2026-12-26-FULL.md](docs/AUDIT-2026-12-26-FULL.md)）发现的发布/平台/外围问题正在按任务清单关闭。**发布仍为 unsigned（未签名）构建**，签名暂缓、获批后补；每个 Release 附带 `SHA256SUMS-*.txt` 供校验。真实状态与未关闭项以 [docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md)、[docs/PHASE6-REPORT.md](docs/PHASE6-REPORT.md) 与最新审计为准。
 
 | 子系统 | 入口 | 说明 |
 | --- | --- | --- |
 | 统一壳 | `cd client && npm ci && npm run dev` | 需 Node.js 22；`npm run build` = `tsc --noEmit && vite build` |
-| 打包 | `cd client && npm run dist:win` | Windows x64 安装包与 ZIP，产物在 `client/release/` |
+| 打包 | `cd client && npm run dist:win` / `npm run dist:mac` | 先由 `scripts/prepare-monitor-engine.cjs` 在宿主平台/架构原生构建监测引擎（PyInstaller）并断言产物存在，再调用 electron-builder；产物在 `client/release/`，详见 [docs/BUILD.md](docs/BUILD.md) |
 | Word/OpenXML 助手 | `openxmlhelper/` | 需 .NET 10 SDK |
-| 监测引擎 | `vendor/monitor/run_workbench.py` | 需 Python 3.10+，见 `vendor/monitor/README.md` |
+| 监测引擎 | `packaging/monitor-engine/build.py`（随安装包内置于 `resources/monitor/engine`） | 需 Python 3.12 + `vendor/monitor/requirements.txt` + `pyinstaller`；`npm run prepare-monitor-engine` 校验宿主平台/架构并断言 `out/engine/engine(.exe)`。开发态仍可 `python vendor/monitor/run_workbench.py` |
 
 开发规范见 [AGENTS.md](AGENTS.md)；壳侧详细开发说明见 `client/开发说明.md`。
 
@@ -82,6 +82,13 @@ AntsCloudsBidding/
 
 | 文档 | 内容 |
 | --- | --- |
+| [docs/AUDIT-2026-12-26-FULL.md](docs/AUDIT-2026-12-26-FULL.md) | 最新全量审计（P0/P1/P2 分级与取证）；生产化修复的输入 |
+| [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) | 生产化修复记录：已落盘项、验证证据、未验证项与遗留 |
+| [docs/RELEASE-READINESS-REVIEW-2026-12-18.md](docs/RELEASE-READINESS-REVIEW-2026-12-18.md) | 发布就绪复核（历史基线） |
+| [docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) | 交付状态、已闭环审查项与已知限制 |
+| [docs/PHASE6-REPORT.md](docs/PHASE6-REPORT.md) | Phase 6 报告（最终阶段交付） |
+| [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md) | 代码签名政策：当前 unsigned 暂缓、未来 SignPath 入口与校验和说明 |
+| [docs/BUILD.md](docs/BUILD.md) | 构建、打包与监测引擎内嵌说明 |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | 整合可行性分析：两侧能力对照、三条路线取舍、六大风险与对策 |
 | [docs/INTEGRATION_PLAN.md](docs/INTEGRATION_PLAN.md) | 开发计划：目标架构、领域模型（`bid_project`）、分阶段实施、代码锚点 |
 | [docs/BRAND.md](docs/BRAND.md) | 品牌规范：命名、图标（占位）、色板、视觉注入点 |
@@ -111,7 +118,8 @@ AntsCloudsBidding/
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- 当前状态：**SignPath Foundation 申请准备中/待审批**；获批前 Windows 安装包未签名，系统可能提示"未知发布者"。详见 [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md)。
+- 当前状态：**代码签名暂缓（unsigned build）**，Windows/macOS 发布产物均未签名，系统可能提示"未知发布者"；这是经确认的临时状态。SignPath 申请材料与手工签名工作流保留作为未来入口，获批后再启用。每个 Release 随附 `SHA256SUMS-windows-x64.txt`、`SHA256SUMS-macos-x64.txt`、`SHA256SUMS-macos-arm64.txt` 供下载后校验完整性。详见 [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md)。
+- 本仓库**只发布 GitHub Release**；已彻底移除 Gitee / AtomGit / 镜像 Release 同步工作流与脚本（用户明确不做同步），也不再保留相关密钥配置文档。
 - 团队角色：
   - Committers and reviewers: [antcloudsman](https://github.com/antcloudsman)
   - Approvers: [antcloudsman](https://github.com/antcloudsman)

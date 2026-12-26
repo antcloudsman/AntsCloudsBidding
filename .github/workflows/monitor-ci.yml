@@ -4,10 +4,14 @@ on:
   push:
     paths:
       - 'vendor/monitor/**'
+      - 'packaging/monitor-engine/**'
+      - 'client/scripts/prepare-monitor-engine.cjs'
       - '.github/workflows/monitor-ci.yml'
   pull_request:
     paths:
       - 'vendor/monitor/**'
+      - 'packaging/monitor-engine/**'
+      - 'client/scripts/prepare-monitor-engine.cjs'
       - '.github/workflows/monitor-ci.yml'
   workflow_dispatch:
 
@@ -19,6 +23,27 @@ env:
   PYTHONIOENCODING: "utf-8"
 
 jobs:
+  monitor-engine-linux:
+    name: Monitor engine PyInstaller build (linux x64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install monitor engine build dependencies
+        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+      - name: Check engine wrapper syntax
+        run: node --check client/scripts/prepare-monitor-engine.cjs
+      - name: Build engine via packaging wrapper and assert output
+        working-directory: client
+        run: |
+          BIDMONITOR_PYTHON=python npm run prepare-monitor-engine
+          test -x ../packaging/monitor-engine/out/engine/engine
+
   monitor-ubuntu:
     runs-on: ubuntu-24.04
     defaults:
