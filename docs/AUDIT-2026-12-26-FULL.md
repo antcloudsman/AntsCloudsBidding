@@ -1,6 +1,6 @@
 # AntsCloudsBidding 全量深度联合审查报告（零幻觉版）
 
-> 修复进度（2026-12-26，task-27）：本审计的 P0/P1 发布/平台/外围项（引擎入发布链、unsigned+SHA256SUMS、移除镜像同步、MSI 品牌、UUID 导出、SQL v47、PR CI、README）已在分支 `feat/prod-readiness` 落盘，逐项状态与未验证项见 [PROD-READINESS-FIXES-2026-12-26.md](PROD-READINESS-FIXES-2026-12-26.md)；本文其余内容保留为审计当时取证。
+> **最终状态（2026-12-26 晚）**：本审计的 P0/P1 必须修复项已处理并通过构建/测试/CI/发布验证，v0.1.0 已以 unsigned 方式发布；逐项关闭记录见 §11 与 [PROD-READINESS-FIXES-2026-12-26.md](PROD-READINESS-FIXES-2026-12-26.md)。本文 §0–§10 保留为审查当时取证与原始结论。
 
 > 审查日期：2026-12-26  
 > 审查对象：**整合工程 `antcloudsman/AntsCloudsBidding`，main @ `5234561`（PR #1 合并后）**  
@@ -325,3 +325,52 @@ sql/workspace_schema.sql user_version=46; sqliteDatabase.cjs max version=47
 
 **当前版本不具备公开发布/生产上线条件（NO-GO）。**  
 监测引擎子模块本身质量与测试基础较好，贵州采集/中标/监控运营功能已实现并有真实演练与双平台 CI；但作为 AntsCloudsBidding 整合产品，安装包缺少内置引擎、macOS 引擎未构建、签名/校验缺失、客户端附件/会话/429 处理存在确证缺陷，且 README/交付文档与当前 HEAD 状态不一致。建议按 §8 的 Gate A→B→C 关闭后再申请上线复审；在 P0/P1 关闭且完成干净 checkout 打包实测前，不应把历史 `DELIVERY-STATUS` 的 24/24 回归当作当前 HEAD 上线证明。
+
+---
+
+## 11. 必须修复项（P0/P1）关闭记录与验证（2026-12-26 晚）
+
+> 本节为审查后更新：P0/P1 已按生产发布目标处理，代码签名按用户决定暂缓。原 §2/§3 保留为审查当时取证。
+
+### 11.1 发布阻断 P0
+
+| 项 | 状态 | 验证证据 |
+| --- | --- | --- |
+| P0-1 发布链不构建 monitor engine | **已修复并验证** | `client/scripts/prepare-monitor-engine.cjs` 已接入 `dist/dist:win/dist:mac` 与 `release.yml`；本机 `prepare-monitor-engine --platform win32 --arch x64` 实际构建成功（engine.exe 12.6MB/82.9MB），冻结引擎 `serve --port 18799` 健康检查 ready=true；新增 `monitor-ci` Linux engine job；Release v0.1.0 的 Windows 便携 ZIP（实测 328MB）内已核对存在 `resources/monitor/engine/engine.exe`、agent-tools、openxmlhelper、app.asar |
+| P0-2 macOS 引擎形态/流程不成立 | **已修复并验证（CI 构建）** | Release run `51929345081`：Windows、macOS x64、macOS arm64 三个构建 job 全部 success，并上传对应 DMG/ZIP/校验和；macOS runner 上按架构执行 `prepare-monitor-engine --platform darwin --arch ...`。未在本机 macOS 实机安装启动（本机无 macOS） |
+
+### 11.2 P1（上线前必须关闭）
+
+| 项 | 状态 | 验证/说明 |
+| --- | --- | --- |
+| P1-1 签名/校验和 | **已处理（签名按用户暂缓）** | `release.yml` 显式 unsigned、Release notes 标注；Windows/macOS 均上传 `SHA256SUMS-*`；修正校验和为裸文件名；GitHub release asset `digest` 与校验和一致；实际 v0.1.0 发布成功 |
+| P1-2 README 状态过期 | **已修复** | README 更新为 2026-12-26 生产化修复状态并加 AUDIT/PROD-READINESS/PHASE/DELIVERY 索引；Release 已产出 |
+| P1-3 Gitee/AtomGit 残留 | **已修复** | sync workflows、scripts、docs、release dispatch 全部删除；`main` 推送触发已无 Sync Code to Mirrors 工作流 |
+| P1-4 tracked telemetry UUID 导出 | **当前树已修复** | 文件已删除并加入 `.gitignore`；历史提交中的旧副本未重写（需要管理员 `git filter-repo` + force push，本次未做以避免破坏 v0.1.0/tag/协作历史） |
+| P1-5 SQL schema v47 漂移 | **已修复并验证** | `sql/workspace_schema.sql` 为 v47；`node packaging/check-schema-consistency.mjs` 输出 OK，PR CI 执行该检查 |
+| P1-6 Windows MSI 上游品牌/签名 | **已处置** | 发布链与签名链不再构建 MSI（WiX 1252 无法编码中文，`LGHT0311`）；NSIS exe + ZIP 统一使用 package.json 品牌，docs/签名政策同步说明；MSI 暂不发布 |
+| P1-7 贵州中标 URL 错指浙江 | **已修复并测试** | `parse_zcy_detail(..., source=...)` 按来源构造 URL，`collect_awards` 传入 source；`tests/test_awards_guizhou.py` 断言贵州 URL 为 `ccgp-guizhou.gov.cn/portal/detail?articleId=...`；awards 相关测试通过（50 passed） |
+| P1-8 附件契约断裂 | **已修复并测试（代码/Node harness/构建）** | `tenderAttachmentService.cjs` 改用 `/api/projects/{key}/attachments` + `/api/attachments/{id}/download`；sidecar 新增带 Cookie/限长/错误码的 `downloadAttachment`；`ATTACHMENT_TESTS_OK`、`SIDECAR_TESTS_OK`；`npm ci && npm run build` 通过；完整 Electron GUI 安装人工 smoke 仍需最后确认 |
+| P1-9 工作台窗口复用 Cookie/端口 | **已修复（静态/构建/单测）** | 复用前刷新最新 Cookie；port/origin 变化 `loadURL`，否则 reload；校验最终 URL；`will-navigate`/新窗口限制已加；未在本机 Electron GUI 手工点验 |
+| P1-10 429 误重置密码 | **已修复并测试** | 仅 401 才尝试 reset-password；429 返回 status=429 可读错误并退避，不删会话/不落盘密码；临时 Node harness `SIDECAR_TESTS_OK` 已验证未调用 manage reset |
+| P1-11 凭据 Base64 落盘 | **已修复（静态/harness）** | safeStorage 不可用不再落盘明文/Base64，旧 `cipher=plain` 文件删除；改用进程内随机临时密码；Windows ACL 由 icacls 限制；harness 确认无 engine-account.json |
+| P1-12 manage 临时密码文件 os.tmpdir | **已修复（静态）** | 移入 `dataHome/.tmp-account-*` mkdtemp 专属目录，chmod/icacls，递归清理 |
+| P1-13 proc error 空等 90s | **已修复（静态）** | `proc.once('error')` 清 child 并使 waitHealthy 立即失败；启动失败走进程树清理 |
+| P1-15 sidecar close/进程树 | **已修复（静态/harness）** | `close()`/启动失败用 `killProcessTree`（Windows taskkill /T /F），清 cookie/csrf/port/version/startedAt/error，状态 stopped；harness 验证 close 后 status=stopped/port=0 |
+
+### 11.3 验证汇总（本轮）
+
+- 监测引擎嵌入全量：`vendor/monitor` pytest → **574 passed, 2 skipped, 2 warnings, 828 subtests passed**（444.29s）。
+- 引擎本机真实构建：PyInstaller 6.22.3 `engine.exe` 12.6MB / 目录 82.9MB；冻结 `serve` 健康检查 ready=true。
+- Client 本机：`npm ci` 978 packages 成功；`npm run build`（tsc + vite）成功（仅既有 chunk size 警告）。
+- GitHub Actions：PR #2 Client & OpenXML + Monitor Engine Checks 全绿并合并（`e933572`）；合并后 main CI 全绿（`51922276202`、`51922276207`）；license 公钥提交后 Client & OpenXML 全绿（`51925315894`）。
+- 生产 Release：**v0.1.0** https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.0 （run `51929345081` 全部 job success）；Windows/macOS x64/arm64 构建与上传全部成功；SHA256SUMS 校验和与 GitHub asset digest 一致；Windows ZIP 实测含内置 monitor engine。
+- Release 产物（unsigned，代码签名暂缓）：Windows exe 243,942,204 bytes / zip 327,963,531 bytes；mac x64 dmg 317,715,318 bytes / zip 306,185,859 bytes；mac arm64 dmg 304,194,163 bytes / zip 292,911,914 bytes。
+
+### 11.4 仍未完成/未验证（不阻塞 P0/P1 关闭，但应知悉）
+
+- 代码签名/SignPath、macOS 公证按用户决定暂缓；Release 为 unsigned。
+- 未在干净 Windows/macOS 桌面机器上做安装包安装启动、登录、sidecar 启动、附件下载、项目创建/导出的人工 GUI smoke；当前验证为构建/CI/Node harness/资源检查。建议上线后立即执行一次真实客户端验收。
+- License attestation 公钥已轮换（旧公钥私钥未知；仓库此前无 Release）；如存在旧 license 需重新签发。
+- Git 历史中的 telemetry UUID 导出未重写（当前树已删除）；历史清理需管理员强制重写。
+- 非阻断 P2 可选清理未全部做：webhook outbox、日志异步节流、停用 analytics 路由/常量清理、DELIVERY-STATUS 旧路径历史注记等。
