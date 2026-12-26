@@ -133,10 +133,20 @@ export interface TenderImpactResult {
 export interface TenderAttachment {
   name: string;
   url: string;
+  /** 引擎归档附件 id（来自 GET /api/projects/{key}/attachments 的 items[].id）；直链兜底发现项无此字段。 */
+  id?: string;
+  /** 引擎归档状态：done=可下载；pending/running/failed 等暂不可下载；直链兜底项无此字段。 */
+  status?: string;
+  /** 引擎归档大小（字节）。 */
+  size?: number;
+  /** 引擎侧最近一次归档失败原因。 */
+  engineError?: string;
   /** importable=可直接解析；ignored=压缩包/图片；unsupported=非直链；unknown=未知扩展名（仍尝试） */
   kind: 'importable' | 'ignored' | 'unsupported' | 'unknown';
   extension?: string;
   reason?: string;
+  /** 下载来源：engine=经引擎 /api/attachments/{id}/download（带会话 Cookie）；direct=公告页直链兜底。 */
+  source?: 'engine' | 'direct';
   /** 下载结果（仅 downloadAttachments 返回时存在） */
   success?: boolean;
   path?: string;
@@ -146,7 +156,7 @@ export interface TenderAttachment {
 export interface TenderAttachmentListResult {
   success: boolean;
   message: string;
-  /** engine=引擎解析；page=桌面端解析公告页 */
+  /** engine=引擎归档清单（GET /api/projects/{key}/attachments）；page/render=引擎清单为空时桌面端解析公告页兜底 */
   source?: 'engine' | 'page' | 'render';
   attachments?: TenderAttachment[];
   importableCount?: number;

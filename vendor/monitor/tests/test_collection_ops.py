@@ -121,6 +121,22 @@ class MetricsAndAlertTests(unittest.TestCase):
                                              detected_at=(now - timedelta(minutes=5)).isoformat(), message='429')
         self.assertGreaterEqual(collection_ops.cooldown_minutes(self.store, 'direct-gov-52', retry_after=7200, now=now), 120)
 
+    def test_partial_alert_occurrences_increment_once_per_evaluation(self):
+        now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+        with self.store.connection() as db:
+            collection_ops.evaluate_source(db, source_id='direct-gov-52', status='partial',
+                                           message='detail failed', retryable=True, now=now)
+        alerts = collection_ops.list_alerts(self.store, state='open')
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]['occurrences'], 1)
+        with self.store.connection() as db:
+            collection_ops.evaluate_source(db, source_id='direct-gov-52', status='partial',
+                                           message='detail failed again', retryable=True,
+                                           now=now + timedelta(minutes=1))
+        alerts = collection_ops.list_alerts(self.store, state='open')
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]['occurrences'], 2)
+
     def test_clear_cooldown_and_ack_resolve(self):
         with self.store.connection() as db:
             db.execute("UPDATE workbench_sources SET status='blocked',retry_at=?,enabled=1 WHERE id='direct-gov-52'",

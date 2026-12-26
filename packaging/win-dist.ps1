@@ -52,6 +52,10 @@ try {
         Write-Step '3/5 导出诊断资料（git archive HEAD）'
         & node scripts\prepare-diagnosis-source.cjs
         if ($LASTEXITCODE -ne 0) { throw 'prepare-diagnosis-source 失败：需在 git 仓库内且有提交' }
+
+        Write-Step '3b/5 构建内置监测引擎（PyInstaller，产物 out/engine/engine.exe）'
+        & node scripts\prepare-monitor-engine.cjs --platform win32 --arch x64
+        if ($LASTEXITCODE -ne 0) { throw 'prepare-monitor-engine 失败：请确认构建用 Python 已安装 vendor/monitor/requirements.txt 与 pyinstaller（可用 BIDMONITOR_PYTHON 指定解释器）' }
     } else {
         Write-Host '已跳过准备步骤（-SkipPrep）'
     }
@@ -99,7 +103,7 @@ electron-builder 才会落盘（该次运行会因符号链接失败，但 rcedi
     Write-Host ''
     Write-Host "完成：$($installer.FullName)" -ForegroundColor Green
     Write-Host ("体积：{0:N1} MB　appId：{1}　版本：{2}" -f ($installer.Length / 1MB), $AppId, $Version)
-    Write-Host '注意：未做代码签名（无证书），分发前需签名，否则 Windows 会提示未知发布者。'
+    Write-Host '注意：当前为 unsigned 构建（签名暂缓），分发前请生成 SHA256SUMS，Windows 会提示未知发布者。'
 }
 finally {
     Pop-Location

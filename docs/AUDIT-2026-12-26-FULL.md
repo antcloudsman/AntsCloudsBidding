@@ -1,5 +1,7 @@
 # AntsCloudsBidding 全量深度联合审查报告（零幻觉版）
 
+> 修复进度（2026-12-26，task-27）：本审计的 P0/P1 发布/平台/外围项（引擎入发布链、unsigned+SHA256SUMS、移除镜像同步、MSI 品牌、UUID 导出、SQL v47、PR CI、README）已在分支 `feat/prod-readiness` 落盘，逐项状态与未验证项见 [PROD-READINESS-FIXES-2026-12-26.md](PROD-READINESS-FIXES-2026-12-26.md)；本文其余内容保留为审计当时取证。
+
 > 审查日期：2026-12-26  
 > 审查对象：**整合工程 `antcloudsman/AntsCloudsBidding`，main @ `5234561`（PR #1 合并后）**  
 > 审查副本：`E:\Project\BidMonitor-AI\work\antsclouds-ref`（`git status` 干净）  

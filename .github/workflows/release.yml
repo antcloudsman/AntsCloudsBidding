@@ -12,22 +12,14 @@ on:
         type: string
 
 permissions:
-  actions: write
   contents: write
 
+env:
+  # 代码签名当前暂缓：release 产物为 unsigned，只发布 SHA256SUMS 供校验。
+  # 未来签名入口见 docs/CODE-SIGNING-POLICY.md；届时在此接入证书/HSM，不要恢复自签名。
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
 jobs:
-  dispatch-code-mirrors:
-    name: Dispatch code mirror sync
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Dispatch code mirror sync
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: gh workflow run sync-mirrors.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
-
   create-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
@@ -68,6 +60,8 @@ jobs:
             echo
             git log "$RANGE" --no-merges --pretty=format:'- %s (%h)' || true
             echo
+            echo
+            echo "> 说明：当前发布产物为**未签名（unsigned）**构建；完整性请以下载的 SHA256SUMS-*.txt 校验。"
             echo
             echo "**Full Changelog**: $COMPARE_URL"
           } > release_notes.md
@@ -139,6 +133,15 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: Setup Python (monitor engine)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install monitor engine build dependencies
+        working-directory: .
+        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+
       - name: Verify Agent tools
         run: node scripts/verify-agent-tools.cjs --platform win32 --arch x64
 
@@ -170,6 +173,11 @@ jobs:
       - name: Build renderer
         run: npm run build
 
+      - name: Build monitor engine (win32 x64)
+        run: |
+          npm run prepare-monitor-engine -- --platform win32 --arch x64
+          test -f ../packaging/monitor-engine/out/engine/engine.exe
+
       - name: Prepare diagnosis source
         run: node scripts/prepare-diagnosis-source.cjs
 
@@ -177,10 +185,22 @@ jobs:
         run: npx electron-builder --win nsis zip --publish never -c.npmRebuild=false
 
       - name: Build Windows MSI artifact
-        run: npx electron-builder --win msi --publish never -c.npmRebuild=false -c.productName=OpenBidKit_Yibiao -c.extraMetadata.author=mark -c.copyright="Copyright (c) 2026 mark"
+        run: npx electron-builder --win msi --publish never -c.npmRebuild=false
 
       - name: Verify packaged Agent tools
         run: node scripts/verify-packaged-agent-tools.cjs --platform win32 --arch x64 --release release
+
+      - name: Generate SHA256SUMS (unsigned artifacts)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          assets=(release/*.exe release/*.msi release/*.zip)
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "No Windows artifacts found for checksums."
+            exit 1
+          fi
+          sha256sum "${assets[@]}" > SHA256SUMS-windows-x64.txt
+          cat SHA256SUMS-windows-x64.txt
 
       - name: Upload release assets
         env:
@@ -188,7 +208,7 @@ jobs:
           TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
         run: |
           shopt -s nullglob
-          files=(release/*.exe release/*.msi release/*.zip release/*.blockmap release/*.yml)
+          files=(release/*.exe release/*.msi release/*.zip release/*.blockmap release/*.yml SHA256SUMS-windows-x64.txt)
           if [ ${#files[@]} -eq 0 ]; then
             echo "No release assets found."
             exit 1
@@ -260,6 +280,15 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: Setup Python (monitor engine)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install monitor engine build dependencies
+        working-directory: .
+        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+
       - name: Verify Agent tools
         run: node scripts/verify-agent-tools.cjs --platform darwin --arch ${{ matrix.arch }}
 
@@ -306,6 +335,11 @@ jobs:
 
       - name: Build renderer
         run: npm run build
+
+      - name: Build monitor engine (darwin ${{ matrix.arch }})
+        run: |
+          npm run prepare-monitor-engine -- --platform darwin --arch ${{ matrix.arch }}
+          test -x ../packaging/monitor-engine/out/engine/engine
 
       - name: Prepare diagnosis source
         run: node scripts/prepare-diagnosis-source.cjs
@@ -354,6 +388,19 @@ jobs:
       - name: Verify packaged Agent tools
         run: node scripts/verify-packaged-agent-tools.cjs --platform darwin --arch ${{ matrix.arch }} --release release
 
+      - name: Generate SHA256SUMS (unsigned artifacts)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dmgs=(release/*-mac-${{ matrix.arch }}.dmg)
+          zips=(release/*-mac-${{ matrix.arch }}.zip)
+          if [ ${#dmgs[@]} -ne 1 ] || [ ${#zips[@]} -ne 1 ]; then
+            echo "Expected exactly one macOS ${{ matrix.arch }} DMG and ZIP for checksums."
+            exit 1
+          fi
+          shasum -a 256 "${dmgs[@]}" "${zips[@]}" > "SHA256SUMS-macos-${{ matrix.arch }}.txt"
+          cat "SHA256SUMS-macos-${{ matrix.arch }}.txt"
+
       - name: Upload macOS release assets
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -369,7 +416,7 @@ jobs:
             exit 1
           fi
 
-          gh release upload "$TAG_NAME" "${dmgs[@]}" "${zips[@]}" "${blockmaps[@]}" --clobber
+          gh release upload "$TAG_NAME" "${dmgs[@]}" "${zips[@]}" "${blockmaps[@]}" "SHA256SUMS-macos-${{ matrix.arch }}.txt" --clobber
 
       - name: Stage macOS update manifest
         uses: actions/upload-artifact@v4
@@ -443,22 +490,3 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG_NAME" "${manifests[@]}" --clobber
-
-  dispatch-mirror-releases:
-    name: Dispatch mirror Release sync
-    needs:
-      - build-windows
-      - publish-macos
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Dispatch mirror Release sync
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
-        run: >-
-          gh workflow run sync-releases.yml
-          --repo "$GITHUB_REPOSITORY"
-          --ref "$DEFAULT_BRANCH"
-          -f tag_name="$TAG_NAME"
