@@ -1,0 +1,51 @@
+# 生产化修复记录（2026-12-26，task-27）
+
+输入：[AUDIT-2026-12-26-FULL.md](AUDIT-2026-12-26-FULL.md)。范围：发布打包、签名暂缓、镜像同步清理、文档、SQL、遥测导出、CI。未改 `vendor/monitor`、`client/electron`、`client/src`；未提交 commit、未发布 Release。
+
+## 已落盘
+
+1. **发布链内置监测引擎（P0）**
+   - 新增 `client/scripts/prepare-monitor-engine.cjs`：校验目标 `--platform/--arch` 必须等于宿主（PyInstaller 不支持交叉编译），检查 Python 解释器（`--python` / `BIDMONITOR_PYTHON` / 平台默认）可导入 PyInstaller，清理旧 `out/engine`，调用 `packaging/monitor-engine/build.py`，并断言 `out/engine/engine(.exe)` 存在且非空。
+   - `client/package.json`：`dist` / `dist:win` / `dist:mac` 均在 electron-builder 之前调用 `prepare-monitor-engine.cjs`；新增 `prepare-monitor-engine` 脚本。`dist:win` 固定 `--platform win32 --arch x64` + `electron-builder --win --x64`；`dist:mac` 与通用 `dist` 按宿主架构原生构建并 `electron-builder --mac --<arch>` / `--<arch>`（mac 需在对应架构主机/runner 上分别打包）。
+   - `packaging/win-dist.ps1`：非 `-SkipPrep` 路径新增引擎构建步骤；末尾提示改为 unsigned 构建需附 SHA256SUMS。
+   - `.github/workflows/release.yml`：Windows job 与 macOS `x64`/`arm64` 矩阵 job 新增 setup-python 3.12、`pip install -r vendor/monitor/requirements.txt pyinstaller`、`npm run prepare-monitor-engine -- --platform ... --arch ...`，并显式断言 `engine.exe` / 可执行 `engine` 存在。
+   - `.github/workflows/sign-windows.yml`：保留为未来手工签名入口，补齐引擎构建与断言。
+   - `.github/workflows/monitor-ci.yml`：新增 `monitor-engine-linux` job 在 ubuntu 上用同一包装脚本构建 PyInstaller 引擎并断言产物；触发路径加入 `packaging/monitor-engine/**` 与包装脚本。
+   - `.github/workflows/client-pr-ci.yml`（新增 PR CI）：`npm ci`、`npm run build`、node --check 关键打包/发布脚本、关键资源与打包接线检查、schema v47 一致性检查、ubuntu 上 PyInstaller 构建引擎；独立 job `dotnet build` OpenXmlHelper 与 WordStructureCheck（net10.0，安装 .NET 10 SDK）。
+
+2. **签名暂缓 + SHA256SUMS + 品牌统一**
+   - `release.yml` 顶层设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`（unsigned build）；移除 sign-windows 调用/镜像 dispatch；release notes 增加 unsigned 说明。
+   - Windows job 生成 `SHA256SUMS-windows-x64.txt`（NSIS exe、MSI、ZIP）；macOS job 生成并上传 `SHA256SUMS-macos-x64.txt` / `SHA256SUMS-macos-arm64.txt`（对应架构 DMG、ZIP）。文件名带平台/架构后缀以避免多个 job 相互覆盖。
+   - 移除 `release.yml` 与 `sign-windows.yml` 中 MSI 的 `OpenBidKit_Yibiao` / `author=mark` / `copyright` 覆盖，MSI 统一使用 `client/package.json` 品牌（蚁创云智慧标书系统 / AntsClouds contributors）。
+   - 更新 `docs/CODE-SIGNING-POLICY.md`、`docs/BUILD.md` §2/§6/§7/§8、README「Code signing policy」：签名暂缓、保留未来 SignPath / `packaging/sign.ps1` 入口、校验和用法。
+
+3. **彻底移除 Gitee/AtomGit 镜像同步**
+   - 删除 `.github/workflows/sync-mirrors.yml`、`sync-releases.yml`；`.github/scripts/` 下 `sync-atomgit-git.mjs`、`sync-atomgit-release.mjs`、`sync-gitee-release.mjs`、`sync-secrets.ps1`、`setup-atomgit-runner.bat/.sh`、`release_download*.bat/.sh`（AtomGit 上传/下载辅助脚本）；删除 `docs/MIRROR-SYNC-CREDENTIALS.md`；移除 `release.yml` 的 `dispatch-code-mirrors`、`dispatch-mirror-releases` job 与 `actions: write` 权限。README 明确只发布 GitHub Release、不做同步。
+
+4. **README / 状态 / 审计索引**
+   - README 移除「Phase 0 尚未产出安装包」，改为 2026-12-26 生产化就绪修复阶段状态；构建表更新引擎内嵌方式；文档索引加入最新 `AUDIT-2026-12-26-FULL.md`、`RELEASE-READINESS-REVIEW-2026-12-18.md`、`DELIVERY-STATUS.md`、`PHASE6-REPORT.md`、`CODE-SIGNING-POLICY.md`、`BUILD.md`。
+
+5. **遥测 UUID 导出清理**
+   - 删除 tracked `analytics/scripts/exports/client-ids-2026-11-02.txt`；`.gitignore` 追加 `analytics/scripts/exports/`。
+   - 历史提交（最近一次涉及该文件的提交为 `1470928`，更早历史可能仍含）中的副本不会被本工作区删除改写；如需彻底清除需由仓库管理员另行用 `git filter-repo --path analytics/scripts/exports --invert-paths` 重写历史并强推、让 forks 重新同步。生成脚本 `analytics/scripts/export-client-ids.mjs` 仍在（输出目录已被忽略），执行前需人工确认是否需要。
+
+6. **SQL schema v47**
+   - 依据 `client/electron/services/sqliteDatabase.cjs` 的 v47 迁移（`migrateTechnicalPlanCodingImageConfig`：`html_image_optimization → coding_image_optimization`，删除 `use_mermaid_images` / `html_image_types` / `html_image_optimization`），将 `sql/workspace_schema.sql` 的 `PRAGMA user_version` 从 46 更新为 47、更新顶部版本说明；表中 `coding_image_optimization INTEGER NOT NULL DEFAULT 0` 定义已存在且旧列已不在目标结构。
+   - 新增 `packaging/check-schema-consistency.mjs` 并在 PR CI 中运行：校验 runtime `schemaVersion` 与 SQL `user_version` 一致、runtime migrations 含该版本、v47 列存在/旧列不存在/类型默认值一致。
+
+## 验证记录（本机，2026-12-26）
+
+- **Monitoring engine 本地构建（真实执行）**：`E:\Project\BidMonitor-AI\.venv\Scripts\python.exe packaging/monitor-engine/build.py` → exit 0，PyInstaller 6.22.3，产物 `packaging/monitor-engine/out/engine/engine.exe`（12,631,568 bytes），目录约 82.9 MB；产物目录在 `.gitignore` 中，未入库。该次直接调用 build.py；包装脚本在本次已做 `node --check`，其完整 `--platform win32 --arch x64` 运行未在收尾时限内二次执行。
+- `node --check client/scripts/prepare-monitor-engine.cjs` 通过；`client/package.json` JSON 解析通过。
+- 所有 `.github/workflows/*.yml` 用 PyYAML `safe_load` 解析通过（语法级，未在 GitHub Actions 实际运行）。
+- `packaging/check-schema-consistency.mjs` 运行通过（修复迁移条目正则后）；SQL schema 在 Python `sqlite3` 内存库 `executescript` 通过，`user_version=47`，含 `coding_image_optimization`。
+- `.venv` 中 PyInstaller 6.22.3 与 fastapi/uvicorn 可导入，未额外安装依赖；本机 `dotnet` 存在且 csproj 目标为 `net10.0`，但**未执行 dotnet build**。
+
+## 明确未验证 / 遗留
+
+- **GitHub Actions 端到端未运行**：release.yml / monitor-ci.yml / client-pr-ci.yml / sign-windows.yml 仅静态 YAML 解析；实际 runner 上的 pip 安装耗时、macOS 原生 PyInstaller 构建、`electron-builder` 打包、`sha256sum` 路径与上传未实测。
+- **macOS 本地无环境**：`dist:mac` 与 macOS 引擎构建（`engine` Mach-O、arm64/x64）未在本地验证，只写了配置与工作流；需在 macos-15-intel / macos-15 由 CI 验证。
+- **.NET build 未本地执行**：本机无 .NET 10 SDK 验证记录（未运行 `dotnet build openxmlhelper/...`），由新增 PR CI job 验证。
+- **`client/` 未执行 `npm ci` / `npm run build`**：工作区无 `client/node_modules`，收尾时限内未安装；渲染层与 Electron 代码本次未改动。
+- **Release 未实际发布**：未创建 tag、未跑 release workflow、未上传任何 Release 资产或签名请求。
+- P2 可选项未做：停用 analytics 路由/常量清理涉及上游 client 业务源码，按范围未改。

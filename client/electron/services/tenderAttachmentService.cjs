@@ -1,10 +1,11 @@
 /**
  * 招标文件附件直链抓取。
  *
- * 背景：监测引擎在采集详情时已把公告附件解析进 `projects.attachments`
- * （`[{name, url}]`，见 vendor/monitor/.../collectors/detail.py）。本模块把这层能力
- * 接到产品流程里：给定公告 key，向引擎取附件清单，把可直链下载的附件落到本地，
- * 再交给既有导入链（importTenderDocument）解析。
+ * 背景：监测引擎在抓取详情时会把公告附件归档到本地，并提供
+ * `GET /api/projects/{key}/attachments`（`{items:[{id,name,url,status,size,content_type,error}],root}`）
+ * 与 `GET /api/attachments/{attachment_id}/download`（原始二进制）。本模块把这层能力
+ * 接到产品流程里：给定公告 key，向引擎取附件清单，通过 sidecar 带会话 Cookie 下载到本地，
+ * 再交给既有导入链（importTenderDocument）解析。公告页直链下载仅作引擎清单为空时的兜底。
  *
  * 边界（必须明确告知用户，不要假装成功）：
  * - 只处理 **http/https 直链**；需要登录、验证码、短信验证或报名缴费后才能下载的附件，
@@ -39,11 +40,19 @@ function extensionOf(url) {
 function classifyAttachment(attachment) {
   const name = String(attachment?.name || '').trim();
   const url = String(attachment?.url || '').trim();
-  const base = { name: name || '未命名附件', url };
-  if (!/^https?:\/\//i.test(url)) {
+  const engineId = String(attachment?.id || '').trim();
+  // 保留引擎侧元数据（id/status/size/error），供下载与 UI 展示；直链兜底项没有 id。
+  const base = {
+    name: name || '未命名附件',
+    url,
+    ...(engineId ? { id: engineId, status: String(attachment?.status || ''), size: Number(attachment?.size || 0) } : {}),
+    ...(engineId && attachment?.error ? { engineError: String(attachment.error) } : {}),
+  };
+  if (!engineId && !/^https?:\/\//i.test(url)) {
     return { ...base, kind: 'unsupported', reason: '不是 http/https 直链，需人工打开原文查看' };
   }
-  const ext = extensionOf(url);
+  // 引擎归档项可能只有相对 URL 或没有扩展名 URL，此时从文件名推断扩展名。
+  const ext = extensionOf(url) || path.extname(name).toLowerCase();
   if (IMPORTABLE_EXTENSIONS.has(ext)) {
     return { ...base, kind: 'importable', extension: ext };
   }
@@ -54,13 +63,20 @@ function classifyAttachment(attachment) {
   return { ...base, kind: 'unknown', extension: ext };
 }
 
-/** 从引擎读取公告附件清单（引擎侧已解析好，这里不重复抓 HTML）。 */
+/**
+ * 从引擎读取公告附件清单（引擎侧已归档，这里不重复抓 HTML）。
+ * 引擎返回非 2xx（401/403/404/429/5xx）时 request 会抛错，调用方必须把错误暴露给用户，
+ * 不能静默当成「无附件」；只有成功且清单为空时，调用方才应回退到公告页 HTML 发现。
+ */
 async function fetchAttachmentList({ sidecar, noticeKey }) {
   const key = String(noticeKey || '').trim();
   if (!key) throw new Error('缺少公告标识');
-  const project = await sidecar.request('GET', `/api/projects/${encodeURIComponent(key)}`);
-  const attachments = Array.isArray(project?.attachments) ? project.attachments : [];
-  return attachments.map(classifyAttachment);
+  if (!sidecar?.request) throw new Error('监测引擎未就绪，无法读取附件清单');
+  const response = await sidecar.request('GET', `/api/projects/${encodeURIComponent(key)}/attachments`);
+  if (!response || !Array.isArray(response.items)) {
+    throw new Error('监测引擎返回的附件清单格式异常');
+  }
+  return response.items.map(classifyAttachment);
 }
 
 function safeFileName(name, fallbackExt) {
@@ -161,11 +177,24 @@ async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = ''
   return { path: file, bytes: buffer.length };
 }
 
+/** 通过引擎归档接口下载单个附件（带 Main 侧会话 Cookie）并写入 targetDir。 */
+async function downloadFromEngine({ attachment, targetDir, sidecar }) {
+  if (!attachment?.id) throw new Error('缺少附件标识');
+  const downloaded = await sidecar.downloadAttachment(attachment.id, { maxBytes: MAX_FILE_BYTES });
+  const buffer = Buffer.from(downloaded.buffer || []);
+  if (!buffer.length) throw new Error('下载到的文件为空');
+  fs.mkdirSync(targetDir, { recursive: true });
+  const ext = attachment.extension || extensionOf(attachment.url) || path.extname(String(attachment.name || '')).toLowerCase() || '.bin';
+  const file = path.join(targetDir, safeFileName(attachment.name, ext));
+  fs.writeFileSync(file, buffer);
+  return { path: file, bytes: buffer.length };
+}
+
 /**
  * 批量下载：逐个尝试，单个失败不影响其余，返回成功/失败清单。
  * 不并发（避免对同一站点造成压力）。
  */
-async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress, cookieHeader = '', cookieByHost = {}, referer = '' }) {
+async function downloadAttachments({ attachments = [], targetDir, fetchImpl = globalThis.fetch, onProgress, cookieHeader = '', cookieByHost = {}, referer = '', sidecar = null }) {
   const results = [];
   for (let index = 0; index < attachments.length; index += 1) {
     // 服务端重新分类：不信任渲染进程传来的 kind/extension（避免把压缩包伪装成可解析文件）。
@@ -176,6 +205,12 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
     }
     onProgress?.({ index, total: attachments.length, name: attachment.name });
     try {
+      // 引擎归档项优先走 `/api/attachments/{id}/download`：不依赖公告站点的 Cookie/直链，也不经过 Renderer。
+      if (attachment.id && sidecar?.downloadAttachment) {
+        const downloaded = await downloadFromEngine({ attachment, targetDir, sidecar });
+        results.push({ ...attachment, success: true, path: downloaded.path, bytes: downloaded.bytes, source: 'engine' });
+        continue;
+      }
       /**
        * H-5：优先用「该附件宿主」的 Cookie。没有对应宿主条目时不再回退到页面 Cookie，
        * 否则页面里的第三方外链附件仍会收到公告站点的会话凭据。
@@ -188,7 +223,7 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
         hostCookie = '';
       }
       const downloaded = await downloadOne({ attachment, targetDir, fetchImpl, cookieHeader: hostCookie, referer });
-      results.push({ ...attachment, success: true, path: downloaded.path, bytes: downloaded.bytes });
+      results.push({ ...attachment, success: true, path: downloaded.path, bytes: downloaded.bytes, source: 'direct' });
     } catch (error) {
       results.push({ ...attachment, success: false, reason: error?.message || String(error) });
     }
@@ -200,11 +235,10 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
 const DOC_LINK_RE = /href\s*=\s*["']([^"']+?\.(?:docx?|pdf|xlsx?|wps|zip|rar|txt))(?:\?[^"']*)?["']/gi;
 
 /**
- * 从公告页面自行解析附件链接（引擎不提供附件清单时的兜底）。
+ * 从公告页面自行解析附件链接（仅在引擎清单成功返回且为空时的兜底）。
  *
- * 为什么需要这层：上游工作台的 `/api/projects/{key}/detail` 明确返回 410
- * （"仅收录标题、原始链接和发布时间"），`projects.attachments` 实际恒为空。
- * 所以桌面端必须自己打开公告页找附件。
+ * 说明：部分公告尚未被引擎抓取正文/附件（清单为空），或引擎不可用；此函数直接读公告页 href。
+ * 引擎接口报错（403/404/429 等）时不应调用本函数来掩盖错误。
  */
 async function discoverAttachmentsFromPage({ pageUrl, fetchImpl = globalThis.fetch }) {
   const url = String(pageUrl || '').trim();
@@ -266,6 +300,7 @@ module.exports = {
   downloadAttachments,
   // 供验证脚本直接测试单文件路径（流式限长在 downloadOne 内）
   downloadOne,
+  downloadFromEngine,
   IMPORTABLE_EXTENSIONS,
   MAX_FILE_BYTES,
 };

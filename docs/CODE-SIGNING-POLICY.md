@@ -1,14 +1,33 @@
 # Code signing policy
 
-This project **is seeking free code signing through [SignPath Foundation](https://signpath.org/)**
-(application pending). Once approved:
+## Current status: signing paused (unsigned releases)
+
+**代码签名当前暂缓（unsigned）。** 经确认，现阶段所有 Windows / macOS 发布产物均为未签名构建，
+`release.yml` 显式设置 `CSC_IDENTITY_AUTO_DISCOVERY=false` 且不再调用 `sign-windows.yml`。
+用户在 Windows/macOS 上可能看到"未知发布者 / 无法验证开发者"提示，这是已知且已接受的临时状态。
+
+完整性校验：每次发布由各构建 job 生成校验和并上传到同一 GitHub Release：
+
+- `SHA256SUMS-windows-x64.txt`：Windows NSIS 安装包（`*.exe`）、MSI、便携 ZIP；
+- `SHA256SUMS-macos-x64.txt` / `SHA256SUMS-macos-arm64.txt`：对应架构的 DMG 与 ZIP。
+
+下载后校验：Windows（Git Bash）`sha256sum -c SHA256SUMS-windows-x64.txt`；macOS
+`shasum -a 256 -c SHA256SUMS-macos-arm64.txt`。校验和只证明文件与发布时一致，不替代代码签名。
+
+未来启用入口（用户批准后）：保留的手工工作流 `.github/workflows/sign-windows.yml`（SignPath）与
+`packaging/sign.ps1`（本地证书），届时需从 `release.yml` 移除 unsigned 开关并恢复签名发布步骤。
+
+## SignPath application (future entry, paused)
+
+This project **intends to seek free code signing through [SignPath Foundation](https://signpath.org/)**
+(application paused with signing). Once approved and re-enabled:
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 > [SignPath Foundation](https://signpath.org).
 
-Until then, Windows installers are **unsigned** and Windows may show the "unknown publisher"
-prompt. Every release also publishes SHA-256 checksums so users can verify what they downloaded.
-See [docs/BUILD.md](BUILD.md) §7 for the local signing procedure (`packaging/sign.ps1`).
+Windows and macOS artifacts are currently **unsigned**; see the status section above. Every release
+publishes SHA-256 checksums (`SHA256SUMS-*.txt`) so users can verify what they downloaded.
+See [docs/BUILD.md](BUILD.md) §7 for the future local signing procedure (`packaging/sign.ps1`).
 
 ## What is signed
 
@@ -16,8 +35,13 @@ See [docs/BUILD.md](BUILD.md) §7 for the local signing procedure (`packaging/si
 | --- | --- | --- |
 | Windows NSIS installer (`AntsClouds-*-win-x64.exe`) | Yes (once approved) | GitHub Actions, `sign-windows.yml` |
 | Windows app executable (`蚁创云智慧标书系统.exe`) | Yes (once approved) | GitHub Actions, `sign-windows.yml` |
-| Portable ZIP (contains the signed app executable) | Covered via its signed executable | GitHub Actions |
-| macOS / Linux artifacts | Not covered by this policy | GitHub Actions |
+| Windows MSI / portable ZIP | Currently unsigned | GitHub Actions, `release.yml` |
+| macOS artifacts (DMG/ZIP, x64 & arm64) | Not signed (signing paused); integrity via `SHA256SUMS-macos-*.txt` | GitHub Actions, `release.yml` |
+| Linux artifacts | Not covered by this policy | — |
+
+Brand note: all Windows installers (NSIS / MSI / ZIP) now use the `client/package.json` brand
+(`蚁创云智慧标书系统` / publisher `AntsClouds contributors`); the previous MSI-only upstream brand
+override (`OpenBidKit_Yibiao` / `mark`) has been removed from `release.yml` and `sign-windows.yml`.
 
 Third-party OSS components bundled with the app (Electron/Chromium, Node.js, native
 libraries, the vendored OpenBidKit and BidMonitor-AI code) are included as System Libraries
@@ -40,7 +64,7 @@ team members with access to SignPath and the source repository.
 
 ## Signing process
 
-1. A release tag (`v*`) or manual `sign-windows.yml` run builds the Windows artifacts on
+0. (Future, after signing is re-enabled) A release tag (`v*`) or manual `sign-windows.yml` run builds the Windows artifacts on
    GitHub-hosted runners from the tagged commit.
 2. Unsigned artifacts are uploaded as a GitHub Actions artifact and submitted to SignPath
    (`signpath/github-action-submit-signing-request`).

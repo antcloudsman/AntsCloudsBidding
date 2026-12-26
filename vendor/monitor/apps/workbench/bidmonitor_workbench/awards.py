@@ -290,7 +290,28 @@ def _entry_from_row(row, headers):
             'amount_warnings': _amount_warnings(amount_raw, kind, extra)}
 
 
-def parse_zcy_detail(detail, item=None):
+def _detail_url(source, article_id, parent_id=''):
+    """Build the public detail URL for ``source`` (never cross-source)."""
+    spec = SOURCES.get(source) or SOURCES['zhejiang']
+    path = 'portal/detail' if spec.get('warmup') else 'site/detail'
+    url = spec['base'].rstrip('/') + '/' + path + '?' + urlencode({'articleId': str(article_id or '')})
+    if parent_id:
+        url += '&' + urlencode({'parentId': parent_id})
+    return url
+
+
+def _redact_content(value, limit=200000):
+    """Redact PII in stored notice body while preserving line structure."""
+    text = str(value if value is not None else '')
+    text = _CONTACT_LABEL_RE.sub('[已脱敏]', text)
+    text = _ID_CARD_RE.sub('[已脱敏]', text)
+    text = _EMAIL_RE.sub('[已脱敏]', text)
+    text = _MOBILE_RE.sub('[已脱敏]', text)
+    text = _LANDLINE_RE.sub('[已脱敏]', text)
+    return text[:limit]
+
+
+def parse_zcy_detail(detail, item=None, source='zhejiang'):
     """Normalize one ZCY detail payload (HTML content) into a notice + winners."""
     item = item or {}
     detail = detail or {}
@@ -334,9 +355,7 @@ def parse_zcy_detail(detail, item=None):
     published_at = _iso_from_ms(detail.get('publishDate') or item.get('publishDate'))
     notice_kind = item.get('pathName') or detail.get('announcementType') or '中标（成交）结果公告'
     article_id = detail.get('articleId') or item.get('articleId') or ''
-    url = ZHEJIANG_BASE + 'site/detail?' + urlencode({'articleId': article_id})
-    if item.get('parentId'):
-        url += '&' + urlencode({'parentId': item['parentId']})
+    url = _detail_url(source, article_id, item.get('parentId') or '')
     warnings = [{'supplier': entry.get('supplier', ''), 'code': code}
                 for entry in entries for code in (entry.get('amount_warnings') or [])]
     return {
@@ -559,7 +578,7 @@ class AwardStore:
                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                        (notice_id, source, parsed['title'], parsed['url'], parsed['project_code'],
                         parsed['project_name'], parsed['purchaser'], parsed['agency'], parsed['published_at'],
-                        parsed['notice_kind'], parsed['content'], minimized_raw,
+                        parsed['notice_kind'], _redact_content(parsed.get('content') or ''), minimized_raw,
                         'parsed' if entries else 'no_award_data', _stamp()))
             for seq, entry in enumerate(entries, 1):
                 supplier = entry['supplier']
@@ -586,6 +605,32 @@ class AwardStore:
                     db.execute('UPDATE award_notices SET raw_json=? WHERE id=?', (minimized, row['id']))
                     changed += 1
         return {'scanned': len(rows), 'sanitized': changed}
+
+    def repair_legacy_notices(self):
+        """Fix legacy Guizhou detail URLs and redact PII in stored content bodies."""
+        from urllib.parse import parse_qs
+        changed_url, changed_content = 0, 0
+        with self.connection() as db:
+            rows = db.execute(
+                'SELECT id,source,url,content FROM award_notices').fetchall()
+            for row in rows:
+                url = row['url'] or ''
+                updates, args = [], []
+                if row['source'] == SOURCES['guizhou']['name'] and '/portal/detail' not in url:
+                    query = parse_qs(urlsplit(url).query)
+                    article_id = (query.get('articleId') or [''])[0]
+                    if article_id:
+                        fixed = _detail_url('guizhou', article_id, (query.get('parentId') or [''])[0])
+                        if fixed != url:
+                            updates.append('url=?'); args.append(fixed); changed_url += 1
+                content = row['content'] or ''
+                cleaned = _redact_content(content)
+                if cleaned != content:
+                    updates.append('content=?'); args.append(cleaned); changed_content += 1
+                if updates:
+                    db.execute('UPDATE award_notices SET ' + ','.join(updates) + ' WHERE id=?',
+                               (*args, row['id']))
+        return {'scanned': len(rows), 'url_fixed': changed_url, 'content_sanitized': changed_content}
 
     def _filters(self, q='', supplier='', purchaser='', date_from='', date_to='', project_code=''):
         clauses, args = [], []
@@ -813,8 +858,14 @@ class AwardFetcher:
             raise
         status = int(getattr(response, 'status_code', 0) or 0)
         if status in (402, 403, 429):
-            self._rate_limit(host, status, _response_header(response, 'Retry-After'), base_cooldown=300)
-        response.raise_for_status()
+            session.close()
+            self._rate_limit(host, status, _response_header(response, 'Retry-After'),
+                             base_cooldown=RATE_LIMIT_DEFAULT_COOLDOWN.get(status, 120))
+        try:
+            response.raise_for_status()
+        except Exception:
+            session.close()
+            raise
         self._guizhou_session = session
         self._guizhou_last_request = time.monotonic()
         return session
@@ -848,7 +899,7 @@ class AwardFetcher:
         if status in (402, 403, 429):
             self._reset_guizhou_session()
             self._rate_limit(host, status, _response_header(response, 'Retry-After'),
-                             base_cooldown=300 if status in (402, 403) else 120)
+                             base_cooldown=RATE_LIMIT_DEFAULT_COOLDOWN.get(status, 120))
         if status == 401:
             self._reset_guizhou_session()
             raise ValueError(f'Award source returned HTTP 401 for {host}')
@@ -1069,6 +1120,7 @@ def collect_awards(store, fetcher=None, *, source='zhejiang', keyword='', start=
         state['last_run_at'] = _stamp()
         for page in range(int(state['next_page']), int(state['next_page']) + max_pages):
             state['_active_page'] = page
+            state.pop('failed_at_page', None)
             try:
                 data = fetcher.category(source, category=category, page=page, page_size=page_size,
                                         keyword=keyword, start=state.get('window_start') or '',
@@ -1111,7 +1163,7 @@ def collect_awards(store, fetcher=None, *, source='zhejiang', keyword='', start=
                     continue
                 try:
                     detail = fetcher.detail(source=source, article_id=article_id)
-                    parsed = parse_zcy_detail(detail, item)
+                    parsed = parse_zcy_detail(detail, item, source=source)
                     if parsed.get('published_at'):
                         parsed_date = str(parsed['published_at'])[:10]
                         if parsed_date > str(state.get('watermark') or ''):
@@ -1137,9 +1189,23 @@ def collect_awards(store, fetcher=None, *, source='zhejiang', keyword='', start=
                         return _abort_report(report, store, scope, state, error, source=source,
                                              category=category, keyword=keyword, purchaser=purchaser,
                                              article_id=str(article_id), progress=progress)
-                    # keep collecting other notices, report per-item failure
                     report['errors'].append({'articleId': article_id, 'error': f'{type(error).__name__}: {error}'[:300]})
+                    failed = state.setdefault('failed_items', [])
+                    if str(article_id) not in failed:
+                        failed.append(str(article_id))
+                    state['failed_at_page'] = page
             state.pop('_active_page', None)
+            page_failed = state.get('failed_at_page') == page
+            if page_failed:
+                # Keep the cursor on this page so failed items are retried next round.
+                state['next_page'] = page
+                state['exhausted'] = False
+                _save_collect_state(store, scope, state, source=source, category=category,
+                                    keyword=keyword, purchaser=purchaser)
+                break
+            if state.get('failed_items'):
+                state.pop('failed_items', None)
+            state.pop('failed_at_page', None)
             finished = len(rows) < page_size or bool(total and page * page_size >= total)
             if finished:
                 state['exhausted'] = True

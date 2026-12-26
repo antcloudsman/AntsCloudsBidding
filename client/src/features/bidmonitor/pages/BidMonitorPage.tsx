@@ -121,7 +121,10 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     let disposed = false;
     void bridge.getStatus().then((next) => {
       if (!disposed) setStatus(next);
-    }).catch(() => undefined);
+    }).catch((error) => {
+      if (disposed) return;
+      showToast(error instanceof Error ? error.message : '读取监测引擎状态失败', 'error');
+    });
     const unsubscribe = bridge.onStatus((next) => {
       if (!disposed) setStatus(next);
     });
@@ -161,8 +164,11 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
     if (!bridge || !ready) return;
     void bridge.getMeta().then((next) => {
       if (mountedRef.current) setMeta(next);
-    }).catch(() => undefined);
-  }, [bridge, ready]);
+    }).catch((error) => {
+      if (!mountedRef.current) return;
+      showToast(error instanceof Error ? error.message : '读取监测引擎元信息失败', 'error');
+    });
+  }, [bridge, ready, showToast]);
 
   /**
    * S7-04：搜索请求序号。旧请求（慢响应）晚到时会覆盖新结果，
@@ -209,8 +215,12 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       showToast('这条公告没有原始链接', 'info');
       return;
     }
-    const outcome = await bridge.openOriginal(notice.url);
-    if (!outcome.success) showToast(outcome.message || '打开原文失败', 'error');
+    try {
+      const outcome = await bridge.openOriginal(notice.url);
+      if (!outcome?.success) showToast(outcome?.message || '打开原文失败', 'error');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '打开原文失败', 'error');
+    }
   };
 
   const loadProjects = useCallback(async () => {

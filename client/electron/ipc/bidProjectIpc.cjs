@@ -154,28 +154,48 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
     const noticeKey = String(project.sourceKey || '').trim();
     const pageUrl = String(payload.pageUrl || project.url || '').trim();
 
-    // 1) 先问引擎。上游工作台的 detail 接口固定 410（只存标题与链接），
-    //    attachments 通常为空，因此这里拿到空清单属于正常情况。
+    // 1) 先问引擎归档清单：GET /api/projects/{key}/attachments（{items,root}）。
+    //    引擎明确报错（401/403/404/429/5xx）时直接返回失败，绝不静默吞成「无附件」；
+    //    只有接口成功且 items 为空时，才回退到公告页 HTML/渲染发现。
     let engineAttachments = [];
+    let engineListError = '';
+    let engineListed = false;
     if (noticeKey) {
+      const sidecar = getBidMonitorSidecar?.();
+      if (!sidecar) {
+        return { success: false, source: 'engine', message: '监测引擎未就绪，无法读取附件清单，请先启动监测引擎后重试' };
+      }
       try {
-        const sidecar = getBidMonitorSidecar?.();
-        if (sidecar) engineAttachments = await fetchAttachmentList({ sidecar, noticeKey });
-      } catch {
-        engineAttachments = [];
+        engineAttachments = await fetchAttachmentList({ sidecar, noticeKey });
+        engineListed = true;
+      } catch (error) {
+        engineListError = error?.message || String(error);
+      }
+      if (engineListError) {
+        return {
+          success: false,
+          source: 'engine',
+          attachments: [],
+          importableCount: 0,
+          message: `读取监测引擎附件清单失败：${engineListError}`,
+        };
       }
     }
     if (engineAttachments.length) {
+      const importableCount = engineAttachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length;
+      const pendingCount = engineAttachments.filter((item) => item.status && item.status !== 'done').length;
       return {
         success: true,
         source: 'engine',
         attachments: engineAttachments,
-        importableCount: engineAttachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length,
-        message: `找到 ${engineAttachments.length} 个附件`,
+        importableCount,
+        message: pendingCount
+          ? `找到 ${engineAttachments.length} 个附件（其中 ${pendingCount} 个引擎尚未归档完成，暂不能下载）`
+          : `找到 ${engineAttachments.length} 个附件`,
       };
     }
 
-    // 2) 静态解析：直接读 HTML 里的 href（快，无需渲染）
+    // 2) 引擎清单成功但为空（或项目没有 sourceKey，未经引擎收录）：静态解析公告页 HTML
     if (!pageUrl) return { success: false, message: '该项目没有公告链接，无法解析附件' };
     const discovered = await discoverAttachmentsFromPage({ pageUrl });
     if (discovered.attachments.length) {
@@ -244,6 +264,8 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       cookieHeader: ctx.cookieHeader || '',
       cookieByHost: ctx.cookieByHost || {},
       referer: ctx.referer || String(project.url || ''),
+      // 引擎归档项（带 id）走 /api/attachments/{id}/download；直链兜底项忽略 sidecar。
+      sidecar: getBidMonitorSidecar?.() || null,
     });
     const downloadedPaths = results.filter((item) => item.success && item.path).map((item) => item.path);
 
