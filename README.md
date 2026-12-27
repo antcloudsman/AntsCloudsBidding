@@ -65,7 +65,7 @@ AntsCloudsBidding/
 
 ## 构建与运行
 
-> 当前状态（2026-12-27，v0.1.3）：**v0.1.3** 是当前最新正式 Release（unsigned；含 P2 收尾、NSIS per-user 安装修复与 UUID 历史重写；tag `v0.1.3` 指向重写后 main `104b4aa`，17 个资产、无 MSI）：https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.3 。v0.1.0、v0.1.1 因冻结引擎缺少 uvicorn 已撤回删除；v0.1.2 为前一版可用 unsigned 版本（历史已重写，旧文档中 `ba33982` 等 pre-rewrite 哈希不再可寻址）。**代码签名暂缓**（unsigned，获批后补）；每个 Release 附带 `SHA256SUMS-*.txt` 供校验（MSI 暂不发布）。Windows 宿主机已完成 v0.1.3 默认 per-user 安装、启动、监测页与冻结引擎健康验收；macOS 真机验收待用户后续执行。[docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) 仅是 2026-12-15 / `e6c57c4` 的历史快照，不代表当前 HEAD。
+> 当前状态（2026-12-27，v0.1.3）：**v0.1.3** 是当前唯一保留的正式 Release（unsigned；含 P2 收尾、NSIS per-user 安装修复与 UUID 历史重写；tag `v0.1.3` 指向重写后 main `104b4aa`，17 个资产、无 MSI）：https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.3 。v0.1.0、v0.1.1 因冻结引擎缺少 uvicorn 已撤回删除；v0.1.2 在历史重写后触发部分重建导致资产/manifest 混版，已一并撤回删除（旧文档中 `ba33982` 等 pre-rewrite 哈希不再可寻址）。**代码签名暂缓**（unsigned，获批后补）；每个 Release 附带 `SHA256SUMS-*.txt` 供校验（MSI 暂不发布）。Windows 宿主机已完成 v0.1.3 默认 per-user 安装、启动、监测页与冻结引擎健康验收；macOS 真机验收待用户后续执行。[docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) 仅是 2026-12-15 / `e6c57c4` 的历史快照，不代表当前 HEAD。
 
 | 子系统 | 入口 | 说明 |
 | --- | --- | --- |

@@ -142,6 +142,8 @@
 ### CI 记录
 - PR #4 Client & OpenXML `52073408890` success；Monitor Engine PR `52073408990` success（monitor-ubuntu/windows + linux PyInstaller smoke）。
 - main monitor `52074357264` 首次 Windows temp cleanup flake 失败，`--failed` 重跑 success；tag v0.1.3 Monitor `52075588296` Windows 两次出现同类 temp 清理 flake（history rewrite/强制 tag 触发），代码测试本身相关集合通过；后续 main 已做测试清理容错（不改发布二进制）。Release `52075588327` 全 job success。
+- main 后续提交 `3ad415b` 的 Monitor Engine Checks `52079681472` **全 job success**（包含 Windows 测试清理容错）。
+- v0.1.2 因历史重写后 tag 强推触发部分重建（mac arm64 job cancelled），导致 Release 资产/manifest 混版，已于 2026-12-27 撤回删除；当前 Release 仅保留 v0.1.3。
 
 ## v0.1.3 P2 治理收尾（2026-12-27，分支 `feat/v0.1.3-p2`）
 
