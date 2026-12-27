@@ -16,6 +16,7 @@ export type BidProjectStage =
 export interface BidProject {
   projectId: string;
   sourceEngine: string;
+  /** 引擎公告主键：建档时写入 = 公告的 notice.id（不是 url）；列表 key/勾选键均以它为准。 */
   sourceKey: string;
   title: string;
   url: string;
@@ -133,17 +134,25 @@ export interface TenderImpactResult {
 export interface TenderAttachment {
   name: string;
   url: string;
-  /** 引擎归档附件 id（来自 GET /api/projects/{key}/attachments 的 items[].id）；直链兜底发现项无此字段。 */
+  /**
+   * 引擎归档附件 id（来自 GET /api/projects/{key}/attachments 的 items[].id）；直链兜底发现项无此字段。
+   * UI 列表 key 与勾选键取 `id || url`：引擎条目优先 id（同一 URL 可对应多个归档项），兜底项才用 url。
+   */
   id?: string;
-  /** 引擎归档状态：done=可下载；pending/running/failed 等暂不可下载；直链兜底项无此字段。 */
+  /** 引擎归档状态：仅 done=可下载/可解析；pending/running 等（kind=pending）与 failed（kind=failed）均不可下载；直链兜底项无此字段。 */
   status?: string;
   /** 引擎归档大小（字节）。 */
   size?: number;
-  /** 引擎侧最近一次归档失败原因。 */
+  /** 引擎侧最近一次归档失败原因（原样保留，UI 与 reason 一并展示）。 */
   engineError?: string;
-  /** importable=可直接解析；ignored=压缩包/图片；unsupported=非直链；unknown=未知扩展名（仍尝试） */
-  kind: 'importable' | 'ignored' | 'unsupported' | 'unknown';
+  /**
+   * importable=可直接解析（引擎项必须 status=done）；ignored=压缩包/图片；unsupported=非直链；
+   * unknown=未知扩展名（仍尝试，引擎项同样要求 status=done）；pending=引擎尚未归档完成；
+   * failed=引擎归档失败。pending/failed 均不可下载、不可 importable。
+   */
+  kind: 'importable' | 'ignored' | 'unsupported' | 'unknown' | 'pending' | 'failed';
   extension?: string;
+  /** 不可下载/不解析的原因（pending/failed 会带引擎状态或 engineError，供 UI 直接展示）。 */
   reason?: string;
   /** 下载来源：engine=经引擎 /api/attachments/{id}/download（带会话 Cookie）；direct=公告页直链兜底。 */
   source?: 'engine' | 'direct';

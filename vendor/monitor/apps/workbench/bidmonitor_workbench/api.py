@@ -285,21 +285,40 @@ def create_app(db_path=None, security=None, *, library_read_only=False, external
             previous, advanced = None, time.monotonic()
             directory = Path(store.db_path).parent
             while not monitor_stop.is_set():
-                job = collector.snapshot()
-                schedule = collector.schedule_snapshot()
-                progress = (job.get('started_at'), job.get('completed'))
-                if progress != previous or not job['running']:
-                    previous, advanced = progress, time.monotonic()
-                payload = {'at':time.time(),'disk_free_bytes':shutil.disk_usage(directory).free,
-                           'scheduler_alive':bool(collector.scheduler and collector.scheduler.is_alive()),
-                           'continuous_enabled':bool(schedule['enabled'] and schedule['continuous']),
-                           'collection':job,'collection_stalled':job['running'] and time.monotonic()-advanced>1200}
                 try:
-                    temporary = directory / 'health.json.tmp'
-                    temporary.write_text(json.dumps(payload,ensure_ascii=False))
-                    temporary.replace(directory / 'health.json')
+                    job = collector.snapshot()
+                    schedule = collector.schedule_snapshot()
+                    progress = (job.get('started_at'), job.get('completed'))
+                    if progress != previous or not job['running']:
+                        previous, advanced = progress, time.monotonic()
+                    try:
+                        disk_free = shutil.disk_usage(directory).free
+                    except OSError:
+                        # The temp/test directory (or data volume) may vanish
+                        # during shutdown; never let the heartbeat thread warn.
+                        if monitor_stop.is_set() or not directory.exists():
+                            break
+                        disk_free = None
+                    payload = {'at':time.time(),'disk_free_bytes':disk_free,
+                               'scheduler_alive':bool(collector.scheduler and collector.scheduler.is_alive()),
+                               'continuous_enabled':bool(schedule['enabled'] and schedule['continuous']),
+                               'collection':job,'collection_stalled':job['running'] and time.monotonic()-advanced>1200}
+                    try:
+                        temporary = directory / 'health.json.tmp'
+                        temporary.write_text(json.dumps(payload,ensure_ascii=False))
+                        temporary.replace(directory / 'health.json')
+                    except OSError:
+                        if monitor_stop.is_set() or not directory.exists():
+                            break
+                        logging.getLogger('bidmonitor.ops').exception('heartbeat_write_failed')
                 except OSError:
-                    logging.getLogger('bidmonitor.ops').exception('heartbeat_write_failed')
+                    if monitor_stop.is_set():
+                        break
+                    logging.getLogger('bidmonitor.ops').exception('heartbeat_failed')
+                except Exception:
+                    if monitor_stop.is_set():
+                        break
+                    logging.getLogger('bidmonitor.ops').exception('heartbeat_failed')
                 monitor_stop.wait(30)
         monitor = threading.Thread(target=heartbeat,daemon=True,name='workbench-health')
         monitor.start()

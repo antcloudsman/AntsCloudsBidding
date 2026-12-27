@@ -1,9 +1,8 @@
 name: 更新 Star History
 
 on:
-  schedule:
-    # 每周日北京时间 10:23（UTC 02:23）执行，避开整点高峰。
-    - cron: '23 2 * * 0'
+  # 定时调度已暂停（v0.1.3 P2）：历史定时运行持续失败，且 README 未展示该图表。
+  # 仅保留手动触发（workflow_dispatch）；修复 token/权限后再评估恢复每周日 10:23（UTC 02:23）调度。
   workflow_dispatch:
 
 permissions:

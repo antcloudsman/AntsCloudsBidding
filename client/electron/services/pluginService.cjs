@@ -4,11 +4,8 @@ const https = require('https');
 const AdmZip = require('adm-zip');
 const { createPluginContext } = require('./pluginContext.cjs');
 
-// 【整合差异】插件市场服务器已下线（保留前端模块与本地插件管理，仅停用远程市场）。
-// 后期替换为本产品独立的插件服务器后，把下面两个 URL 改回自身端点即可恢复。
-// 原值：https://analytics.agnet.top/plugins
-const PLUGIN_MARKET_URL = '';
-const PLUGIN_DOWNLOAD_URL = PLUGIN_MARKET_URL ? `${PLUGIN_MARKET_URL}/download` : '';
+// 【整合差异】远程插件市场已停用（保留本地插件管理）：不再配置或访问任何上游市场/下载端点。
+// 后期如接入本产品独立的插件服务器，在此新增自身端点并恢复 fetchAvailablePlugins/recordPluginDownload。
 const PLUGIN_STATE_FILE = 'plugin-states.json';
 
 /** 比较正式版版本号，返回值大于 0 表示前者版本更高。 */
@@ -192,35 +189,7 @@ class PluginService {
    */
   async fetchAvailablePlugins() {
     // 【整合差异】市场服务器已下线，返回空列表（本地插件管理不受影响）。
-    if (!PLUGIN_MARKET_URL) {
-      return [];
-    }
-    // 使用缓存，5分钟内不重复请求
-    const now = Date.now();
-    if (this.marketCache.length > 0 && now - this.marketCacheTime < 5 * 60 * 1000) {
-      return this.marketCache;
-    }
-
-    return new Promise((resolve, reject) => {
-      https.get(PLUGIN_MARKET_URL, (res) => {
-        let data = '';
-        res.on('data', (chunk) => { data += chunk; });
-        res.on('end', () => {
-          try {
-            const json = JSON.parse(data);
-            if (json.code === 0 && json.plugins) {
-              this.marketCache = json.plugins;
-              this.marketCacheTime = now;
-              resolve(json.plugins);
-            } else {
-              reject(new Error('插件市场响应格式错误'));
-            }
-          } catch (error) {
-            reject(error);
-          }
-        });
-      }).on('error', reject);
-    });
+    return [];
   }
 
   /**
@@ -358,19 +327,8 @@ class PluginService {
    */
   recordPluginDownload(pluginId) {
     // 【整合差异】市场服务器已下线，跳过下载上报。
-    if (!PLUGIN_DOWNLOAD_URL) {
-      return;
-    }
-    const body = JSON.stringify({ id: pluginId });
-    const request = https.request(PLUGIN_DOWNLOAD_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(body),
-      },
-    }, (response) => response.resume());
-    request.on('error', () => {});
-    request.end(body);
+    void pluginId;
+    return;
   }
 
   /**

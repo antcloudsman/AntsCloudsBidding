@@ -8,7 +8,7 @@
   <img src="docs/assets/brand/icon-1024.png" alt="AntsClouds Bidding System" width="128">
 </p>
 
-> 注：仓库内图标为**占位图**，正式品牌图标待后续设计替换（见 [docs/BRAND.md](docs/BRAND.md)）。
+> 品牌资源位于 `docs/assets/brand/`（`icon-1024.png`、`logomark.svg`），命名与视觉规范见 [docs/BRAND.md](docs/BRAND.md)。
 
 ---
 
@@ -65,7 +65,7 @@ AntsCloudsBidding/
 
 ## 构建与运行
 
-> 当前状态（2026-12-26）：已脱离 Phase 0，进入**生产化就绪修复阶段**——壳侧 24 项审查闭环与 Phase 6 交付已完成，可产出安装包；2026-12-26 全量审计（[docs/AUDIT-2026-12-26-FULL.md](docs/AUDIT-2026-12-26-FULL.md)）发现的发布/平台/外围问题正在按任务清单关闭。**发布仍为 unsigned（未签名）构建**，签名暂缓、获批后补；每个 Release 附带 `SHA256SUMS-*.txt` 供校验。真实状态与未关闭项以 [docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md)、[docs/PHASE6-REPORT.md](docs/PHASE6-REPORT.md) 与最新审计为准。
+> 当前状态（2026-12-27，v0.1.3 P2 修复阶段）：**v0.1.2** 是当前保留的正式 Release（首个内置引擎可正常启动的 unsigned 版本；tag `v0.1.2` → `ba33982`，17 个资产、无 MSI）；v0.1.0、v0.1.1 因冻结引擎缺少 uvicorn 已撤回删除。当前分支 `feat/v0.1.3-p2` 正在做 P2 治理/文档/analytics 停用路由清理，**尚未发布 v0.1.3**；最终验证记录、commit 与发布地址由 lead 在发布后补入 [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) 的「v0.1.3」章节。**发布仍为 unsigned（未签名）构建**，签名暂缓、获批后补；每个 Release 附带 `SHA256SUMS-*.txt` 供校验（MSI 暂不发布）。[docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) 仅是 2026-12-15 / `e6c57c4` 的历史快照，不代表当前 HEAD。
 
 | 子系统 | 入口 | 说明 |
 | --- | --- | --- |
@@ -78,20 +78,25 @@ AntsCloudsBidding/
 
 ---
 
-## 文档
+## 文档（权威索引）
+
+状态与验证以以下文档为准，按优先级：`PROD-READINESS-FIXES-2026-12-26.md`（最新状态与发布核验）→ `PRE-RELEASE-AUDIT-2026-12-26.md`（发布前审计及 v0.1.3 关闭记录）→ `AUDIT-2026-12-26-FULL.md`（全量审计基线）。
 
 | 文档 | 内容 |
 | --- | --- |
 | [docs/AUDIT-2026-12-26-FULL.md](docs/AUDIT-2026-12-26-FULL.md) | 最新全量审计（P0/P1/P2 分级与取证）；生产化修复的输入 |
-| [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) | 生产化修复记录：已落盘项、验证证据、未验证项与遗留 |
+| [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) | **当前权威状态**：生产化修复记录、v0.1.2 发布核验、v0.1.3 P2 关闭项与待 lead 填写的最终验证/发布位置 |
+| [docs/PRE-RELEASE-AUDIT-2026-12-26.md](docs/PRE-RELEASE-AUDIT-2026-12-26.md) | 发布前联合复审报告及 v0.1.3 P2 关闭记录 |
 | [docs/RELEASE-READINESS-REVIEW-2026-12-18.md](docs/RELEASE-READINESS-REVIEW-2026-12-18.md) | 发布就绪复核（历史基线） |
-| [docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) | 交付状态、已闭环审查项与已知限制 |
+| [docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) | 历史交付快照（2026-12-15 / `e6c57c4`，不代表当前 HEAD） |
 | [docs/PHASE6-REPORT.md](docs/PHASE6-REPORT.md) | Phase 6 报告（最终阶段交付） |
 | [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md) | 代码签名政策：当前 unsigned 暂缓、未来 SignPath 入口与校验和说明 |
 | [docs/BUILD.md](docs/BUILD.md) | 构建、打包与监测引擎内嵌说明 |
+| [docs/PRIVACY.md](docs/PRIVACY.md) | 隐私政策与已停用的联网项（模型信息查询、插件市场、打赏） |
+| [analytics/README.md](analytics/README.md) | Analytics Worker/Dashboard 说明；公开 `/model-info`、`/plugins`、`/plugins/download` 已停用 |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | 整合可行性分析：两侧能力对照、三条路线取舍、六大风险与对策 |
 | [docs/INTEGRATION_PLAN.md](docs/INTEGRATION_PLAN.md) | 开发计划：目标架构、领域模型（`bid_project`）、分阶段实施、代码锚点 |
-| [docs/BRAND.md](docs/BRAND.md) | 品牌规范：命名、图标（占位）、色板、视觉注入点 |
+| [docs/BRAND.md](docs/BRAND.md) | 品牌规范：命名、图标、色板、视觉注入点 |
 
 ---
 
@@ -119,7 +124,7 @@ AntsCloudsBidding/
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 - 当前状态：**代码签名暂缓（unsigned build）**，Windows/macOS 发布产物均未签名，系统可能提示"未知发布者"；这是经确认的临时状态。SignPath 申请材料与手工签名工作流保留作为未来入口，获批后再启用。每个 Release 随附 `SHA256SUMS-windows-x64.txt`、`SHA256SUMS-macos-x64.txt`、`SHA256SUMS-macos-arm64.txt` 供下载后校验完整性。详见 [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md)。
-- 本仓库**只发布 GitHub Release**；已彻底移除 Gitee / AtomGit / 镜像 Release 同步工作流与脚本（用户明确不做同步），也不再保留相关密钥配置文档。
+- 本仓库**只发布 GitHub Release**，不做 Gitee / AtomGit / 镜像 Release 同步。`sync-mirrors.yml`、`sync-releases.yml` 等工作流、镜像凭据文档与大部分同步脚本已在生产化修复中删除；v0.1.3 P2 又补删了此前遗漏的 R2 发布脚本（`.github/scripts/publish-r2-release.mjs`）、AtomGit 上传脚本（`tools/upload_atomgit_release.py`）与遥测 UUID 导出脚本（`analytics/scripts/export-client-ids.mjs`）。Git 历史中仍可能检出旧脚本与旧导出物，本轮未重写历史。
 - 团队角色：
   - Committers and reviewers: [antcloudsman](https://github.com/antcloudsman)
   - Approvers: [antcloudsman](https://github.com/antcloudsman)

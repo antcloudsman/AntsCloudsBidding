@@ -1,5 +1,5 @@
 // 用 Electron 的 printToPDF 把 brochure.html 输出为 A4 PDF，并输出每页溢出检查报告。
-// 运行：& "E:\Project\AntsCloudsBidding\client\node_modules\electron\dist\electron.exe" docs/marketing/render-pdf.cjs
+// 运行：& "client\node_modules\electron\dist\electron.exe" docs/marketing/render-pdf.cjs
 const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');

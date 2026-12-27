@@ -10,13 +10,13 @@ import { handleAdminIpBlocks, handlePublicIpBlocks } from './routes/ipBlocks.js'
 import { handleAdminVersionBlocks } from './routes/versionBlocks.js';
 import { handleLatest } from './routes/latest.js';
 import { handleLicenseActivate, handleLicenseConfig, handleOfflineLicense } from './routes/license.js';
-import { handleAdminModelInfoCache, handleAdminModelInfoOverride, handlePublicModelInfo } from './routes/modelInfo.js';
+import { handleAdminModelInfoCache, handleAdminModelInfoOverride } from './routes/modelInfo.js';
 import { handleAdminNotice, handlePublicNotice, handlePublicNoticeDelivered, handlePublicNoticeLatest, handlePublicNotices } from './routes/notice.js';
 import { handleOverview } from './routes/overview.js';
 import { handleProjects } from './routes/projects.js';
 import { handleRetention } from './routes/retention.js';
 import { handleAdminResources, handlePublicResources, handleResourceImage } from './routes/resources.js';
-import { handleAdminPluginSync, handleAdminPlugins, handlePublicPluginDownload, handlePublicPlugins } from './routes/plugins.js';
+import { handleAdminPluginSync, handleAdminPlugins } from './routes/plugins.js';
 import { handleAdminDependencies, handlePublicDependencies, handlePublicDependencyDownload } from './routes/dependencies.js';
 import { handleAdminSystemSettings, handlePublicSystemSettings } from './routes/systemSettings.js';
 import { handleTrack } from './routes/track.js';
@@ -41,13 +41,10 @@ const routes = new Map([
   ['/notices/latest', handlePublicNoticeLatest],
   ['/changelogs', handlePublicChangelogs],
   ['/changelogs/latest', handlePublicChangelogLatest],
-  ['/model-info', handlePublicModelInfo],
   ['/resources', handlePublicResources],
   ['/resource-image', handleResourceImage],
   ['/system-settings', handlePublicSystemSettings],
   ['/ads', handlePublicAds],
-  ['/plugins', handlePublicPlugins],
-  ['/plugins/download', handlePublicPluginDownload],
   ['/dependencies', handlePublicDependencies],
   ['/dependencies/download', handlePublicDependencyDownload],
   ['/api/projects', handleProjects],

@@ -66,7 +66,16 @@ _TOTAL_LABEL_WORDS = (
     '中标价', '成交价', '中标成交价', '投标总报价', '总报价', '中标总金额', '成交总金额',
 )
 _TOTAL_EXACT_LABELS = ('金额', '价格', '报价', '投标报价', '中标价格', '成交价格', '含税总价', '含税价')
+# Verified Guizhou cooldown contract (do not change without updating tests):
+#   * warmup/homepage or API HTTP 402/403 -> 300s; HTTP 429 -> 60s
+#     (a positive Retry-After header overrides these defaults);
+#   * JSON code=NEED_CAPTCHA / error=captcha.ticket.error -> 300s (raised with
+#     status_code=429 for compatibility with the rate-limit error path);
+#   * any other rate-limit status falls back to 120s.
+# Every cooldown is clamped to 1..86400 seconds and written to the shared
+# in-memory host cooldown plus the award_rate_limits ledger.
 RATE_LIMIT_DEFAULT_COOLDOWN = {402: 300, 403: 300, 429: 60}
+NEED_CAPTCHA_COOLDOWN_SECONDS = 300
 
 
 def default_awards_db():
@@ -907,7 +916,7 @@ class AwardFetcher:
         data = response.json()
         if isinstance(data, dict) and (data.get('code') == 'NEED_CAPTCHA' or data.get('error') == 'captcha.ticket.error'):
             self._reset_guizhou_session()
-            self._rate_limit(host, 429, base_cooldown=300)
+            self._rate_limit(host, 429, base_cooldown=NEED_CAPTCHA_COOLDOWN_SECONDS)
         if isinstance(data, dict) and data.get('success') is False:
             self._reset_guizhou_session()
             raise ValueError('Award API returned success=false')

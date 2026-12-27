@@ -6,12 +6,18 @@ it tracks collection reliability (schedules, 429 cooldowns, source health).
 import json
 import os
 import shutil
+import sqlite3
 import threading
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 CHINA_TZ = timezone(timedelta(hours=8))
+DEFAULT_WEBHOOK_MAX_ATTEMPTS = 5
+DEFAULT_WEBHOOK_RETRY_BASE_SECONDS = 30
+DEFAULT_WEBHOOK_TIMEOUT_SECONDS = 5
+WEBHOOK_LEVELS = ('warning', 'critical')
 DEFAULT_PROFILE_ID = 'guizhou'
 DEFAULT_GUIZHOU_PROFILE = {
     'profile_id': 'guizhou',
@@ -229,8 +235,8 @@ def _upsert_alert(db, *, alert_key, source_id, level, kind, title, message='', d
                                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
                             (alert_key, source_id, level, kind, title[:200], message[:1000],
                              json.dumps(details or {}, ensure_ascii=False), 'open', 1, stamp, stamp, stamp))
-        _notify_webhook({'level': level, 'kind': kind, 'source_id': source_id, 'title': title,
-                         'message': message, 'time': stamp, 'alert_key': alert_key})
+        _enqueue_alert_webhook(db, {'level': level, 'kind': kind, 'source_id': source_id, 'title': title,
+                                    'message': message, 'time': stamp, 'alert_key': alert_key}, now)
         return cursor.lastrowid
     state = row['state']
     if state == 'resolved':
@@ -239,9 +245,9 @@ def _upsert_alert(db, *, alert_key, source_id, level, kind, title, message='', d
                       updated_at=? WHERE id=?''',
                    (level, kind, title[:200], message[:1000], json.dumps(details or {}, ensure_ascii=False),
                     stamp, stamp, stamp, row['id']))
-        _notify_webhook({'level': level, 'kind': kind, 'source_id': source_id, 'title': title,
-                         'message': message, 'time': stamp, 'alert_key': alert_key,
-                         'reopened': True, 'escalated': level == 'critical'})
+        _enqueue_alert_webhook(db, {'level': level, 'kind': kind, 'source_id': source_id, 'title': title,
+                                    'message': message, 'time': stamp, 'alert_key': alert_key,
+                                    'reopened': True, 'escalated': level == 'critical'}, now)
     else:
         escalated = level == 'critical' and row['level'] != 'critical'
         reopened = state == 'acked'
@@ -264,7 +270,7 @@ def _upsert_alert(db, *, alert_key, source_id, level, kind, title, message='', d
                 payload['escalated'] = True
             if reopened:
                 payload['reopened'] = True
-            _notify_webhook(payload)
+            _enqueue_alert_webhook(db, payload, now)
     return row['id']
 
 
@@ -273,22 +279,285 @@ def _resolve(db, alert_key, now=None):
                "WHERE alert_key=? AND state<>'resolved'", (_iso(now), _iso(now), alert_key))
 
 
-def _notify_webhook(payload):
-    url = (os.environ.get('BIDMONITOR_OPS_ALERT_WEBHOOK') or '').strip()
-    if not url or payload.get('level') not in ('warning', 'critical'):
-        return
-    def send():
-        try:
-            request = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
-                                             headers={'Content-Type': 'application/json'}, method='POST')
-            with urllib.request.urlopen(request, timeout=5):
-                pass
-        except Exception:
-            pass  # external notification must never block collection
+def _webhook_url():
+    return (os.environ.get('BIDMONITOR_OPS_ALERT_WEBHOOK') or '').strip()
+
+
+def _clock_now(clock=None):
+    value = clock() if callable(clock) else (clock if clock is not None else _now())
+    if isinstance(value, str):
+        parsed = _parse(value)
+        return parsed or _now()
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, timezone.utc)
+    return _now()
+
+
+def _db_file(db):
     try:
-        threading.Thread(target=send, daemon=True, name='bidmonitor-ops-webhook').start()
+        for row in db.execute('PRAGMA database_list').fetchall():
+            name, filename = row[1], row[2]
+            if name == 'main' and filename:
+                return filename
     except Exception:
         pass
+    return ''
+
+
+def _post_webhook(url, payload, timeout=DEFAULT_WEBHOOK_TIMEOUT_SECONDS):
+    """Default outbox sender: one HTTP POST, raising on any non-2xx response."""
+    request = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        status = int(getattr(response, 'status', 0) or 0)
+        if status and not 200 <= status < 300:
+            raise RuntimeError(f'webhook returned HTTP {status}')
+
+
+def enqueue_webhook(db, payload, *, url=None, now=None, max_attempts=DEFAULT_WEBHOOK_MAX_ATTEMPTS):
+    """Persist one webhook delivery inside the caller's transaction (no network I/O).
+
+    The row only becomes visible to the drainer after the caller commits; if the
+    transaction rolls back the notification is rolled back with the alert.
+    """
+    target = (url if url is not None else _webhook_url() or '').strip()
+    if not target or payload.get('level') not in WEBHOOK_LEVELS:
+        return None
+    stamp = _iso(now)
+    cursor = db.execute(
+        '''INSERT INTO alert_webhook_outbox(alert_key,url,payload,status,attempts,max_attempts,
+           last_error,next_attempt_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)''',
+        (payload.get('alert_key') or '', target, json.dumps(payload, ensure_ascii=False), 'pending', 0,
+         max(1, int(max_attempts)), '', stamp, stamp))
+    return cursor.lastrowid
+
+
+def _notify_webhook(payload):
+    """Legacy in-memory observer seam kept for existing escalation tests.
+
+    Production delivery never goes through this function: ``_enqueue_alert_webhook``
+    writes the persistent outbox row inside the caller's transaction. Tests may
+    still patch ``_notify_webhook`` to observe notification payloads without
+    touching the outbox or the network.
+    """
+    return None
+
+
+_default_notify_webhook = _notify_webhook
+
+
+def _enqueue_alert_webhook(db, payload, now=None):
+    if _notify_webhook is not _default_notify_webhook:
+        try:
+            _notify_webhook(payload)
+        except Exception:
+            pass
+        return None
+    try:
+        row_id = enqueue_webhook(db, payload, now=now)
+    except Exception:
+        return None
+    if row_id is not None:
+        _schedule_webhook_drain(db, row_id)
+    return row_id
+
+
+_webhook_lock = threading.Lock()
+_webhook_worker_alive = False
+_webhook_pending = {}
+
+
+def _schedule_webhook_drain(db, row_id=None, *, timeout=DEFAULT_WEBHOOK_TIMEOUT_SECONDS):
+    """Wake the single background drainer after a transaction enqueues a row.
+
+    The drainer polls briefly until the row becomes visible (commit) so it never
+    sends inside the writing transaction and never sends a rolled-back alert.
+    """
+    global _webhook_worker_alive
+    path = _db_file(db)
+    if not path or path == ':memory:':
+        return False
+    deadline = time.monotonic() + max(0.5, float(timeout))
+    with _webhook_lock:
+        entry = _webhook_pending.setdefault(path, {'ids': {}, 'deadline': deadline})
+        if row_id is not None:
+            entry['ids'][int(row_id)] = deadline
+        entry['deadline'] = max(entry['deadline'], deadline)
+        if _webhook_worker_alive:
+            return True
+        _webhook_worker_alive = True
+    try:
+        threading.Thread(target=_webhook_worker, daemon=True, name='bidmonitor-ops-webhook').start()
+    except Exception:
+        with _webhook_lock:
+            _webhook_worker_alive = False
+        return False
+    return True
+
+
+def _webhook_worker():
+    global _webhook_worker_alive
+    while True:
+        try:
+            with _webhook_lock:
+                if not _webhook_pending:
+                    _webhook_worker_alive = False
+                    return
+                snapshot = {path: {'ids': dict(entry['ids']), 'deadline': entry['deadline']}
+                            for path, entry in _webhook_pending.items()}
+            for path, entry in snapshot.items():
+                rows, pending_due, error = [], False, False
+                try:
+                    conn = sqlite3.connect(path, timeout=30)
+                    conn.row_factory = sqlite3.Row
+                    try:
+                        drain_webhooks(conn)
+                        current = _now()
+                        rows = [dict(r) for r in conn.execute(
+                            'SELECT id,status,next_attempt_at FROM alert_webhook_outbox').fetchall()]
+                        pending = [r for r in rows if r['status'] == 'pending']
+                        pending_due = any((_parse(r['next_attempt_at']) or current) <= current for r in pending)
+                    finally:
+                        conn.close()
+                except Exception:
+                    error = True
+                with _webhook_lock:
+                    live = _webhook_pending.get(path)
+                    if live is None:
+                        continue
+                    by_id = {r['id']: r for r in rows}
+                    stamp = time.monotonic()
+                    for rid, deadline in list(live['ids'].items()):
+                        row = by_id.get(rid)
+                        if row is None:
+                            if stamp >= deadline:
+                                live['ids'].pop(rid, None)
+                            continue
+                        due = (_parse(row['next_attempt_at']) or _now()) <= _now()
+                        if row['status'] != 'pending' or not due:
+                            live['ids'].pop(rid, None)
+                    if error:
+                        if stamp >= live['deadline']:
+                            _webhook_pending.pop(path, None)
+                        continue
+                    if live['ids'] or pending_due:
+                        if stamp >= live['deadline'] and not pending_due:
+                            _webhook_pending.pop(path, None)
+                        continue
+                    _webhook_pending.pop(path, None)
+            time.sleep(0.05)
+        except Exception:
+            time.sleep(0.05)
+
+
+def _drain_db(db, *, sender=None, clock=None, limit=50, retry_base_seconds=None):
+    if getattr(db, 'row_factory', None) is None:
+        db.row_factory = sqlite3.Row
+    current = _clock_now(clock)
+    now_iso = _iso(current)
+    send = sender or _post_webhook
+    if retry_base_seconds is None:
+        try:
+            retry_base_seconds = float(os.environ.get('BIDMONITOR_OPS_WEBHOOK_RETRY_SECONDS')
+                                       or DEFAULT_WEBHOOK_RETRY_BASE_SECONDS)
+        except (TypeError, ValueError):
+            retry_base_seconds = DEFAULT_WEBHOOK_RETRY_BASE_SECONDS
+    retry_base_seconds = max(0.0, float(retry_base_seconds))
+    rows = db.execute("SELECT * FROM alert_webhook_outbox WHERE status='pending' AND next_attempt_at<=? "
+                      "ORDER BY id LIMIT ?", (now_iso, max(1, int(limit)))).fetchall()
+    summary = {'processed': 0, 'sent': 0, 'retried': 0, 'dead': 0, 'ids': []}
+    for row in rows:
+        attempts = int(row['attempts'] or 0) + 1
+        max_attempts = max(1, int(row['max_attempts'] or DEFAULT_WEBHOOK_MAX_ATTEMPTS))
+        # Lease the row before any network I/O so a concurrent drainer skips it;
+        # a crash mid-send leaves the row pending and retryable after the lease.
+        lease = _iso(current + timedelta(seconds=max(30, DEFAULT_WEBHOOK_TIMEOUT_SECONDS * 2)))
+        claimed = db.execute("UPDATE alert_webhook_outbox SET next_attempt_at=? WHERE id=? AND status='pending' "
+                             "AND next_attempt_at=?", (lease, row['id'], row['next_attempt_at']))
+        if not claimed.rowcount:
+            continue
+        db.commit()
+        try:
+            payload = json.loads(row['payload'])
+            send(row['url'], payload)
+        except Exception as error:
+            message = f'{type(error).__name__}: {error}'[:500]
+            if attempts >= max_attempts:
+                db.execute("UPDATE alert_webhook_outbox SET status='dead',attempts=?,last_error=?,"
+                           "next_attempt_at=? WHERE id=?", (attempts, message, now_iso, row['id']))
+                summary['dead'] += 1
+            else:
+                delay = min(3600.0, retry_base_seconds * (2 ** (attempts - 1)))
+                db.execute("UPDATE alert_webhook_outbox SET attempts=?,last_error=?,next_attempt_at=? WHERE id=?",
+                           (attempts, message, _iso(current + timedelta(seconds=delay)), row['id']))
+                summary['retried'] += 1
+        else:
+            db.execute("UPDATE alert_webhook_outbox SET status='sent',attempts=?,last_error='',sent_at=?,"
+                       "next_attempt_at=? WHERE id=?", (attempts, now_iso, now_iso, row['id']))
+            summary['sent'] += 1
+        db.commit()
+        summary['processed'] += 1
+        summary['ids'].append(row['id'])
+    return summary
+
+
+def drain_webhooks(source, *, sender=None, clock=None, limit=50, retry_base_seconds=None):
+    """Deliver due outbox rows from a committed database (safe to call anytime).
+
+    ``source`` may be a WorkbenchStore, an open sqlite3.Connection, or a DB path.
+    ``sender(url, payload)`` and ``clock()`` are injectable for offline tests.
+    """
+    if hasattr(source, 'connection'):
+        with source.connection() as db:
+            return _drain_db(db, sender=sender, clock=clock, limit=limit, retry_base_seconds=retry_base_seconds)
+    if isinstance(source, sqlite3.Connection):
+        return _drain_db(source, sender=sender, clock=clock, limit=limit, retry_base_seconds=retry_base_seconds)
+    conn = sqlite3.connect(str(source), timeout=30)
+    conn.row_factory = sqlite3.Row
+    try:
+        return _drain_db(conn, sender=sender, clock=clock, limit=limit, retry_base_seconds=retry_base_seconds)
+    finally:
+        conn.close()
+
+
+def kick_webhook_drain(store, *, timeout=DEFAULT_WEBHOOK_TIMEOUT_SECONDS):
+    """Periodic hook (scheduler tick): drain rows left pending by earlier retries."""
+    path = getattr(store, 'db_path', None) or (str(store) if isinstance(store, (str, os.PathLike)) else '')
+    if not path or getattr(store, 'read_only', False) or str(path) == ':memory:':
+        return False
+    return _schedule_webhook_drain_path(os.fspath(Path(path)), timeout=timeout)
+
+
+def _schedule_webhook_drain_path(path, *, timeout=DEFAULT_WEBHOOK_TIMEOUT_SECONDS):
+    global _webhook_worker_alive
+    deadline = time.monotonic() + max(0.5, float(timeout))
+    with _webhook_lock:
+        entry = _webhook_pending.setdefault(path, {'ids': {}, 'deadline': deadline})
+        entry['deadline'] = max(entry['deadline'], deadline)
+        if _webhook_worker_alive:
+            return True
+        _webhook_worker_alive = True
+    try:
+        threading.Thread(target=_webhook_worker, daemon=True, name='bidmonitor-ops-webhook').start()
+    except Exception:
+        with _webhook_lock:
+            _webhook_worker_alive = False
+        return False
+    return True
+
+
+def list_webhook_outbox(store, status='', limit=100):
+    """Observability helper: recent outbox rows including attempts/last_error."""
+    with store.connection() as db:
+        if status:
+            rows = db.execute('SELECT * FROM alert_webhook_outbox WHERE status=? ORDER BY id DESC LIMIT ?',
+                              (status, min(500, max(1, int(limit))))).fetchall()
+        else:
+            rows = db.execute('SELECT * FROM alert_webhook_outbox ORDER BY id DESC LIMIT ?',
+                              (min(500, max(1, int(limit))),)).fetchall()
+    return [dict(r) for r in rows]
 
 
 def evaluate_source(db, *, source_id, status, message='', now=None, store=None, retryable=True):
@@ -332,7 +601,10 @@ def evaluate_source(db, *, source_id, status, message='', now=None, store=None, 
                           details={'status': status}, now=stamp)
     elif status in ('error', 'needs_adapter', 'interrupted'):
         failures = int(source['failures'] or 0)
-        if status == 'needs_adapter' or failures >= 3 or (status == 'partial' and retryable):
+        # ``partial`` is handled by its own branch above; this branch only sees
+        # error/needs_adapter/interrupted, so a partial+retryable test here would
+        # be unreachable dead code.
+        if status == 'needs_adapter' or failures >= 3:
             level = 'critical' if failures >= 5 else 'warning'
             _upsert_alert(db, alert_key=f'{source_id}:source_failing', source_id=source_id, level=level,
                           kind='source_failing', title=f'{source_id} 来源连续失败/需适配',

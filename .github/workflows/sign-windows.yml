@@ -139,7 +139,8 @@ jobs:
       - name: Verify packaged Agent tools
         run: node scripts/verify-packaged-agent-tools.cjs --platform win32 --arch x64 --release release
 
-      # 提交给 SignPath 的制品：安装包 EXE + 应用主程序 EXE（MSI/ZIP 由安装包与应用覆盖）。
+      # 提交给 SignPath 的制品：NSIS 安装包 EXE + 应用主程序 EXE。
+      # 不构建/不签名 MSI：WiX 1252 无法编码中文产品名，MSI 暂不发布；ZIP 不提交签名（由安装包与应用覆盖）。
       # SignPath 侧的制品配置：zip-file 根 + 两个 pe-file 规则（带产品名/版本元数据约束）。
       - name: Stage unsigned artifacts for signing
         run: |
@@ -185,7 +186,8 @@ jobs:
         shell: pwsh
         working-directory: client
         run: |
-          $files = Get-ChildItem -Path signing-output -Recurse -Include *.exe,*.msi -File
+          # 仅校验 EXE；MSI 暂不发布，不再作为签名目标。
+          $files = Get-ChildItem -Path signing-output -Recurse -Include *.exe -File
           if (-not $files) { Write-Error 'No signed executables found in signing-output'; exit 1 }
           $failed = @()
           foreach ($f in $files) {
