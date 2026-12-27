@@ -81,3 +81,24 @@
 - License attestation 公钥已轮换；旧 license 兼容性需业务确认；`YIBIAO_LICENSE_PRIVATE_KEY_JWK` 仅存 GitHub Secret，本地未保留私有文件。
 - 历史 Git 提交中的旧 `analytics/scripts/exports/client-ids-2026-11-02.txt` 未重写历史（仅当前树删除并 ignore）；如需彻底清除须管理员 `git filter-repo` 后强推并让 forks 重同步。
 - 审计 P2 中可选的非阻断项（webhook outbox、日志异步节流、停用 analytics 路由/常量清理）未在本轮改动。
+
+## v0.1.1 热修与 v0.1.2 紧急修复（2026-12-27）
+
+### v0.1.1（已被 v0.1.2 替代，发布资产将撤回）
+- PR #3（merge `774f238`）修复了复审 P1-A~E：
+  - `manage awards-repair --awards-db PATH` 接入 `AwardStore.repair_legacy_notices()`（旧贵州 URL + 旧 content PII），新增 CLI 回归测试；
+  - 工作台窗口复用后导航白名单改为跟随最新 `allowedWorkbenchPort`（Node VM 验证：新端口放行/旧端口拦截/外域拦截）；
+  - POSIX `spawnEngine` 使用 `detached:true` 进程组，`killProcessTree` 升级到组 `SIGKILL`；
+  - safeStorage 不可用时直接 `provisionAccount` 而非先烧 401；429 保留引擎进程并在退避后复用；`start` 失败清理状态；
+  - 版本号 0.1.1；从含 `1b1a98f` main 的 tag 触发 Release，checksum 由 CI 原生生成裸文件名（发布时实测 `SHA256SUMS-windows-x64.txt` 为裸文件名、未人工覆盖）。
+
+### 发现并修复 v0.1.0/v0.1.1 的发布级阻断（原审计漏检）
+- 对 v0.1.1 Windows 便携 ZIP 实际解包并启动 `resources/monitor/engine/engine.exe serve` 时失败：
+  `ModuleNotFoundError: No module named 'uvicorn'`。
+- 根因：`release.yml`、`sign-windows.yml`、`monitor-ci.yml`、`client-pr-ci.yml` 构建引擎前只执行
+  `pip install -r vendor/monitor/requirements.txt pyinstaller`；该 `requirements.txt` 只有 requests/bs4/lxml/PyYAML/APScheduler/Pillow/pytest，**不含 fastapi/uvicorn/httpx/cryptography 等引擎实际依赖**；PyInstaller 日志明确 `Hidden import 'uvicorn.protocols.http.h11_impl' not found`，冻结产物只有 35.5MB（缺 uvicorn），导致启动即失败。v0.1.0、v0.1.1 的所有平台包均受此影响，已从 Release 撤回，不作为可用版本。
+- 修复（本次提交）：
+  1. 所有引擎构建 workflow 改为 `pip install --require-hashes -r vendor/monitor/deploy/requirements.lock` + `pip install "pyinstaller==6.22.3"`；`prepare-monitor-engine.cjs` 错误提示同步；
+  2. 新增 `packaging/monitor-engine/smoke_test.py`：对冻结 `engine(.exe)` 启动 `serve --port <free>`，轮询 `/api/health` 并断言 `app=bidmonitor-workbench, ready=true`；已接入 Windows/macOS Release、sign-windows、monitor-ci engine job 与 client-pr-ci engine job，冻结产物不可启动将直接阻断发布/CI；
+  3. 版本升至 `0.1.2`，作为首个引擎可启动的正式 unsigned 发布。
+- 本机复现/验证：新建干净 `work/clean-engine-venv`，只安装 `vendor/monitor/deploy/requirements.lock`（带 hash）+ `pyinstaller==6.22.3`，用其执行 `prepare-monitor-engine.cjs --platform win32 --arch x64` 成功；引擎目录 53.1MB（vs 旧缺陷包 35.5MB/82.9MB 混合），`smoke_test.py` 输出 `{"app":"bidmonitor-workbench","version":"2.3.1","ready":true}`。

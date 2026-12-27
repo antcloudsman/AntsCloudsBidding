@@ -140,7 +140,9 @@ jobs:
 
       - name: Install monitor engine build dependencies
         working-directory: .
-        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+        run: |
+          python -m pip install --require-hashes -r vendor/monitor/deploy/requirements.lock
+          python -m pip install "pyinstaller==6.22.3"
 
       - name: Verify Agent tools
         run: node scripts/verify-agent-tools.cjs --platform win32 --arch x64
@@ -177,6 +179,7 @@ jobs:
         run: |
           npm run prepare-monitor-engine -- --platform win32 --arch x64
           test -f ../packaging/monitor-engine/out/engine/engine.exe
+          python ../packaging/monitor-engine/smoke_test.py ../packaging/monitor-engine/out/engine/engine.exe
 
       - name: Prepare diagnosis source
         run: node scripts/prepare-diagnosis-source.cjs
@@ -285,7 +288,9 @@ jobs:
 
       - name: Install monitor engine build dependencies
         working-directory: .
-        run: python -m pip install -r vendor/monitor/requirements.txt pyinstaller
+        run: |
+          python -m pip install --require-hashes -r vendor/monitor/deploy/requirements.lock
+          python -m pip install "pyinstaller==6.22.3"
 
       - name: Verify Agent tools
         run: node scripts/verify-agent-tools.cjs --platform darwin --arch ${{ matrix.arch }}
@@ -338,6 +343,7 @@ jobs:
         run: |
           npm run prepare-monitor-engine -- --platform darwin --arch ${{ matrix.arch }}
           test -x ../packaging/monitor-engine/out/engine/engine
+          python ../packaging/monitor-engine/smoke_test.py ../packaging/monitor-engine/out/engine/engine
 
       - name: Prepare diagnosis source
         run: node scripts/prepare-diagnosis-source.cjs

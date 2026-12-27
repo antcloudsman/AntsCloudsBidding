@@ -79,7 +79,7 @@ function main() {
     console.error(probe.stderr || '');
     throw new Error(
       `Python 解释器 "${python}" 不可用或未安装 PyInstaller。` +
-      ` 请先执行：${python} -m pip install -r vendor/monitor/requirements.txt pyinstaller`
+      ` 请先执行：${python} -m pip install --require-hashes -r vendor/monitor/deploy/requirements.lock && ${python} -m pip install "pyinstaller==6.22.3"`
     );
   }
   console.log(`[monitor-engine] 目标 ${platform}/${arch}，Python=${python}，PyInstaller=${probe.stdout.trim().split(/\r?\n/)[0]}`);
