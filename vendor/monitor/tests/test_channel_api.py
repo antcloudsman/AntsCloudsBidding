@@ -38,7 +38,7 @@ def _client(folder, security=False, sources=None):
 
 class ChannelApiTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.client = _client(self.tmp.name)
 
     def tearDown(self):
@@ -185,7 +185,7 @@ class ChannelApiTests(unittest.TestCase):
 
 class ChannelPermissionTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.security = SecurityStore(Path(self.tmp.name) / 'security.db')
         for name, role in (('admin', 'admin'), ('operator', 'operator'), ('member', 'member')):
             self.security.create_user(name, PASSWORD, role)

@@ -10,7 +10,7 @@ SOURCE = dict(id='test', name='测试来源', adapter='crcc', province='全国',
 
 class ContinuousTests(unittest.TestCase):
     def test_repeats_without_interval_and_persists(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             calls = []
             def runner(*args):
@@ -30,14 +30,14 @@ class ContinuousTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
 
     def test_timed_mode_still_waits(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             service = CollectionService(WorkbenchStore(Path(folder) / 'test.db'), sources=[SOURCE])
             service.configure(True, 60, 3)
             service.tick()
             self.assertIsNone(service.worker)
 
     def test_continuous_honors_retry_cooldown(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             service = CollectionService(store, sources=[SOURCE])
             with store.connection() as db:
@@ -48,7 +48,7 @@ class ContinuousTests(unittest.TestCase):
 
     def test_unsupported_sources_require_explicit_manual_retry(self):
         from unittest.mock import Mock
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store=WorkbenchStore(Path(folder)/'test.db')
             runner=Mock(return_value=dict(rows=[],empty_ok=True,warnings=[],message='窗口内无公告'))
             service=CollectionService(store,runner=runner,sources=[SOURCE])
@@ -63,7 +63,7 @@ class ContinuousTests(unittest.TestCase):
     def test_disk_pressure_blocks_new_round(self):
         from unittest.mock import Mock,patch
         from apps.workbench.bidmonitor_workbench.storage.workbench import ConflictError
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             service=CollectionService(WorkbenchStore(Path(folder)/'test.db'),sources=[SOURCE])
             with patch('apps.workbench.bidmonitor_workbench.collectors.collection.shutil.disk_usage',return_value=Mock(free=0)):
                 with self.assertRaises(ConflictError):service.start()
@@ -76,7 +76,7 @@ def _sources(n):
 
 class RoundBudgetTests(unittest.TestCase):
     def test_schedule_budget_defaults_validation_and_persistence(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             service = CollectionService(store, sources=[SOURCE])
             snap = service.schedule_snapshot()
@@ -94,7 +94,7 @@ class RoundBudgetTests(unittest.TestCase):
 
     def test_priority_order_truncates_to_budget_and_defers_remainder(self):
         from apps.workbench.bidmonitor_workbench.storage.channels import create_channel, publish_channel
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             catalogue = _sources(5)
             calls = []
@@ -126,7 +126,7 @@ class RoundBudgetTests(unittest.TestCase):
             self.assertEqual(set(calls), {'s3', 's0'})
 
     def test_page_budget_caps_each_source_and_defers_the_rest(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             pages = []
 
@@ -148,7 +148,7 @@ class RoundBudgetTests(unittest.TestCase):
             self.assertEqual(sorted(pages), [('s0', 1), ('s2', 3)])
 
     def test_manual_single_source_is_not_blocked_but_bulk_is_budgeted(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             pages = []
 
@@ -170,7 +170,7 @@ class RoundBudgetTests(unittest.TestCase):
 
     def test_discovered_sources_respect_the_remaining_round_budget(self):
         from apps.workbench.bidmonitor_workbench.collectors.registry import normalize_source
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = WorkbenchStore(Path(folder) / 'test.db')
             original = dict(id='orig', name='原来源', adapter='crcc', province='全国',
                             channel='企业直采', url='https://orig.example.com/list/')

@@ -65,7 +65,7 @@ AntsCloudsBidding/
 
 ## 构建与运行
 
-> 当前状态（2026-12-27，v0.1.3 P2 修复阶段）：**v0.1.2** 是当前保留的正式 Release（首个内置引擎可正常启动的 unsigned 版本；tag `v0.1.2` → `ba33982`，17 个资产、无 MSI）；v0.1.0、v0.1.1 因冻结引擎缺少 uvicorn 已撤回删除。当前分支 `feat/v0.1.3-p2` 正在做 P2 治理/文档/analytics 停用路由清理，**尚未发布 v0.1.3**；最终验证记录、commit 与发布地址由 lead 在发布后补入 [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) 的「v0.1.3」章节。**发布仍为 unsigned（未签名）构建**，签名暂缓、获批后补；每个 Release 附带 `SHA256SUMS-*.txt` 供校验（MSI 暂不发布）。[docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) 仅是 2026-12-15 / `e6c57c4` 的历史快照，不代表当前 HEAD。
+> 当前状态（2026-12-27，v0.1.3）：**v0.1.3** 是当前最新正式 Release（unsigned；含 P2 收尾、NSIS per-user 安装修复与 UUID 历史重写；tag `v0.1.3` 指向重写后 main `104b4aa`，17 个资产、无 MSI）：https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.3 。v0.1.0、v0.1.1 因冻结引擎缺少 uvicorn 已撤回删除；v0.1.2 为前一版可用 unsigned 版本（历史已重写，旧文档中 `ba33982` 等 pre-rewrite 哈希不再可寻址）。**代码签名暂缓**（unsigned，获批后补）；每个 Release 附带 `SHA256SUMS-*.txt` 供校验（MSI 暂不发布）。Windows 宿主机已完成 v0.1.3 默认 per-user 安装、启动、监测页与冻结引擎健康验收；macOS 真机验收待用户后续执行。[docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) 仅是 2026-12-15 / `e6c57c4` 的历史快照，不代表当前 HEAD。
 
 | 子系统 | 入口 | 说明 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ AntsCloudsBidding/
 | 文档 | 内容 |
 | --- | --- |
 | [docs/AUDIT-2026-12-26-FULL.md](docs/AUDIT-2026-12-26-FULL.md) | 最新全量审计（P0/P1/P2 分级与取证）；生产化修复的输入 |
-| [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) | **当前权威状态**：生产化修复记录、v0.1.2 发布核验、v0.1.3 P2 关闭项与待 lead 填写的最终验证/发布位置 |
+| [docs/PROD-READINESS-FIXES-2026-12-26.md](docs/PROD-READINESS-FIXES-2026-12-26.md) | **当前权威状态**：生产化修复记录、v0.1.3 发布核验、P2 收尾、NSIS 安装器修复与 Windows 实机验收 |
 | [docs/PRE-RELEASE-AUDIT-2026-12-26.md](docs/PRE-RELEASE-AUDIT-2026-12-26.md) | 发布前联合复审报告及 v0.1.3 P2 关闭记录 |
 | [docs/RELEASE-READINESS-REVIEW-2026-12-18.md](docs/RELEASE-READINESS-REVIEW-2026-12-18.md) | 发布就绪复核（历史基线） |
 | [docs/DELIVERY-STATUS.md](docs/DELIVERY-STATUS.md) | 历史交付快照（2026-12-15 / `e6c57c4`，不代表当前 HEAD） |
@@ -124,7 +124,7 @@ AntsCloudsBidding/
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 - 当前状态：**代码签名暂缓（unsigned build）**，Windows/macOS 发布产物均未签名，系统可能提示"未知发布者"；这是经确认的临时状态。SignPath 申请材料与手工签名工作流保留作为未来入口，获批后再启用。每个 Release 随附 `SHA256SUMS-windows-x64.txt`、`SHA256SUMS-macos-x64.txt`、`SHA256SUMS-macos-arm64.txt` 供下载后校验完整性。详见 [docs/CODE-SIGNING-POLICY.md](docs/CODE-SIGNING-POLICY.md)。
-- 本仓库**只发布 GitHub Release**，不做 Gitee / AtomGit / 镜像 Release 同步。`sync-mirrors.yml`、`sync-releases.yml` 等工作流、镜像凭据文档与大部分同步脚本已在生产化修复中删除；v0.1.3 P2 又补删了此前遗漏的 R2 发布脚本（`.github/scripts/publish-r2-release.mjs`）、AtomGit 上传脚本（`tools/upload_atomgit_release.py`）与遥测 UUID 导出脚本（`analytics/scripts/export-client-ids.mjs`）。Git 历史中仍可能检出旧脚本与旧导出物，本轮未重写历史。
+- 本仓库**只发布 GitHub Release**，不做 Gitee / AtomGit / 镜像 Release 同步。`sync-mirrors.yml`、`sync-releases.yml` 等工作流、镜像凭据文档与大部分同步脚本已在生产化修复中删除；v0.1.3 P2 又补删了此前遗漏的 R2 发布脚本（`.github/scripts/publish-r2-release.mjs`）、AtomGit 上传脚本（`tools/upload_atomgit_release.py`）与遥测 UUID 导出脚本（`analytics/scripts/export-client-ids.mjs`）。**2026-12-27 已重写 main/tag 的 Git 历史以移除旧遥测 UUID 导出文件**（原 UUID 文件不再存在于 main/tag 可达历史；旧 pre-rewrite 提交哈希失效）；GitHub 隐藏的 `refs/pull/*` 旧 PR ref 仍由 GitHub 保留、普通 push 被拒绝，彻底清除这些只读隐藏 ref/缓存需 GitHub Support 介入；旧 Release v0.1.2 的历史二进制资产保持不变。
 - 团队角色：
   - Committers and reviewers: [antcloudsman](https://github.com/antcloudsman)
   - Approvers: [antcloudsman](https://github.com/antcloudsman)

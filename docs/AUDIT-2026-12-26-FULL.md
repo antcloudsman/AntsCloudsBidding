@@ -391,4 +391,4 @@ sql/workspace_schema.sql user_version=46; sqliteDatabase.cjs max version=47
 | star-history 持续失败（P-P2-G） | **已处置** | `star-history.yml` 暂停定时调度，仅保留手动触发 |
 | 历史 telemetry UUID/旧同步脚本（P-P2-B） | **仍开放（lead 处置）** | 本轮不重写 Git 历史，历史副本仍可检出 |
 
-- **待 lead 填写**：v0.1.3 最终 commit `______`、CI run `______`、Release URL/是否发布 `______`、clean Windows/macOS 实机验收结论 `______`。
+- **最终结果**：v0.1.3 已发布（Release https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.3 ，run `52075588327` success；重写历史后 main `104b4aa`）；PR #4 CI `52073408890`/`52073408990` success。Windows 宿主机默认 per-user 安装→启动→商机监测页→冻结引擎健康验收通过（NSIS System.dll 崩溃修复见 `app-builder-lib+26.8.1.patch`）；macOS 真机验收待用户稍后执行。完整 v0.1.3 状态以 `PROD-READINESS-FIXES-2026-12-26.md` 为准。

@@ -115,6 +115,34 @@
 - **P1-E**：safeStorage 不可用直接 `provisionAccount` 后登录（不再 401 烧配额）；429 保留引擎进程/端口，退避结束后复用现有引擎；`node --check` 通过，需实机/单测进一步覆盖。
 - **Clean Windows/macOS 实机安装启动验收仍未完成**：本机仅完成 v0.1.2 发布包内引擎健康启动；未在干净 Windows 安装 NSIS EXE，未在 macOS 安装 DMG/DMG 内引擎核验；本机便携 Electron 应用隔离 profile 启动尝试未成功（立即退出，未定位），所以不宣称 Electron GUI 启动通过。签名/公证继续后补。
 
+## v0.1.3 最终发布与 P2 收尾（2026-12-27）
+
+### 发布
+- Tag `v0.1.3` → 重写历史后的 main `104b4aa`（PR #4 merge，代码提交 `a405329`）；Release：https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.3 ；发布 run `52075588327` **全部 job success**。
+- 17 个资产、无 MSI；Windows exe 250,904,004B / zip 336,156,668B；mac x64 dmg 324,482,615B / zip 312,881,664B；mac arm64 dmg 312,467,777B / zip 300,985,734B；三份 `SHA256SUMS-*` 为 CI 原生裸文件名输出（mtime 07:40–07:52Z，在 run 07:32–07:54Z 内），与 GitHub API digest 全部一致。Windows installer 实测 SHA256=`ee33bdfc384ed8bba3a0e131d03bcfc877c346b27aaea21e95ec3d252139a1c1`。
+
+### P2 收尾
+- **附件 pending/failed**：`tenderAttachmentService.cjs` 对引擎项 `status !== 'done'` 归为 pending/failed 并保留 `engineError/reason`；不可下载项不默认勾选、列表显示状态/失败原因；`bidProjectIpc` importableCount 仅计可下载；React key/选择键改 `item.id || item.url`；Node 临时验证 `ALL P2 CLIENT CHECKS PASSED`。
+- **日志异步**：sidecar 日志改为 256ms 批量异步写入、累计阈值触发异步轮转，不再逐块 `appendFileSync/statSync` 阻塞主进程；`logTail` 仍同步更新；临时 harness 验证 flush、轮转、close 后无 recurrence。
+- **webhook outbox**：`collection_ops.py` 新增 `alert_webhook_outbox` 持久 outbox（事务内入队、提交后单 worker 发送、失败指数退避、最多 5 次后 dead、last_error/观测、租约防并发），`collection.py` tick 重试到期行；新增 4 项 outbox 回归测试；相关 6 个测试文件 55 passed + 12 subtests（另保留 1 条 Starlette/httpx 上游弃用 warning）。
+- **测试 warning**：`api.py` heartbeat 对临时目录消失/停止安全退出，移除原 `FileNotFound` 线程 warning。Windows CI 中 `test_workbench_continuous`/`test_channel_api` 偶发 temp 目录 `WinError 32` 清理失败属测试卫生 flake；main 重跑通过，后续 main 已把相关 `TemporaryDirectory` 改为 `ignore_cleanup_errors=True`（测试改动不改变 v0.1.3 发布二进制）。
+- **治理清理**：删除 `tools/upload_atomgit_release.py`、`.github/scripts/publish-r2-release.mjs`、`analytics/scripts/export-client-ids.mjs`；移除 analytics worker `/model-info`、`/plugins`、`/plugins/download` 公开路由与客户端死常量；`sign-windows.yml` 只校 EXE（MSI 暂不发布）；`star-history.yml` 暂停 schedule 仅保留 dispatch；DELIVERY-STATUS 加历史声明并改相对路径；README/INTEGRATION_PLAN/PRIVACY/CODE-SIGNING/BUILD 同步。
+- **历史 UUID 重写**：2026-12-27 使用 git-filter-repo 对 main/tag 全历史移除 `analytics/scripts/exports/client-ids-2026-11-02.txt`，本地工作 clone 已 gc 清理旧对象；GitHub 隐藏 `refs/pull/*` 旧 PR ref 仍保留旧对象（Git 拒绝更新 hidden ref，需 GitHub Support 处理），旧 Release v0.1.2 历史二进制不变。旧文档的 pre-rewrite commit 哈希仅为历史文字，不再可寻址。
+- **Guizhou 真实外网 E2E**：新增 `vendor/monitor/scripts/ops/guizhou_e2e.py`（隔离临时目录真实演练脚本）；本轮实际执行 `direct-gov-52 pages=1` 时当前网络环境被源站断开/egress 判定“不能采集本机或内网地址”，未取得真实列表/详情（不伪造成功）；离线 fixture/单测覆盖真实解析/URL/PII/入库，外网真实正文/附件待可达网络环境补验。
+
+### NSIS 安装器根因与修复（本机 Windows 实机）
+- 默认 per-user NSIS 安装器 `AntsClouds-0.1.2-win-x64.exe /S` 在本机 Windows 10 2009 (build 26100/Win11 24H2) 上崩溃：exit `-1073741819` (0xC0000005)，Event Log 指向 `System.dll`（NSIS 插件）；与 `/S`、TEMP 无关。`perMachine=true` 构建可安装，证明与 `multiUser.nsh` 的 per-user `SHGetKnownFolderPath` 调用有关。
+- 修复：`client/patches/app-builder-lib+26.8.1.patch` 让 `templates/nsis/multiUser.nsh` 的 per-user 安装直接使用 `$LOCALAPPDATA\Programs`（避免 `System.dll::SHGetKnownFolderPath`），由现有 `postinstall` 的 `patch-package --error-on-fail --error-on-warn` 自动应用；`npx patch-package` 验证 `app-builder-lib@26.8.1 ✔`。
+- v0.1.3 实机验收（宿主机，非 VM）：
+  1. 安装器 `/S` 默认 per-user：exit 0；安装到 `%LOCALAPPDATA%\Programs\antsclouds-bidding`；HKCU Uninstall 项 `蚁创云智慧标书系统 0.1.3`；开始菜单/桌面快捷方式创建。
+  2. 启动安装后的 `蚁创云智慧标书系统.exe`：主进程存活；CDP 渲染页标题“蚁创云智慧标书系统”；点击“稍后设置”→“商机监测”后 UI 显示“监测引擎运行中 · 版本 2.3.1”；`engine.exe serve --port 2229` 启动，`/api/health` 返回 `ready=true`；`engine-account.json` 为 `cipher=safeStorage`（DPAPI），登录/会话/meta/projects 200。
+  3. 卸载 `/S`：exit 0；安装目录、快捷方式、HKCU Uninstall 项移除；**按设计保留用户数据** `%APPDATA%\蚁创云智慧标书系统`（约 52MB：Chromium profile、agent-runtime、bidmonitor DB/logs/账号文件）及 `%LOCALAPPDATA%\antsclouds-bidding-updater`（约 239MB 更新缓存，含 installer.exe）。测试后已删除新 profile/updater 并恢复宿主原 profile 备份；另残留空目录 `C:\Program Files\antsclouds-bidding`（此前 perMachine 测试安装卸载后留下、当前权限不可删，需管理员清理）。
+- 污染分析/处理意见：宿主并非绝对干净——安装前已存在 `%APPDATA%\蚁创云智慧标书系统`（创建于 2026-12-13，150.9MB，21 个 bid-projects、monitor 数据）与旧 updater 缓存（237.1MB），均与近期开发/旧测试有关；测试前已备份并将原 profile/updater 移开，测试结束恢复原样。应用数据存于 Windows Known Folder（Electron 忽略 `APPDATA` 环境变量覆盖），不能靠改 env 隔离，需独立 Windows 用户/虚拟机或临时重命名 profile。安装器本身不写系统级残留（默认 per-user HKCU + LocalAppData + Roaming）；卸载保留用户数据是常见设计，如需干净卸载应提供“同时删除用户数据”选项或文档说明手动清理路径。
+
+### CI 记录
+- PR #4 Client & OpenXML `52073408890` success；Monitor Engine PR `52073408990` success（monitor-ubuntu/windows + linux PyInstaller smoke）。
+- main monitor `52074357264` 首次 Windows temp cleanup flake 失败，`--failed` 重跑 success；tag v0.1.3 Monitor `52075588296` Windows 两次出现同类 temp 清理 flake（history rewrite/强制 tag 触发），代码测试本身相关集合通过；后续 main 已做测试清理容错（不改发布二进制）。Release `52075588327` 全 job success。
+
 ## v0.1.3 P2 治理收尾（2026-12-27，分支 `feat/v0.1.3-p2`）
 
 > 本节为当前权威状态（P2 治理/文档/analytics 停用部分）；以下为代码与文档清理，不替代发布构建与实机验证。最终验证/发布字段由 lead 填写。

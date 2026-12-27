@@ -216,5 +216,5 @@
 | P-P2-G | **已处置** | `star-history.yml` 暂停定时 `schedule`，仅保留 `workflow_dispatch`，注释说明历史失败与恢复条件 |
 | C-P2-G（文档侧） | **文档已同步** | `id==key`、detail 入队、attachments 现行契约已写入 INTEGRATION_PLAN；客户端注释由对应代码任务处理 |
 
-- **待 lead 填写**：最终 commit `______`；CI run `______`；v0.1.3 Release URL/发布结论 `______`；clean Windows/macOS 实机验收结论 `______`。
+- **最终结果**：v0.1.3 已发布：tag（重写历史后）`104b4aa`；PR #4 CI `52073408890` / `52073408990` success；Release run `52075588327` success；Release https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.3 。Windows 宿主机默认 per-user 安装/启动/商机监测页/冻结引擎健康已通过（NSIS `System.dll` 崩溃已由 `app-builder-lib+26.8.1.patch` 修复）；macOS 真机验收按用户安排稍后执行（跳过本轮）。详见 `PROD-READINESS-FIXES-2026-12-26.md`「v0.1.3 最终发布与 P2 收尾」。
 - **未重写 Git 历史**：旧同步脚本与旧遥测导出历史仍可检出，P-P2-B 保留开放。
