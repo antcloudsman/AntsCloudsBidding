@@ -168,10 +168,12 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
 
   function loadOrCreateCredentials(dataHome) {
     const file = accountPath(dataHome);
+    let staleEncrypted = false;
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
       const password = decryptSecret(parsed);
-      if (parsed.username && password) return { username: parsed.username, password };
+      if (parsed.username && password) return { username: parsed.username, password, ephemeral: false };
+      if (parsed && parsed.cipher === 'safeStorage' && !password) staleEncrypted = true;
       // 旧版本在 safeStorage 不可用时写入的 cipher=plain（可逆 Base64）立即删除，不再使用。
       if (parsed && parsed.cipher && parsed.cipher !== 'safeStorage') {
         try { fs.rmSync(file, { force: true }); } catch { /* ignore */ }
@@ -185,8 +187,13 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       const record = { username: ENGINE_USERNAME, ...encrypted, createdAt: new Date().toISOString() };
       fs.mkdirSync(dataHome, { recursive: true });
       fs.writeFileSync(file, JSON.stringify(record, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      return { username: ENGINE_USERNAME, password, ephemeral: false };
     }
-    return { username: ENGINE_USERNAME, password };
+    // safeStorage 不可用时不能落盘任何可逆密文；旧密文无法解密时也清理，避免下次恢复 safeStorage 后解出过期密码。
+    if (staleEncrypted) {
+      try { fs.rmSync(file, { force: true }); } catch { /* ignore */ }
+    }
+    return { username: ENGINE_USERNAME, password, ephemeral: true };
   }
 
   function appendLog(chunk) {
@@ -262,6 +269,8 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       cwd: monitorRoot,
       env,
       windowsHide: true,
+      // POSIX 下创建独立进程组，close/失败时才能用 kill(-pid) 连同其派生 worker 一起清理。
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const onChunk = (stream) => (buffer) => {
@@ -580,6 +589,12 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     const runner = resolveRunner(monitorRoot);
     state.pythonPath = runner.command;
     const credentials = loadOrCreateCredentials(dataHome);
+    if (credentials.ephemeral) {
+      // 无可用的安全持久化凭据（例如 safeStorage 不可用）：直接创建/重置本服务账号后登录，
+      // 不先用随机临时密码尝试旧密码，避免每次重启烧掉一次登录失败配额甚至触发 429。
+      await provisionAccount({ monitorRoot, runner, dataHome, password: credentials.password });
+      return login(credentials);
+    }
     try {
       return await login(credentials);
     } catch (error) {
@@ -611,6 +626,28 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       if (runner.kind === 'python' && !fs.existsSync(path.join(monitorRoot, 'run_workbench.py'))) {
         throw new Error(`监测引擎源码缺失：${path.join(monitorRoot, 'run_workbench.py')}`);
       }
+      // 登录 429 时保留已有引擎进程与端口；退避结束后直接复用该引擎恢复会话，不再重复 spawn。
+      if (child && state.port) {
+        if (loginBackoffUntil > Date.now()) throw createRateLimitError();
+        try {
+          const health = await waitHealthy();
+          const user = await establishSession();
+          state.startedAt = state.startedAt || Date.now();
+          state.version = String(health.version || '');
+          setStatus('ready', { error: '', version: state.version });
+          return { ...getStatus(), user: user?.username || '' };
+        } catch (error) {
+          if (error?.status === 429 || error?.code === 'ENGINE_LOGIN_RATE_LIMITED') {
+            if (!closed) setStatus('error', { error: error.message || String(error) });
+            throw error;
+          }
+          const proc = child;
+          child = null;
+          cookie = '';
+          csrf = '';
+          await killProcessTree(proc);
+        }
+      }
       const port = await findFreePort();
       setStatus('starting', { port, error: '' });
       child = await spawnEngine({ monitorRoot, runner, dataHome, port });
@@ -623,6 +660,11 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     })().catch(async (error) => {
       const message = error?.message || String(error);
       if (!closed) setStatus('error', { error: message });
+      // 登录限流（429）：保留引擎与端口，等退避结束后复用现有引擎，不杀进程、不重复启动。
+      if (error?.status === 429 || error?.code === 'ENGINE_LOGIN_RATE_LIMITED') {
+        state.error = message;
+        throw error;
+      }
       // 启动失败时杀掉整个进程树并清理状态，允许下次重试。
       const proc = child;
       child = null;
@@ -890,7 +932,13 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
       };
       const timer = setTimeout(() => {
         try {
-          if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+          if (proc.exitCode === null && proc.signalCode === null) {
+            if (process.platform !== 'win32' && pid) {
+              try { process.kill(-pid, 'SIGKILL'); } catch { proc.kill('SIGKILL'); }
+            } else {
+              proc.kill('SIGKILL');
+            }
+          }
         } catch { /* ignore */ }
         finish();
       }, 3000);
