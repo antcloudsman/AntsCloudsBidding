@@ -102,3 +102,15 @@
   2. 新增 `packaging/monitor-engine/smoke_test.py`：对冻结 `engine(.exe)` 启动 `serve --port <free>`，轮询 `/api/health` 并断言 `app=bidmonitor-workbench, ready=true`；已接入 Windows/macOS Release、sign-windows、monitor-ci engine job 与 client-pr-ci engine job，冻结产物不可启动将直接阻断发布/CI；
   3. 版本升至 `0.1.2`，作为首个引擎可启动的正式 unsigned 发布。
 - 本机复现/验证：新建干净 `work/clean-engine-venv`，只安装 `vendor/monitor/deploy/requirements.lock`（带 hash）+ `pyinstaller==6.22.3`，用其执行 `prepare-monitor-engine.cjs --platform win32 --arch x64` 成功；引擎目录 53.1MB（vs 旧缺陷包 35.5MB/82.9MB 混合），`smoke_test.py` 输出 `{"app":"bidmonitor-workbench","version":"2.3.1","ready":true}`。
+
+### v0.1.2 正式发布核验（2026-12-27）
+- v0.1.0、v0.1.1 Release 与 tag 已撤回删除（冻结引擎缺 uvicorn 无法启动，属坏版本）；Release 列表当前仅保留 **v0.1.2**。
+- v0.1.2：tag `v0.1.2` → commit `ba33982`；Release：https://github.com/antcloudsman/AntsCloudsBidding/releases/tag/v0.1.2 ；发布 run `52047211579` **全部 job success**（Create Release、Windows、macOS x64、macOS arm64、Publish macOS）。
+- 17 个资产，无 MSI：win-x64 exe 250,873,605B / zip 336,151,715B；mac-x64 dmg 324,481,403B / zip 312,878,369B；mac-arm64 dmg 312,468,929B / zip 300,981,045B；另有 blockmap、`latest*.yml`、三份 `SHA256SUMS-*`。
+- **P1-A 关闭证据**：三份 SHA256SUMS `createdAt` 分别为 03:00:49Z / 03:20:22Z / 03:05:23Z，均在 Release run 窗口内（run 02:55–03:22Z），内容为裸文件名且 6 个主产物摘要与 GitHub API digest 全部一致；不再需要人工覆盖。
+- **冻结引擎实际运行证据**：下载 v0.1.2 Windows ZIP，实算 SHA256=`358997f90f3d6151731ccb4c27b3244f202d9e68aff33eb557afafbdfa168b3e` 与 API/SHA256SUMS 一致；解压后 `resources/monitor/engine/engine.exe` 为 8,505,301B；用 `packaging/monitor-engine/smoke_test.py` 直接启动该发布包内引擎，返回 `{"app":"bidmonitor-workbench","version":"2.3.1","ready":true}`，exit 0。
+- **P1-B**：`manage awards-repair` CLI 已接入并新增 `tests/test_awards_repair_cli.py`（旧贵州 URL 与旧 content PII 修复 + 幂等）；本机 `pytest tests/test_awards_repair_cli.py tests/test_awards_guizhou.py` → 8 passed。
+- **P1-C**：`bidMonitorIpc.cjs` 导航白名单改用可变 `allowedWorkbenchPort`；Node VM 模拟验证：首次窗口 port 1111 → 复用切 port 2222 后，新端口内链放行、旧端口拦截、外域拦截。
+- **P1-D**：POSIX spawn `detached:true` + `killProcessTree` 对 `-pid` SIGTERM/超时 SIGKILL（本机 Windows，无法本地实测 macOS/Linux；由本次修复代码 + CI 构建覆盖，仍需 mac/Linux 实机复核）。
+- **P1-E**：safeStorage 不可用直接 `provisionAccount` 后登录（不再 401 烧配额）；429 保留引擎进程/端口，退避结束后复用现有引擎；`node --check` 通过，需实机/单测进一步覆盖。
+- **Clean Windows/macOS 实机安装启动验收仍未完成**：本机仅完成 v0.1.2 发布包内引擎健康启动；未在干净 Windows 安装 NSIS EXE，未在 macOS 安装 DMG/DMG 内引擎核验；本机便携 Electron 应用隔离 profile 启动尝试未成功（立即退出，未定位），所以不宣称 Electron GUI 启动通过。签名/公证继续后补。
