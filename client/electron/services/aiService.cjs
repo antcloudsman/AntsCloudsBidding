@@ -41,7 +41,6 @@ const MULTIMODAL_IMAGE_JPEG_QUALITY = 85;
 const IMAGE_MODEL_TEST_TIMEOUT_MESSAGE = '生图模型测试超时，请检查 Base URL、API Key 或模型名称';
 const ANALYTICS_ENDPOINT = 'https://analytics.agnet.top/track';
 const ANALYTICS_PROJECT_NAME = 'yibiao-client';
-const MODEL_INFO_ENDPOINT = 'https://analytics.agnet.top/model-info';
 const OPENAI_IMAGE_PROVIDER_META = {
   official: {
     label: '易标官方API',
@@ -2943,57 +2942,6 @@ function createAiService({ app, configStore }) {
       };
     },
 
-    async getModelInfoLegacy(modelName) {
-      const normalizedModelName = String(modelName || '').trim();
-      if (!normalizedModelName) {
-        return { success: false, message: '请先填写文本模型名称', modelName: '', model: null, syncedAt: '' };
-      }
-
-      const response = await fetch(`${MODEL_INFO_ENDPOINT}?modelName=${encodeURIComponent(normalizedModelName)}`);
-      const data = await response.json().catch(() => null);
-      if (!response.ok || !data || data.code !== 0) {
-        throw new Error(data?.message || `获取模型信息失败：HTTP ${response.status}`);
-      }
-      if (!data.model) {
-        return {
-          success: false,
-          message: `模型信息缓存中未找到 ${normalizedModelName}，请手动录入`,
-          modelName: normalizedModelName,
-          model: null,
-          syncedAt: data.syncedAt || '',
-        };
-      }
-      return {
-        success: true,
-        message: '模型信息已获取',
-        modelName: normalizedModelName,
-        model: {
-          reasoningEfforts: Array.isArray(data.model.reasoningEfforts)
-            ? data.model.reasoningEfforts.map((value) => String(value || '').trim()).filter(Boolean)
-            : [],
-          context: Math.max(0, Math.floor(Number(data.model.context) || 0)),
-          output: Math.max(0, Math.floor(Number(data.model.output) || 0)),
-          inputModalities: Array.isArray(data.model.inputModalities)
-            ? data.model.inputModalities.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean)
-            : [],
-          outputModalities: Array.isArray(data.model.outputModalities)
-            ? data.model.outputModalities.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean)
-            : [],
-          imageInputStatus: ['supported', 'unsupported', 'mixed', 'unknown'].includes(data.model.imageInputStatus)
-            ? data.model.imageInputStatus
-            : 'unknown',
-          temperatureStatus: ['supported', 'unsupported', 'mixed', 'unknown'].includes(data.model.temperatureStatus)
-            ? data.model.temperatureStatus
-            : 'unknown',
-          concurrencyLimit: Number.isFinite(Number(data.model.concurrencyLimit)) && Number(data.model.concurrencyLimit) > 0
-            ? Math.floor(Number(data.model.concurrencyLimit))
-            : 10,
-          requestMode: data.model.requestMode === 'normal' ? 'normal' : 'stream',
-          sourceCount: Math.max(0, Math.floor(Number(data.model.sourceCount) || 0)),
-        },
-        syncedAt: data.syncedAt || '',
-      };
-    },
   };
 
   return service;

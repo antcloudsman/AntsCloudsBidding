@@ -16,6 +16,7 @@
 
 未来启用入口（用户批准后）：保留的手工工作流 `.github/workflows/sign-windows.yml`（SignPath）与
 `packaging/sign.ps1`（本地证书），届时需从 `release.yml` 移除 unsigned 开关并恢复签名发布步骤。
+`sign-windows.yml` 当前未启用（仅 `workflow_dispatch`，不随 tag 自动运行），其构建/校验目标只有 NSIS 安装包与主程序 EXE：**不构建 MSI、不校验 `*.msi`**（MSI 暂不发布，待修复 WiX 1252 中文产品名编码后再纳入）。
 
 ## SignPath application (future entry, paused)
 

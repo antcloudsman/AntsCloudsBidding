@@ -34,8 +34,8 @@
 cd docs/marketing
 node build-brochure.mjs
 # 用 printToPDF 输出 PDF（约 20–40 秒）
-$renderer = "E:\Project\AntsCloudsBidding\client\node_modules\electron\dist\electron.exe"
-Start-Process -FilePath $renderer -ArgumentList "docs\marketing\render-pdf.cjs" -WorkingDirectory "E:\Project\AntsCloudsBidding"
+$renderer = "client\node_modules\electron\dist\electron.exe"
+Start-Process -FilePath $renderer -ArgumentList "docs\marketing\render-pdf.cjs" -WorkingDirectory (Get-Location)
 ```
 
 - `build-brochure.mjs`：读取本目录 `logo.png`、`screenshots/*.png` 并内嵌为 base64，生成 `brochure.html`（约 22 MB，已在 .gitignore 中忽略）。

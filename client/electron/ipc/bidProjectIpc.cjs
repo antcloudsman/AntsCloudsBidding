@@ -1,7 +1,7 @@
 const { ipcMain, app, BrowserWindow } = require('electron');
 const path = require('node:path');
 const { analyzeTenderImpact } = require('../services/tenderImpactService.cjs');
-const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage, classifyAttachment } = require('../services/tenderAttachmentService.cjs');
+const { fetchAttachmentList, downloadAttachments, discoverAttachmentsFromPage, classifyAttachment, isAttachmentDownloadable } = require('../services/tenderAttachmentService.cjs');
 const { renderAndExtractAttachments } = require('../services/tenderAttachmentRenderer.cjs');
 const { openLoginWindow, sameOrigin } = require('../services/tenderLoginWindow.cjs');
 
@@ -182,15 +182,21 @@ function registerBidProjectIpc({ bidProjectStore, taskService, technicalPlanStor
       }
     }
     if (engineAttachments.length) {
-      const importableCount = engineAttachments.filter((item) => item.kind === 'importable' || item.kind === 'unknown').length;
-      const pendingCount = engineAttachments.filter((item) => item.status && item.status !== 'done').length;
+      // 只统计引擎已归档完成（status === 'done'）且类型可解析的项；pending/failed 不计入、也不默认下载。
+      const importableCount = engineAttachments.filter(isAttachmentDownloadable).length;
+      const pendingCount = engineAttachments.filter((item) => item.kind === 'pending').length;
+      const failedCount = engineAttachments.filter((item) => item.kind === 'failed').length;
+      const unfinishedParts = [
+        pendingCount ? `${pendingCount} 个引擎尚未归档完成` : '',
+        failedCount ? `${failedCount} 个引擎归档失败` : '',
+      ].filter(Boolean);
       return {
         success: true,
         source: 'engine',
         attachments: engineAttachments,
         importableCount,
-        message: pendingCount
-          ? `找到 ${engineAttachments.length} 个附件（其中 ${pendingCount} 个引擎尚未归档完成，暂不能下载）`
+        message: unfinishedParts.length
+          ? `找到 ${engineAttachments.length} 个附件（其中 ${unfinishedParts.join('、')}，暂不能下载）`
           : `找到 ${engineAttachments.length} 个附件`,
       };
     }

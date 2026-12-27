@@ -327,6 +327,17 @@ def migrate_collection_ops(db):
         );
         CREATE INDEX IF NOT EXISTS collection_alerts_state_time
             ON collection_alerts(state, last_seen_at DESC);
+        CREATE TABLE IF NOT EXISTS alert_webhook_outbox (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, alert_key TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+            attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5,
+            last_error TEXT NOT NULL DEFAULT '', next_attempt_at TEXT NOT NULL,
+            created_at TEXT NOT NULL, sent_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS alert_webhook_outbox_due
+            ON alert_webhook_outbox(status, next_attempt_at);
     ''')
     if not db.execute("SELECT 1 FROM schema_migrations WHERE version='collection-ops-v1'").fetchone():
         db.execute("INSERT INTO schema_migrations(version) VALUES ('collection-ops-v1')")
+    if not db.execute("SELECT 1 FROM schema_migrations WHERE version='collection-ops-outbox-v1'").fetchone():
+        db.execute("INSERT INTO schema_migrations(version) VALUES ('collection-ops-outbox-v1')")

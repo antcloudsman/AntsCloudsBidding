@@ -231,8 +231,16 @@ export default function SubscriptionPanel({ open, onOpenChange, onProjectsChange
                       type="button"
                       className="text-button"
                       disabled={!item.url}
-                      onClick={() => void window.yibiao?.bidmonitor?.openOriginal(item.url)
-                        .then((outcome) => { if (!outcome.success) showToast(outcome.message || '打开失败', 'error'); })}
+                      onClick={() => {
+                        const monitorBridge = window.yibiao?.bidmonitor;
+                        if (!monitorBridge) {
+                          showToast('当前不在桌面客户端内运行，无法打开原文', 'error');
+                          return;
+                        }
+                        void monitorBridge.openOriginal(item.url)
+                          .then((outcome) => { if (!outcome?.success) showToast(outcome?.message || '打开原文失败', 'error'); })
+                          .catch((error) => showToast(error instanceof Error ? error.message : '打开原文失败', 'error'));
+                      }}
                     >
                       原文
                     </button>

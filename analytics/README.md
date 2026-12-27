@@ -2,6 +2,8 @@
 
 本目录维护 `Cloudflare Workers + Analytics Engine + D1 + KV + R2 + Cron Triggers + Workers Static Assets` 埋点统计、Agent 异常日志、模型信息缓存和管理服务。公开仓库不保存 `ACCOUNT_ID`、`ADMIN_TOKEN`、`ANALYTICS_API_TOKEN` 等密钥。
 
+> **启用状态（v0.1.3 P2，2026-12-27）**：埋点 `/track`、统计聚合、Dashboard 后台管理、公告/更新日志、资源、许可证等在线服务保持启用。**公开路由 `GET /model-info`、`GET /plugins`、`POST /plugins/download` 已在 Worker 路由表中下线（返回 404）**；对应客户端模型信息自动查询、远程插件市场/下载上报、打赏/支付也已停用并移除端点配置（`aiService.cjs`、`pluginService.cjs`、`donationService.cjs`）。带 `ADMIN_TOKEN` 的 `/api/model-info-cache*`、`/api/plugins*` 等后台管理接口与内部定时任务保留用于内部数据维护，不应据此恢复公开分发；如要重新启用须先同步更新客户端与 [docs/PRIVACY.md](../docs/PRIVACY.md)。
+
 ## 地址
 
 | 项目 | 地址 |
@@ -47,7 +49,6 @@
 | `GET /notice` | KV | 无 | 客户端公告 |
 | `GET /notices` | `RESOURCE_DB` | 无 | 客户端“公告”按钮列表，只含启用的公告，按更新时间倒序 |
 | `GET /notices/latest` | `RESOURCE_DB` | 无 | 最新启用公告的更新时间，供客户端红点轮询；修改公告也会改变 |
-| `GET /model-info` | KV | 无 | 按 `modelName` 返回最终生效的思考强度、最大 context/output 和缓存时间，人工覆盖优先 |
 | `GET/POST/DELETE /api/notice` | KV | `ADMIN_TOKEN` | 公告后台管理 |
 | `GET /changelogs` | `RESOURCE_DB` | 无 | 客户端更新日志列表，按版本号倒序 |
 | `GET /changelogs/latest` | `RESOURCE_DB` | 无 | 最新一条更新日志的首次发布时间，供客户端红点轮询；修改旧日志不改变 |
@@ -62,8 +63,6 @@
 | `POST /api/system-settings` | R2 | `ADMIN_TOKEN` | 覆盖上传当前加群二维码 |
 | `GET /ads` | R2 | 无 | 客户端侧边栏启用广告列表（图片 + 跳转链接），按排序返回 |
 | `GET/POST/DELETE /api/ads` | R2 + AE | `ADMIN_TOKEN` | 侧边栏广告管理；每条含图片、跳转链接、启停、排序和点击量（累计 + AE 今天） |
-| `GET /plugins` | `RESOURCE_DB` + R2 | 无 | 插件市场列表，当前版作为升级目标，同时返回保留的上一版信息和地址 |
-| `POST /plugins/download` | `RESOURCE_DB` | 无 | 累计插件成功下载次数 |
 | `GET/POST/DELETE /api/plugins` | `RESOURCE_DB` + R2 | `ADMIN_TOKEN` | 插件管理；新增、更新和删除会同步维护 R2 安装包 |
 | `POST /api/plugins/sync` | GitHub + `RESOURCE_DB` + R2 | `ADMIN_TOKEN` | 从 GitHub 正式 Release 同步全部插件，并清理 R2 历史版本和孤立对象 |
 | `GET /dependencies` | `RESOURCE_DB` | 无 | 客户端按需下载的功能组件（如文字识别运行库和模型），只返回启用的安装包 |
@@ -71,6 +70,8 @@
 | `GET/POST/DELETE /api/dependencies` | `RESOURCE_DB` | `ADMIN_TOKEN` | 依赖管理；保存时读取下载链接的文件大小，链接不可访问则拒绝保存 |
 
 旧 `/api/summary` 已删除。
+
+已停用公开路由（不在 `analytics/worker/src/index.js` 的 routes 表中，请求返回 404）：`GET /model-info`、`GET /plugins`、`POST /plugins/download`。
 
 除 `/ip-blocks` 和 `/api/*` 管理接口外，Worker 会在路由处理前检查请求的 `CF-Connecting-IP`。命中 D1 `ip_blocks` 的公开读取或上传请求直接返回空 `204`，不会读取请求正文，也不会写入 AE、D1 或 R2；D1 读取异常时保持公开服务可用。客户端在正常启动后异步调用 `/ip-blocks`，只有返回成功、出口 IP 明确且与列表精确匹配时才结束进程，网络或响应异常不影响正常启动，开发调试模式执行相同检查。
 
@@ -121,7 +122,7 @@
 
 依赖（`dependencies` 表）是客户端按需下载的功能组件，不走插件通道：安装包由管理员手工上传到 R2 后，在 Dashboard 的“依赖管理”登记依赖 ID、适用平台（`all` 或 `win32-x64` 等，与客户端的 `process.platform-process.arch` 一致）、版本和下载链接，Worker 不中转文件。同一依赖 ID 和平台只有一条记录，客户端优先取当前平台专用的安装包，没有再取 `all`。安装包必须放在 R2 的 `dependencies/` 前缀下，`plugins/` 前缀下不属于插件当前版和上一版的对象会被插件同步清理。
 
-首次部署该分发逻辑后，需要在 Dashboard 的“插件管理”中执行一次“同步全部插件”，把现有 GitHub 下载地址迁移为 R2 地址；迁移完成前，公共插件接口不会向客户端下发尚未镜像的插件。
+> 注（v0.1.3 P2）：以上插件同步/存储链路仅作为后台管理与未来自建市场的能力保留；公开 `/plugins`、`/plugins/download` 路由已下线，客户端也不再请求远程插件市场。
 
 ## 首次部署
 
@@ -181,7 +182,7 @@ npm run setup:analytics-storage
 
 如果刚删除过 `openbidkit-analytics`，脚本会重新创建并更新 `wrangler.jsonc` 的 `database_id`。
 
-模型信息同步使用独立 Cron `0 20 * * *`（北京时间每天 04:00），从 `models.dev/api.json` 提取按模型 ID 聚合的精简索引。思考强度取同名模型明确档位的交集，`context` 和 `output` 分别取同名记录最大值；同步失败不会覆盖最后一次成功索引。Dashboard 的“模型信息缓存”页面支持查看详细索引、手动同步和人工修改。人工修改按完整模型记录独立保存在 KV 中，公共查询优先使用人工值，定时或手动同步不会覆盖；点击“恢复默认”后立即删除人工覆盖并重新使用最近一次自动同步值。
+模型信息同步使用独立 Cron `0 20 * * *`（北京时间每天 04:00），从 `models.dev/api.json` 提取按模型 ID 聚合的精简索引。思考强度取同名模型明确档位的交集，`context` 和 `output` 分别取同名记录最大值；同步失败不会覆盖最后一次成功索引。Dashboard 的“模型信息缓存”页面支持查看详细索引、手动同步和人工修改。人工修改按完整模型记录独立保存在 KV 中，定时或手动同步不会覆盖；点击“恢复默认”后立即删除人工覆盖并重新使用最近一次自动同步值。公开 `GET /model-info` 已下线，缓存仅供 Dashboard 管理端使用。
 
 ### 3. 部署 Worker
 

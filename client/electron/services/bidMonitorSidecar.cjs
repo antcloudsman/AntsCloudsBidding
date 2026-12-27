@@ -196,47 +196,137 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     return { username: ENGINE_USERNAME, password, ephemeral: true };
   }
 
+  /**
+   * 日志异步化：stdout/stderr 的每个 chunk 只进内存队列，由 256ms 定时器批量落盘，
+   * 不再逐块 appendFileSync + statSync（引擎刷日志时阻塞 Electron Main 事件循环）。
+   * - state.logTail 仍同步更新，getStatus 立即可见；
+   * - 落盘通过 flushLogs() 串行排空，所有写入错误在内部吞掉，不产生未处理 rejection；
+   * - 关闭/进程退出时尽力刷出剩余队列。
+   */
+  const LOG_FLUSH_INTERVAL_MS = 256;
+  let logQueue = '';
+  let logFlushTimer = null;
+  let logDrainPromise = null;
+  let logDirReady = '';
+  const logSize = { file: '', bytes: 0 };
+
   function appendLog(chunk) {
-    state.logTail = (state.logTail + chunk).slice(-LOG_TAIL_LIMIT);
-    try {
-      if (state.dataHome) {
-        const logDir = path.join(state.dataHome, 'logs');
-        fs.mkdirSync(logDir, { recursive: true });
-        const logFile = path.join(logDir, 'engine.log');
-        // S6-04：engine.log 不能无限追加——超过阈值轮转为 .1/.2/.3 并保留最近 3 份。
-        rotateEngineLogIfNeeded(logFile);
-        fs.appendFileSync(logFile, chunk, 'utf-8');
-      }
-    } catch {
-      // 日志写入失败不影响引擎运行。
-    }
+    const text = String(chunk ?? '');
+    if (!text) return;
+    state.logTail = (state.logTail + text).slice(-LOG_TAIL_LIMIT);
+    if (!state.dataHome) return;
+    logQueue += text;
+    // 防御极端刷屏：内存队列同样受日志上限约束，只保留最新内容（磁盘侧仍按 5MB 轮转）。
+    if (logQueue.length > ENGINE_LOG_MAX_BYTES) logQueue = logQueue.slice(-ENGINE_LOG_MAX_BYTES);
+    scheduleLogFlush();
+  }
+
+  function scheduleLogFlush() {
+    if (logFlushTimer || logDrainPromise) return;
+    logFlushTimer = setTimeout(() => {
+      logFlushTimer = null;
+      void flushLogs();
+    }, LOG_FLUSH_INTERVAL_MS);
+    // 不因日志定时器拖住进程退出；退出时由 exit 钩子尽力同步刷出剩余队列。
+    logFlushTimer.unref?.();
   }
 
   const ENGINE_LOG_MAX_BYTES = 5 * 1024 * 1024;
   const ENGINE_LOG_KEEP_FILES = 3;
-  function rotateEngineLogIfNeeded(logFile) {
-    let size = 0;
+  /**
+   * S6-04：engine.log 超过阈值轮转为 .1/.2/.3 并保留最近 3 份。
+   * 轮转检查降频：按累计写入量判断，只有跨过阈值时才 stat 复核；普通 flush 不再逐块 statSync。
+   */
+  async function rotateEngineLogIfNeeded(logFile) {
+    if (logSize.file !== logFile) {
+      logSize.file = logFile;
+      try {
+        logSize.bytes = (await fs.promises.stat(logFile)).size;
+      } catch {
+        logSize.bytes = 0;
+      }
+    }
+    // 累计大小未达阈值：直接跳过 stat 与轮转。
+    if (logSize.bytes < ENGINE_LOG_MAX_BYTES) return;
+    // 到达阈值：stat 复核真实大小（容忍外部截断/删除）。
     try {
-      size = fs.statSync(logFile).size;
+      logSize.bytes = (await fs.promises.stat(logFile)).size;
     } catch {
+      logSize.bytes = 0;
       return;
     }
-    if (size < ENGINE_LOG_MAX_BYTES) return;
+    if (logSize.bytes < ENGINE_LOG_MAX_BYTES) return;
     for (let index = ENGINE_LOG_KEEP_FILES - 1; index >= 1; index -= 1) {
       const from = `${logFile}.${index}`;
-      if (!fs.existsSync(from)) continue;
       try {
-        fs.renameSync(from, `${logFile}.${index + 1}`);
+        await fs.promises.rename(from, `${logFile}.${index + 1}`);
       } catch {
         // 单个历史文件轮转失败继续，不阻断后续日志写入
       }
     }
     try {
-      fs.renameSync(logFile, `${logFile}.1`);
+      await fs.promises.rename(logFile, `${logFile}.1`);
+      logSize.bytes = 0;
     } catch {
-      // 被占用等情况下保留原文件继续追加，下次再尝试轮转
+      // 被占用等情况下保留原文件继续追加，下一批写入时再尝试轮转
     }
   }
+
+  async function writeLogBatch(batch) {
+    const dataHome = state.dataHome;
+    if (!dataHome) return;
+    const logDir = path.join(dataHome, 'logs');
+    const logFile = path.join(logDir, 'engine.log');
+    if (logDirReady !== logDir) {
+      await fs.promises.mkdir(logDir, { recursive: true });
+      logDirReady = logDir;
+    }
+    await rotateEngineLogIfNeeded(logFile);
+    await fs.promises.appendFile(logFile, batch, 'utf-8');
+    if (logSize.file === logFile) logSize.bytes += Buffer.byteLength(batch, 'utf-8');
+  }
+
+  /** 排空日志队列：异步、串行、绝不 reject。定时器、close() 与退出钩子共用。 */
+  async function flushLogs() {
+    if (logFlushTimer) {
+      clearTimeout(logFlushTimer);
+      logFlushTimer = null;
+    }
+    while (logQueue) {
+      if (!logDrainPromise) {
+        logDrainPromise = (async () => {
+          try {
+            while (logQueue) {
+              const batch = logQueue;
+              logQueue = '';
+              try {
+                await writeLogBatch(batch);
+              } catch {
+                // 日志写入失败不影响引擎运行，也不向调用方抛错。
+              }
+            }
+          } finally {
+            logDrainPromise = null;
+          }
+        })();
+      }
+      await logDrainPromise;
+    }
+  }
+
+  /** 进程退出时最后尽力同步刷出队列（异步写入来不及完成时兜底）。 */
+  const flushLogsOnExit = () => {
+    try {
+      if (!logQueue || !state.dataHome) return;
+      const logDir = path.join(state.dataHome, 'logs');
+      fs.mkdirSync(logDir, { recursive: true });
+      fs.appendFileSync(path.join(logDir, 'engine.log'), logQueue, 'utf-8');
+      logQueue = '';
+    } catch {
+      // 退出阶段无法补救，忽略。
+    }
+  };
+  process.once('exit', flushLogsOnExit);
 
   function findFreePort() {
     return new Promise((resolve, reject) => {
@@ -960,6 +1050,9 @@ function createBidMonitorSidecar({ app, onStatus } = {}) {
     state.startedAt = 0;
     state.error = '';
     state.status = 'stopped';
+    // 最佳努力刷出剩余日志；flushLogs 内部捕获写入错误，不会产生未处理 rejection。
+    try { await flushLogs(); } catch { /* ignore */ }
+    process.removeListener('exit', flushLogsOnExit);
     emit();
   }
 

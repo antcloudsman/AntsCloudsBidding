@@ -48,8 +48,11 @@ export interface BidMonitorSearchParams {
 /**
  * 公告列表项（实测字段集，23 项）。
  * 注意 `id` 是侧车内部的项目主键（64 位十六进制），不是 `key`。
+ * `id` 即该公告的稳定唯一键（id == key）：建档时原样写入 BidProject.sourceKey，
+ * React 列表 key、创建中/选中状态都按 `notice.id` 关联，不要用 `url` 或标题代替。
  */
 export interface BidMonitorNotice {
+  /** 稳定唯一键：= 建档后的 BidProject.sourceKey（id == key），列表 key/状态键用它。 */
   id: string;
   title: string;
   url: string;

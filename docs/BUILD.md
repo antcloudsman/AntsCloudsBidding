@@ -52,6 +52,8 @@ pwsh -File packaging/win-dist.ps1          # 完整构建
 pwsh -File packaging/win-dist.ps1 -SkipPrep  # 仅重打安装包
 ```
 
+**产出与边界（与 `npm run dist:win` 对齐）**：在 `client/` 下执行（脚本自行切到 `client/`），产物为 `client/release/win-unpacked/蚁创云智慧标书系统.exe` 与 `client/release/AntsClouds-<version>-win-x64.exe`（NSIS 安装包）。两条路径都是 **unsigned**、都**不构建/不发布 MSI**（WiX 1252 无法编码中文产品名，暂不发布），ZIP 仅由 `release.yml` 的 Windows job 产出；`win-dist.ps1` 不生成 `SHA256SUMS-windows-x64.txt` 也不上传 Release，需按 [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md) 自行生成校验和。
+
 ### 为什么需要它
 
 `electron-builder --win` 默认会下载 `winCodeSign` 工具链并解包。该归档**内含 macOS 符号链接**，未提权账户创建符号链接会被拒绝：

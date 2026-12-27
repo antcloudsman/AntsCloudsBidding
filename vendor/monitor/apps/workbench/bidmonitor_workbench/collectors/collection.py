@@ -979,6 +979,10 @@ class CollectionService:
                 self.wake.set()
 
     def tick(self):
+        try:
+            collection_ops.kick_webhook_drain(self.store)
+        except Exception:
+            pass
         if collection_ops.profile_scheduler_active():
             with self.lock:
                 if self.job['running']:
