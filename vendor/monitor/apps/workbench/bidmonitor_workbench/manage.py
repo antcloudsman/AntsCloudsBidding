@@ -951,6 +951,8 @@ def main():
     p.add_argument('--limit', type=int, default=20)
     p = sub.add_parser('awards-sanitize')
     p.add_argument('--awards-db', type=Path)
+    p = sub.add_parser('awards-repair')
+    p.add_argument('--awards-db', type=Path)
     p = sub.add_parser('collection-ops-report')
     p.add_argument('--database', type=Path)
     p = sub.add_parser('collection-ops-prune')
@@ -1055,6 +1057,9 @@ def main():
     elif args.command == 'awards-sanitize':
         from .awards import AwardStore
         print(json.dumps(AwardStore(args.awards_db).sanitize_legacy_raw_json(), ensure_ascii=False, indent=2))
+    elif args.command == 'awards-repair':
+        from .awards import AwardStore
+        print(json.dumps(AwardStore(args.awards_db).repair_legacy_notices(), ensure_ascii=False, indent=2))
     elif args.command == 'collection-ops-report':
         from .collection_ops import overview
         from .collectors.collection import CollectionService

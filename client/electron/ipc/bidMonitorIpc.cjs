@@ -27,6 +27,8 @@ function isEngineOrigin(rawUrl, port) {
  */
 function registerBidMonitorIpc({ bidMonitorSidecar }) {
   let workbenchWindow = null;
+  // 允许导航的引擎端口必须随窗口复用的最新会话更新；不能闭包捕获首次创建的端口。
+  let allowedWorkbenchPort = 0;
 
   ipcMain.handle('bidmonitor:get-status', () => bidMonitorSidecar.getStatus());
   ipcMain.handle('bidmonitor:start', () => bidMonitorSidecar.start());
@@ -56,6 +58,7 @@ function registerBidMonitorIpc({ bidMonitorSidecar }) {
       return { success: false, message: error?.message || '监测引擎尚未就绪' };
     }
     const baseUrl = `http://127.0.0.1:${session.port}`;
+    allowedWorkbenchPort = session.port;
 
     // 统一注入最新 Cookie：复用时若引擎重启换了端口/会话，必须刷新窗口会话，避免加载旧页面或 401。
     const applySessionCookie = async (targetWindow) => {
@@ -114,7 +117,7 @@ function registerBidMonitorIpc({ bidMonitorSidecar }) {
 
     // 导航限制：只允许留在当前引擎 origin，外链交给系统浏览器；禁止在应用内新开窗口。
     win.webContents.on('will-navigate', (event, navigationUrl) => {
-      if (isEngineOrigin(navigationUrl, session.port)) return;
+      if (isEngineOrigin(navigationUrl, allowedWorkbenchPort)) return;
       event.preventDefault();
       if (isSafeExternalUrl(navigationUrl)) {
         shell.openExternal(navigationUrl).catch(() => undefined);
