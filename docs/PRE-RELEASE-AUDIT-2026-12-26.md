@@ -198,3 +198,23 @@
 - Git：`git rev-parse HEAD` = `df2876d...`；`git rev-parse v0.1.0^{commit}` = `b81a716...`；工作树干净。
 
 > 本报告所有“已修复/通过”均附证据或标记验证边界；静态确证的回归残留不作为实机复现，未验证项不作为通过。唯一权威仓库：https://github.com/antcloudsman/AntsCloudsBidding
+
+---
+
+## 10. v0.1.3 P2 治理关闭记录（2026-12-27，分支 `feat/v0.1.3-p2`，未 commit）
+
+> 本节只记录 P2 治理/文档/analytics 停用项的当前处置；第 4 节表格与 §3/§5 为 2026-12-26 审计时点的历史证据。最终验证/发布信息由 lead 填写。
+
+| ID | 状态 | 处置与证据 |
+| --- | --- | --- |
+| P-P2-A | **已关闭（当前树）** | 删除 `.github/scripts/publish-r2-release.mjs`、`tools/upload_atomgit_release.py`、`analytics/scripts/export-client-ids.mjs`；删除前 `git grep` 确认 workflow/业务代码无引用；历史提交未重写 |
+| P-P2-B | **仍开放（lead 处置）** | 历史提交中的旧 UUID 导出物与旧镜像同步脚本/凭据残留未清除；按指令不做 `git filter-repo`/强推 |
+| P-P2-C | **已关闭** | README 更新为 v0.1.2 已发布、v0.1.3 P2 修复阶段并移除占位图等过期表述；DELIVERY-STATUS 顶部加 2026-12-15/`e6c57c4` 历史声明、绝对路径改相对路径/环境变量；README 建立权威文档索引；INTEGRATION_PLAN:161 详情/附件契约同步现行 |
+| P-P2-D | **已关闭** | `sign-windows.yml` 校验与注释移除 `*.msi` 并注明 MSI 暂不发布；CODE-SIGNING-POLICY/BUILD/README 同步 unsigned、无 MSI 口径 |
+| P-P2-E | **已关闭** | Worker 移除公开 `/model-info`、`/plugins`、`/plugins/download` 路由（404），保留管理接口与 cron；aiService/pluginService/donationService 清理死端点配置且接口形状不变；PRIVACY 与 analytics/README 注明启用/停用状态 |
+| P-P2-F | **已关闭（文档）** | BUILD §3 明确 `packaging/win-dist.ps1` 与 `npm run dist:win` 的路径、产物、unsigned、不构建 MSI、不生成校验和等边界 |
+| P-P2-G | **已处置** | `star-history.yml` 暂停定时 `schedule`，仅保留 `workflow_dispatch`，注释说明历史失败与恢复条件 |
+| C-P2-G（文档侧） | **文档已同步** | `id==key`、detail 入队、attachments 现行契约已写入 INTEGRATION_PLAN；客户端注释由对应代码任务处理 |
+
+- **待 lead 填写**：最终 commit `______`；CI run `______`；v0.1.3 Release URL/发布结论 `______`；clean Windows/macOS 实机验收结论 `______`。
+- **未重写 Git 历史**：旧同步脚本与旧遥测导出历史仍可检出，P-P2-B 保留开放。

@@ -41,18 +41,43 @@ function classifyAttachment(attachment) {
   const name = String(attachment?.name || '').trim();
   const url = String(attachment?.url || '').trim();
   const engineId = String(attachment?.id || '').trim();
+  const engineStatus = engineId ? String(attachment?.status || '').trim() : '';
+  const engineError = engineId && attachment?.error ? String(attachment.error) : '';
   // 保留引擎侧元数据（id/status/size/error），供下载与 UI 展示；直链兜底项没有 id。
   const base = {
     name: name || '未命名附件',
     url,
-    ...(engineId ? { id: engineId, status: String(attachment?.status || ''), size: Number(attachment?.size || 0) } : {}),
-    ...(engineId && attachment?.error ? { engineError: String(attachment.error) } : {}),
+    ...(engineId ? { id: engineId, status: engineStatus, size: Number(attachment?.size || 0) } : {}),
+    ...(engineError ? { engineError } : {}),
   };
   if (!engineId && !/^https?:\/\//i.test(url)) {
     return { ...base, kind: 'unsupported', reason: '不是 http/https 直链，需人工打开原文查看' };
   }
   // 引擎归档项可能只有相对 URL 或没有扩展名 URL，此时从文件名推断扩展名。
   const ext = extensionOf(url) || path.extname(name).toLowerCase();
+  /**
+   * 引擎归档项只有 status === 'done' 才可下载/解析：
+   * 未完成（pending/running/空状态等）记为 pending，失败记为 failed，均不可 importable，
+   * 避免 UI 默认勾选后在逐个下载时收到 409。保留引擎原始 status 与 error 供排查。
+   */
+  if (engineId && engineStatus !== 'done') {
+    if (engineStatus === 'failed') {
+      return {
+        ...base,
+        kind: 'failed',
+        extension: ext,
+        reason: engineError ? `引擎归档失败：${engineError}` : '引擎归档失败，暂不能下载',
+      };
+    }
+    return {
+      ...base,
+      kind: 'pending',
+      extension: ext,
+      reason: engineError
+        ? `引擎尚未归档完成：${engineError}`
+        : `引擎尚未归档完成（status=${engineStatus || '未知'}），暂不能下载`,
+    };
+  }
   if (IMPORTABLE_EXTENSIONS.has(ext)) {
     return { ...base, kind: 'importable', extension: ext };
   }
@@ -61,6 +86,14 @@ function classifyAttachment(attachment) {
   }
   // 无扩展名或未知扩展名：常见于「.jhtml?download=xxx」这类接口，仍尝试下载，由解析器判断。
   return { ...base, kind: 'unknown', extension: ext };
+}
+
+/** 是否可交给下载/解析链：仅引擎已归档完成（无 engine id 的直链兜底项不受 status 约束）。 */
+function isAttachmentDownloadable(attachment) {
+  if (!attachment) return false;
+  if (attachment.kind !== 'importable' && attachment.kind !== 'unknown') return false;
+  if (attachment.id && String(attachment.status || '').trim() !== 'done') return false;
+  return true;
 }
 
 /**
@@ -130,7 +163,8 @@ async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = ''
   const safeCookie = cookieHeader && asciiOnly.test(cookieHeader) ? cookieHeader : '';
   const safeReferer = referer ? (asciiOnly.test(referer) ? referer : encodeURI(referer)) : '';
 
-  if (!attachment || attachment.kind === 'unsupported' || attachment.kind === 'ignored') {
+  if (!attachment || ['unsupported', 'ignored', 'pending', 'failed'].includes(attachment.kind)
+    || (attachment.id && String(attachment.status || '').trim() !== 'done')) {
     throw new Error(attachment?.reason || '该附件不支持自动下载');
   }
   const response = await fetchImpl(attachment.url, {
@@ -180,6 +214,10 @@ async function downloadOne({ attachment, targetDir, fetchImpl, cookieHeader = ''
 /** 通过引擎归档接口下载单个附件（带 Main 侧会话 Cookie）并写入 targetDir。 */
 async function downloadFromEngine({ attachment, targetDir, sidecar }) {
   if (!attachment?.id) throw new Error('缺少附件标识');
+  // 即使绕过批量入口直接调用，也绝不向引擎请求尚未归档完成（pending/failed）的附件（会得到 409）。
+  if (String(attachment.status || '').trim() !== 'done') {
+    throw new Error(attachment.reason || '引擎尚未归档完成，暂不能下载');
+  }
   const downloaded = await sidecar.downloadAttachment(attachment.id, { maxBytes: MAX_FILE_BYTES });
   const buffer = Buffer.from(downloaded.buffer || []);
   if (!buffer.length) throw new Error('下载到的文件为空');
@@ -199,8 +237,9 @@ async function downloadAttachments({ attachments = [], targetDir, fetchImpl = gl
   for (let index = 0; index < attachments.length; index += 1) {
     // 服务端重新分类：不信任渲染进程传来的 kind/extension（避免把压缩包伪装成可解析文件）。
     const attachment = classifyAttachment(attachments[index]);
-    if (attachment.kind === 'unsupported' || attachment.kind === 'ignored') {
-      results.push({ ...attachment, success: false, reason: attachment.reason || '不支持自动下载' });
+    // 引擎未归档完成（pending）或归档失败（failed）的项直接跳过，不再逐个请求引擎拿 409。
+    if (!isAttachmentDownloadable(attachment)) {
+      results.push({ ...attachment, success: false, reason: attachment.reason || '该附件暂不能自动下载' });
       continue;
     }
     onProgress?.({ index, total: attachments.length, name: attachment.name });
@@ -295,6 +334,7 @@ async function discoverAttachmentsFromPage({ pageUrl, fetchImpl = globalThis.fet
 }
 module.exports = {
   classifyAttachment,
+  isAttachmentDownloadable,
   discoverAttachmentsFromPage,
   fetchAttachmentList,
   downloadAttachments,

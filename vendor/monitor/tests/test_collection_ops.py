@@ -152,6 +152,91 @@ class MetricsAndAlertTests(unittest.TestCase):
         self.assertIsNone(row['retry_at'])
         self.assertEqual(collection_ops.list_alerts(self.store, state='all')[0]['state'], 'resolved')
 
+    def test_webhook_outbox_rolls_back_with_the_alert_transaction(self):
+        with patch.dict(os.environ, {'BIDMONITOR_OPS_ALERT_WEBHOOK': 'http://127.0.0.1:9/never'}), \
+                patch.object(collection_ops, '_schedule_webhook_drain', return_value=False):
+            with self.assertRaises(RuntimeError):
+                with self.store.connection() as db:
+                    collection_ops._upsert_alert(db, alert_key='rollback:test', source_id='direct-gov-52',
+                                                 level='critical', kind='rate_limited', title='回滚测试')
+                    raise RuntimeError('abort transaction')
+        self.assertEqual(collection_ops.list_webhook_outbox(self.store), [])
+        self.assertEqual(collection_ops.list_alerts(self.store, state='all'), [])
+
+    def test_webhook_outbox_retries_with_clock_backoff_then_marks_sent(self):
+        now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+        with patch.dict(os.environ, {'BIDMONITOR_OPS_ALERT_WEBHOOK': 'https://hooks.example.invalid/ops'}), \
+                patch.object(collection_ops, '_schedule_webhook_drain', return_value=False):
+            with self.store.connection() as db:
+                collection_ops._upsert_alert(db, alert_key='outbox:retry', source_id='direct-gov-52',
+                                             level='warning', kind='stale', title='重试测试', now=now)
+        row = collection_ops.list_webhook_outbox(self.store)[0]
+        self.assertEqual((row['status'], row['attempts'], row['next_attempt_at']), ('pending', 0, now.isoformat()))
+        self.assertEqual(row['max_attempts'], collection_ops.DEFAULT_WEBHOOK_MAX_ATTEMPTS)
+        calls = []
+        def failing(url, payload):
+            calls.append((url, payload))
+            raise RuntimeError('connection refused')
+        first = collection_ops.drain_webhooks(self.store, sender=failing, clock=lambda: now, retry_base_seconds=30)
+        self.assertEqual((first['processed'], first['retried'], first['sent']), (1, 1, 0))
+        row = collection_ops.list_webhook_outbox(self.store)[0]
+        self.assertEqual((row['status'], row['attempts']), ('pending', 1))
+        self.assertIn('connection refused', row['last_error'])
+        self.assertEqual(row['next_attempt_at'], (now + timedelta(seconds=30)).isoformat())
+        # Not due yet: a second drain at the same instant must not call the sender again.
+        self.assertEqual(collection_ops.drain_webhooks(self.store, sender=failing, clock=lambda: now)['processed'], 0)
+        self.assertEqual(len(calls), 1)
+        delivered = []
+        later = now + timedelta(seconds=31)
+        second = collection_ops.drain_webhooks(
+            self.store, sender=lambda url, payload: delivered.append((url, payload)), clock=lambda: later)
+        self.assertEqual((second['processed'], second['sent'], second['retried']), (1, 1, 0))
+        row = collection_ops.list_webhook_outbox(self.store)[0]
+        self.assertEqual((row['status'], row['attempts'], row['last_error']), ('sent', 2, ''))
+        self.assertEqual(row['sent_at'], later.isoformat())
+        self.assertEqual(delivered[0][0], 'https://hooks.example.invalid/ops')
+        self.assertEqual(delivered[0][1]['alert_key'], 'outbox:retry')
+        self.assertEqual(collection_ops.drain_webhooks(self.store, sender=failing, clock=lambda: later)['processed'], 0)
+
+    def test_webhook_outbox_marks_dead_after_max_attempts(self):
+        now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+        with patch.object(collection_ops, '_schedule_webhook_drain', return_value=False):
+            with self.store.connection() as db:
+                row_id = collection_ops.enqueue_webhook(
+                    db, {'level': 'critical', 'kind': 'disk', 'alert_key': 'outbox:dead'},
+                    url='https://hooks.example.invalid/ops', now=now, max_attempts=2)
+                self.assertIsNotNone(row_id)
+                self.assertIsNone(collection_ops.enqueue_webhook(
+                    db, {'level': 'info', 'kind': 'disk'}, url='https://hooks.example.invalid/ops', now=now))
+        attempts = []
+        def failing(url, payload):
+            attempts.append(url)
+            raise OSError('timed out')
+        current = now
+        clock = lambda: current
+        collection_ops.drain_webhooks(self.store, sender=failing, clock=clock, retry_base_seconds=10)
+        row = collection_ops.list_webhook_outbox(self.store)[0]
+        self.assertEqual((row['status'], row['attempts']), ('pending', 1))
+        current = now + timedelta(seconds=10)
+        collection_ops.drain_webhooks(self.store, sender=failing, clock=clock, retry_base_seconds=10)
+        row = collection_ops.list_webhook_outbox(self.store)[0]
+        self.assertEqual((row['status'], row['attempts'], row['last_error']), ('dead', 2, 'OSError: timed out'))
+        self.assertEqual(len(attempts), 2)
+        current = now + timedelta(hours=1)
+        self.assertEqual(collection_ops.drain_webhooks(self.store, sender=failing, clock=clock)['processed'], 0)
+        self.assertEqual(len(attempts), 2)
+
+    def test_webhook_outbox_does_not_enqueue_without_url_or_for_info(self):
+        with patch.dict(os.environ, {'BIDMONITOR_OPS_ALERT_WEBHOOK': ''}):
+            with self.store.connection() as db:
+                alert_id = collection_ops._upsert_alert(db, alert_key='no:url', source_id='direct-gov-52',
+                                                        level='warning', kind='stale', title='no url')
+                self.assertIsNotNone(alert_id)
+        with patch.dict(os.environ, {'BIDMONITOR_OPS_ALERT_WEBHOOK': 'https://hooks.example.invalid/ops'}):
+            with self.store.connection() as db:
+                self.assertIsNone(collection_ops.enqueue_webhook(db, {'level': 'info', 'alert_key': 'x'}))
+        self.assertEqual(collection_ops.list_webhook_outbox(self.store), [])
+
 
 class ProfileSchedulerTests(unittest.TestCase):
     def test_tick_uses_profile_due_sources_and_respects_pause(self):

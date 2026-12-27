@@ -44,11 +44,11 @@
 ## 4. 复现
 
 ```powershell
-$dir = "E:\Project\AntsCloudsBidding\client\release\win-unpacked"
+$dir = "client\release\win-unpacked"  # 在仓库根目录执行
 Start-Process "$dir\蚁创云智慧标书系统.exe" --remote-debugging-port=20050 -WorkingDirectory $dir
 Start-Sleep 18
 $env:CDP_PORT="20050"
-node E:\Project\AntsCloudsBidding\docs\qa\qa-check-smoke.mjs
+node docs\qa\qa-check-smoke.mjs
 ```
 
 脚本会：开启自动回答（跑完恢复）→ 建档并上传招标文件 → 暗标检查（含 AI 复核）→ 预设提取负向验证 → 废标项解析 → 三类检查 → 清理项目与检查模块数据 → 恢复原工作区。

@@ -1,5 +1,7 @@
 # 最终交付状态表（收尾全量回归 + 审查项闭环核对）
 
+> **历史文档声明（2026-12-27）**：本文件记录的是 **2026-12-15 / 提交 `e6c57c4`** 的交付快照与当时本机回归证据，**仅作历史存档，不代表当前 HEAD 的验证结论、代码状态或发布状态**。当前状态请以 [PROD-READINESS-FIXES-2026-12-26.md](PROD-READINESS-FIXES-2026-12-26.md)（v0.1.2 发布核验、v0.1.3 P2 关闭项与 lead 最终验证/发布位置）和 [PRE-RELEASE-AUDIT-2026-12-26.md](PRE-RELEASE-AUDIT-2026-12-26.md) 为准；当前保留的正式 Release 为 v0.1.2（v0.1.0/v0.1.1 已撤回）。
+
 | 项 | 值 |
 |---|---|
 | 日期 | 2026-12-15 |
@@ -127,18 +129,20 @@ CLEAN-01 清理恢复     PASS  项目删除、工作区恢复
 
 ## 六、复现方式
 
+> 以下命令在仓库根目录执行；`client\release\win-unpacked` 为本机打包输出相对路径（可用环境变量 `ANTS_RELEASE_UNPACKED` 覆盖）。
+
 ```powershell
 # 1) 端到端 24 例（需先启动打包产物并开启调试端口）
-$dir = "E:\Project\AntsCloudsBidding\client\release\win-unpacked"
+$dir = if ($env:ANTS_RELEASE_UNPACKED) { $env:ANTS_RELEASE_UNPACKED } else { "client\release\win-unpacked" }
 Start-Process "$dir\蚁创云智慧标书系统.exe" --remote-debugging-port=20020 -WorkingDirectory $dir
 $env:CDP_PORT = "20020"
-node E:\Project\AntsCloudsBidding\docs\qa\qa-suite.mjs
+node docs\qa\qa-suite.mjs
 
 # 2) 闭环静态核对（纯 Node）
-node E:\Project\AntsCloudsBidding\docs\qa\verify-closure.cjs
+node docs\qa\verify-closure.cjs
 
 # 3) 两套内存 DB 行为验证（必须用 Electron 自带 Node 以匹配 ABI）
 $env:ELECTRON_RUN_AS_NODE = "1"
-& "$dir\蚁创云智慧标书系统.exe" E:\Project\AntsCloudsBidding\docs\qa\verify-fixes.cjs
-& "$dir\蚁创云智慧标书系统.exe" E:\Project\AntsCloudsBidding\docs\qa\verify-low.cjs
+& "$dir\蚁创云智慧标书系统.exe" docs\qa\verify-fixes.cjs
+& "$dir\蚁创云智慧标书系统.exe" docs\qa\verify-low.cjs
 ```

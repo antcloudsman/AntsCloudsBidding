@@ -314,7 +314,7 @@
 
 ---
 
-## 八、复现命令（在 `E:\Project\AntsCloudsBidding` 下）
+## 八、复现命令（在仓库根目录下）
 
 ```powershell
 # 1) 干净构建
@@ -322,7 +322,7 @@ cd client; npm run build
 
 # 2) 启动打包应用（CDP 调试端口仅用于测试）
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-$dir = "E:\Project\AntsCloudsBidding\client\release\win-unpacked"
+$dir = "client\release\win-unpacked"
 Start-Process "$dir\蚁创云智慧标书系统.exe" -ArgumentList "--remote-debugging-port=20170" -WorkingDirectory $dir
 $env:CDP_PORT = "20170"
 

@@ -32,6 +32,36 @@ const recentDayOptions = [
   { value: 30, label: '近 30 天' },
 ];
 
+/**
+ * 附件在列表 key 与勾选集合中的稳定键：优先用引擎归档 id，其次 URL。
+ * 直链兜底项没有 id，引擎多项共用同一 URL 时也不会碰撞。
+ */
+function attachmentKey(item: TenderAttachment) {
+  return String(item.id || item.url || '');
+}
+
+/** 可勾选下载：引擎归档项必须 status === 'done'；直链兜底项（无 id）按类型判断。 */
+function isAttachmentSelectable(item: TenderAttachment) {
+  if (item.kind !== 'importable' && item.kind !== 'unknown') return false;
+  if (item.id && String(item.status || '').trim() !== 'done') return false;
+  return true;
+}
+
+/** 附件状态标签：引擎未完成/失败时明确展示归档状态，而不是「可解析」。 */
+function attachmentLabel(item: TenderAttachment) {
+  if (item.kind === 'pending') return '引擎归档中';
+  if (item.kind === 'failed') return '引擎归档失败';
+  if (item.kind === 'importable') return '可解析';
+  if (item.kind === 'unknown') return '尝试下载';
+  if (item.kind === 'ignored') return '非招标文件';
+  return '需人工下载';
+}
+
+/** 不可下载时展示的原因：优先服务端给出的人话原因，其次引擎错误。 */
+function attachmentReason(item: TenderAttachment) {
+  return item.reason || item.engineError || '';
+}
+
 /** 引擎状态的展示文案；把「不可用」和「启动中」明确区分，避免用户误以为没有数据。 */
 function describeStatus(status: BidMonitorEngineStatus | null, bridgeMissing: boolean) {
   if (bridgeMissing) return { tone: 'error', text: '当前不在桌面客户端内运行，监测引擎不可用' };
@@ -555,8 +585,8 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       const list = result.attachments || [];
       setAttachments(list);
       setLoginRequired(Boolean(result.loginRequired) && list.length === 0);
-      // 默认只勾选可解析的附件
-      setAttachSelected(new Set(list.filter((item) => item.kind === 'importable' || item.kind === 'unknown').map((item) => item.url)));
+      // 默认只勾选引擎已归档完成（done）且可解析的附件；pending/failed 不勾选、不可下载
+      setAttachSelected(new Set(list.filter(isAttachmentSelectable).map(attachmentKey)));
       setAttachMessage(list.length ? '' : (result.message || '该公告没有可用附件'));
     } catch (error) {
       setAttachMessage(error instanceof Error ? error.message : '读取附件失败');
@@ -599,7 +629,7 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
       const list = result.attachments || [];
       setAttachments(list);
       setLoginRequired(Boolean(result.loginRequired) && list.length === 0);
-      setAttachSelected(new Set(list.filter((item) => item.kind === 'importable' || item.kind === 'unknown').map((item) => item.url)));
+      setAttachSelected(new Set(list.filter(isAttachmentSelectable).map(attachmentKey)));
       setAttachMessage(result.success ? (list.length ? '' : (result.message || '')) : (result.message || '读取附件失败'));
     } catch (error) {
       setAttachMessage(error instanceof Error ? error.message : '读取附件失败');
@@ -611,9 +641,11 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
   /** 下载选中附件并导入。 */
   const handleDownloadAttachments = async () => {
     if (!projectBridge) return;
-    const selected = attachments.filter((item) => attachSelected.has(item.url));
+    // 兜底过滤：即使勾选状态残留，也绝不把 pending/failed/不可解析项交给下载链（避免逐个 409）
+    const selected = attachments.filter((item) => isAttachmentSelectable(item) && attachSelected.has(attachmentKey(item)));
     if (!selected.length) {
-      showToast('请先勾选要下载的附件', 'info');
+      const hasUnavailable = attachments.some((item) => attachSelected.has(attachmentKey(item)));
+      showToast(hasUnavailable ? '所选附件尚未归档完成或不可下载，请等待归档完成后再试' : '请先勾选要下载的附件', 'info');
       return;
     }
     setAttachBusy(true);
@@ -1328,32 +1360,43 @@ function BidMonitorPage({ onNavigate }: BidMonitorPageProps) {
           {attachMessage ? <p className="bm-impact-hint">{attachMessage}</p> : null}
           {attachments.length ? (
             <ul className="bm-attach-list">
-              {attachments.map((item) => (
-                <li key={item.url} className={item.kind === 'unsupported' || item.kind === 'ignored' ? 'is-skip' : ''}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={attachSelected.has(item.url)}
-                      disabled={item.kind === 'unsupported' || item.kind === 'ignored'}
-                      onChange={() => {
-                        setAttachSelected((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.url)) next.delete(item.url);
-                          else next.add(item.url);
-                          return next;
-                        });
-                      }}
-                    />
-                    <span className="bm-attach-name">{item.name}</span>
-                  </label>
-                  <span className={`bm-tag ${item.kind === 'importable' ? 'bm-tag-stage' : 'bm-tag-stale'}`}>
-                    {item.kind === 'importable' ? '可解析'
-                      : item.kind === 'unknown' ? '尝试下载'
-                        : item.kind === 'ignored' ? '非招标文件' : '需人工下载'}
-                  </span>
-                  {item.reason ? <em>{item.reason}</em> : null}
-                </li>
-              ))}
+              {attachments.map((item) => {
+                const key = attachmentKey(item);
+                const selectable = isAttachmentSelectable(item);
+                // 引擎原始状态（done/pending/failed/running…）与失败原因如实展示，便于判断何时重试
+                const rawStatus = item.id && item.status ? `引擎状态：${item.status}` : '';
+                const engineError = item.engineError || '';
+                const reason = attachmentReason(item);
+                return (
+                  <li key={key} className={selectable ? '' : 'is-skip'}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={selectable && attachSelected.has(key)}
+                        disabled={!selectable}
+                        onChange={() => {
+                          if (!selectable) return;
+                          setAttachSelected((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(key)) next.delete(key);
+                            else next.add(key);
+                            return next;
+                          });
+                        }}
+                      />
+                      <span className="bm-attach-name">{item.name}</span>
+                    </label>
+                    <span className={`bm-tag ${selectable ? 'bm-tag-stage' : item.kind === 'pending' ? 'bm-tag-warn' : 'bm-tag-stale'}`}>
+                      {attachmentLabel(item)}
+                    </span>
+                    {rawStatus ? <span className="bm-tag">{rawStatus}</span> : null}
+                    {reason ? <em>{reason}</em> : null}
+                    {engineError && engineError !== reason && !reason.includes(engineError) ? (
+                      <em>{`引擎错误：${engineError}`}</em>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
         </div>

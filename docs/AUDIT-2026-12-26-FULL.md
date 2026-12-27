@@ -374,3 +374,21 @@ sql/workspace_schema.sql user_version=46; sqliteDatabase.cjs max version=47
 - License attestation 公钥已轮换（旧公钥私钥未知；仓库此前无 Release）；如存在旧 license 需重新签发。
 - Git 历史中的 telemetry UUID 导出未重写（当前树已删除）；历史清理需管理员强制重写。
 - 非阻断 P2 可选清理未全部做：webhook outbox、日志异步节流、停用 analytics 路由/常量清理、DELIVERY-STATUS 旧路径历史注记等。
+
+---
+
+## 12. v0.1.3 P2 治理补办（2026-12-27，分支 `feat/v0.1.3-p2`，未 commit）
+
+> 本节记录 P2 治理/文档/analytics 停用项的后续处置，作为上文的增量状态；最终验证与发布信息由 lead 填写。
+
+| 项 | 状态 | 证据/说明 |
+| --- | --- | --- |
+| 遗留 R2/AtomGit/遥测导出脚本（P-P2-A） | **已关闭（当前树）** | 删除 `.github/scripts/publish-r2-release.mjs`、`tools/upload_atomgit_release.py`、`analytics/scripts/export-client-ids.mjs`；当前 workflow/业务无引用；§11.2 P1-3 中“全部删除”现补齐为：工作流/凭据文档/大部分脚本早已删除，这三份脚本在 v0.1.3 补删 |
+| 自动镜像同步 workflow | **确认不存在** | `.github/workflows/` 仅 `client-pr-ci.yml`、`monitor-ci.yml`、`release.yml`、`sign-windows.yml`、`star-history.yml` |
+| 停用 analytics 公开路由/客户端死配置（P-P2-E） | **已关闭** | Worker 移除 `/model-info`、`/plugins`、`/plugins/download`（404），保留 `/track`、统计聚合、`/api/*` 管理与 cron；aiService 删除 `MODEL_INFO_ENDPOINT`+`getModelInfoLegacy`；pluginService 删除空 URL 与远程请求分支（本地插件管理不变）；donationService 清理不可达旧实现、保留 no-op 接口；PRIVACY/analytics README 注明 |
+| 文档旧路径/口径（P-P2-C） | **已关闭** | README 更新为 v0.1.2 已发布、v0.1.3 P2 修复阶段，移除占位图/“正在关闭”等过期表述并加权威索引；DELIVERY-STATUS 加 2026-12-15/`e6c57c4` 历史声明并改相对路径/环境变量；INTEGRATION_PLAN:161 详情/附件契约同步现行 |
+| MSI/签名未启用残留（P-P2-D） | **已关闭** | `sign-windows.yml` 校验/注释移除 `*.msi` 并注明 MSI 暂不发布；`docs/CODE-SIGNING-POLICY.md`、`docs/BUILD.md` §3 补充 `win-dist.ps1` 边界 |
+| star-history 持续失败（P-P2-G） | **已处置** | `star-history.yml` 暂停定时调度，仅保留手动触发 |
+| 历史 telemetry UUID/旧同步脚本（P-P2-B） | **仍开放（lead 处置）** | 本轮不重写 Git 历史，历史副本仍可检出 |
+
+- **待 lead 填写**：v0.1.3 最终 commit `______`、CI run `______`、Release URL/是否发布 `______`、clean Windows/macOS 实机验收结论 `______`。

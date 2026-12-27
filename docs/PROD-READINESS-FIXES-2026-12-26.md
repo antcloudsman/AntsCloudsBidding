@@ -114,3 +114,15 @@
 - **P1-D**：POSIX spawn `detached:true` + `killProcessTree` 对 `-pid` SIGTERM/超时 SIGKILL（本机 Windows，无法本地实测 macOS/Linux；由本次修复代码 + CI 构建覆盖，仍需 mac/Linux 实机复核）。
 - **P1-E**：safeStorage 不可用直接 `provisionAccount` 后登录（不再 401 烧配额）；429 保留引擎进程/端口，退避结束后复用现有引擎；`node --check` 通过，需实机/单测进一步覆盖。
 - **Clean Windows/macOS 实机安装启动验收仍未完成**：本机仅完成 v0.1.2 发布包内引擎健康启动；未在干净 Windows 安装 NSIS EXE，未在 macOS 安装 DMG/DMG 内引擎核验；本机便携 Electron 应用隔离 profile 启动尝试未成功（立即退出，未定位），所以不宣称 Electron GUI 启动通过。签名/公证继续后补。
+
+## v0.1.3 P2 治理收尾（2026-12-27，分支 `feat/v0.1.3-p2`）
+
+> 本节为当前权威状态（P2 治理/文档/analytics 停用部分）；以下为代码与文档清理，不替代发布构建与实机验证。最终验证/发布字段由 lead 填写。
+
+- **遗留脚本删除（P-P2-A）**：删除 `.github/scripts/publish-r2-release.mjs`、`tools/upload_atomgit_release.py`、`analytics/scripts/export-client-ids.mjs`。删除前 `git grep` 确认当前 workflow/业务代码无引用，仅历史审计文档提及；`tools/` 空目录一并移除。此前第 3、5 节中“R2/AtomGit 上传脚本仍在”“生成脚本仍在”的描述自本节起不再代表当前树。Git 历史未重写，旧 UUID 导出物与旧同步脚本仍可从历史提交检出（P-P2-B 仍开放，由 lead 处置）。
+- **镜像同步 workflow 核对**：`.github/workflows/` 当前仅 `client-pr-ci.yml`、`monitor-ci.yml`、`release.yml`、`sign-windows.yml`、`star-history.yml`，无 `sync-mirrors.yml` / `sync-releases.yml`；README 已把“已彻底移除全部脚本”改为事实描述（已删工作流/凭据文档/大部分脚本，v0.1.3 补删上述三份脚本，历史未重写）。
+- **analytics 停用公开路由（P-P2-E）**：`analytics/worker/src/index.js` 从 routes 表移除 `/model-info`、`/plugins`、`/plugins/download` 及不再使用的 import，请求返回 404；`/track`、统计聚合、带 `ADMIN_TOKEN` 的 Dashboard 管理接口与内部 cron 保持启用。
+- **客户端停用端点清理（P-P2-E）**：`aiService.cjs` 删除 `MODEL_INFO_ENDPOINT` 常量与无调用方的 `getModelInfoLegacy`，`getModelInfo` 仍直接返回停用提示；`pluginService.cjs` 删除空的 `PLUGIN_MARKET_URL`/`PLUGIN_DOWNLOAD_URL` 与远程请求分支，`fetchAvailablePlugins()` 仍返回 `[]`、`recordPluginDownload` 为 no-op，本地插件管理不受影响；`donationService.cjs` 移除不可达的旧支付/累计实现，保留 no-op 接口与方法行为。`analytics/README.md`、`docs/PRIVACY.md` 已注明启用/停用状态。
+- **文档（P-P2-C）**：`DELIVERY-STATUS.md` 顶部加“2026-12-15 / `e6c57c4` 历史快照，不代表当前 HEAD”声明，硬编码绝对路径替换为仓库根相对路径 + `ANTS_RELEASE_UNPACKED` 环境变量（`docs/CHECK-SMOKE.md` 同步）；README 更新为 v0.1.2 已发布 / v0.1.3 P2 修复阶段，移除“图标占位图”等过期表述并建立权威文档索引；`INTEGRATION_PLAN.md` 的详情/附件行同步现行契约（`id==key`、`POST .../detail` 入队、`GET /api/projects/{key}/attachments` 与 `GET /api/attachments/{id}/download`）。
+- **MSI/签名/star-history（P-P2-D/F/G）**：`sign-windows.yml` 的签名校验与注释移除 `*.msi`，注明 MSI 暂不发布；`star-history.yml` 暂停定时调度、仅保留 `workflow_dispatch` 并注明原因；`docs/BUILD.md` §3 补充 `packaging/win-dist.ps1` 与 `npm run dist:win` 的路径、产出与 unsigned/无 MSI/校验和边界。
+- **待 lead 填写（最终验证/发布位置）**：最终提交 commit `__________`；CI run `__________`；v0.1.3 Release URL 或“未发布”结论 `__________`；clean Windows/macOS 实机安装启动验收结论 `__________`。

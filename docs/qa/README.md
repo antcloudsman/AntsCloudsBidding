@@ -18,7 +18,7 @@
 
 ```powershell
 # 1) 启动打包产物
-$dir = "E:\Project\AntsCloudsBidding\client\release\win-unpacked"
+$dir = "client\release\win-unpacked"
 Start-Process "$dir\蚁创云智慧标书系统.exe" -ArgumentList "--remote-debugging-port=19920" -WorkingDirectory $dir
 Start-Sleep 18
 # 2) 运行套件（按需把 CDP_PORT 设为实际端口）
@@ -30,7 +30,7 @@ node qa-suite.mjs
 
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = "1"
-& "E:\Project\AntsCloudsBidding\client\release\win-unpacked\蚁创云智慧标书系统.exe" .\qa-unit.cjs
+& "client\release\win-unpacked\蚁创云智慧标书系统.exe" .\qa-unit.cjs
 ```
 
 ## 注意

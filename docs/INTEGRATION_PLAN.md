@@ -156,9 +156,10 @@ bid_project_model_config （本项目绑定的模型配置快照，客户自带 
 | **公告检索** | `GET /api/projects` | 参数即检索：`q/region/notice_type/source/date_from/date_to/scope/industry/category/availability/refine/exclude/recent_days/tracked/limit/offset/group_titles` |
 | 导出 | `GET /api/export` | CSV（标题/原始URL/发布时间） |
 | 建档 | `POST /api/projects`（`ProjectInput`） | 对应旧称"add_project" |
-| 详情 | `GET /api/projects/{key}` | |
+| 详情 | `GET /api/projects/{key}` | 公告 `id == key`（不是两套独立标识）；详情正文/附件按下方现行契约获取 | 
 | 编辑 | `PATCH /api/projects/{key}` | 解锁前受限字段不可改 |
-| **刷新详情** | `POST /api/projects/{key}/detail` | **返回 410**："工作台仅收录标题、原始链接和发布时间，请打开原始链接查看公告" —— 等于官方确认**无正文/无附件** |
+| **刷新详情** | `POST /api/projects/{key}/detail` | 入队详情抓取任务并返回受理结果（不再是固定 410）；详情正文/附件由引擎采集后通过下方路由提供 | 
+| **附件列表/下载** | `GET /api/projects/{key}/attachments`、`GET /api/attachments/{id}/download` | 列当前公告附件；下载走带 Cookie 的 sidecar 转发（`bidMonitorSidecar.cjs#downloadAttachment`），错误码/大小上限透传，不再把附件视为空 | 
 | **转线索** | `POST /api/projects/{key}/lead`（`OwnerInput`） | 对应旧称"convert" |
 | 线索 | `GET /api/leads`、`PATCH /api/leads/{key}`、`POST /api/leads/{key}/notes` | "人工核对察看"的落点 |
 | 来源 | `GET /api/sources`、`GET /api/sources/details`、`PATCH /api/sources/{key}`、`POST /api/sources/{key}/collect`、`POST /api/sources/import` | |
